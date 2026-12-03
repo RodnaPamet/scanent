@@ -14,7 +14,7 @@ production.**
 | External penetration test | **Not done** |
 | Independent code review | **Not done** |
 | 72-hour soak | **Not done.** A 75-minute soak has been run. The 72-hour one is required before 1.0 (owner decision, 2026-11-12) |
-| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0 and 0.18.1 were released by the workflow, signed, with SBOMs and provenance. Each up to 0.18.0 was verified once as a client would; 0.18.1 was verified in part, without `cosign` or a container runtime (below). Nobody else has verified one |
+| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0 and 0.18.1 were released by the workflow, signed, with SBOMs and provenance. Each was verified once as a client would; 0.18.1 in two sittings (below). Nobody else has verified one |
 | Any security certification of the product | **None.** None is claimed |
 
 Do not describe scanent to anyone as battle-tested, pilot-proven,
@@ -212,11 +212,31 @@ part of the list, not all of it:
 - Both SBOMs list `zod`, `js-yaml` and `typescript`, and `libzstd1` at
   `1.5.7+dfsg-1+deb13u1`, the version that fixes CVE-2026-124851; the
   published amd64 image's own package record says the same.
-- **Not done from outside for 0.18.1:** `cosign verify` and
-  `verify-attestation`, `cosign verify-blob` of the bundle's checksum list,
-  `verify.sh` and `load.sh` with networking off, and running the image by
-  digest. The release workflow's own step that verifies the signatures the way
-  a client does passed.
+
+The rest was checked on 2026-12-03, from outside GitHub Actions, with `cosign`
+3.1.6 built from source through the Go module proxy (each module checked
+against `sum.golang.org`), and the commands of
+[Verify a release](../verify-a-release.md):
+
+- `cosign verify` passed, with the documented identity, for the tag (it names
+  the index digest above) and for the amd64
+  (`sha256:6526271da57b0a860e30593dbf25a2438a66c1f3f22aba22301a052927355f0c`)
+  and arm64
+  (`sha256:0f4a827e766f557eb0648abb120fca2b0fc725546e33795245ddbc745e6adfd5`)
+  images by digest. The same call naming `refs/tags/v0.18.0` failed.
+- `cosign verify-attestation --type cyclonedx` returned an SBOM for each
+  architecture (1,345 and 1,344 components), each naming its own image's
+  digest, each with `libzstd1` at `1.5.7+dfsg-1+deb13u1`.
+- The bundle matched its SHA-256, and `cosign verify-blob` passed for its
+  signed list of checksums; the same list with one line added failed. The
+  list inside the bundle is byte for byte the one attached to the release.
+- Unpacked, with networking off (`unshare -n`) and an empty home directory,
+  `verify.sh` refused the signature with no root of trust to hand, and passed
+  given `SCANENT_TRUSTED_ROOT` (the `trusted_root.json` `cosign` had cached
+  while online): 40 files, two SBOMs, the signature for `refs/tags/v0.18.1`.
+  `load.sh` passed the same way and loaded the amd64 image.
+- Pulled by the index digest, the image ran `help` with `--network none`,
+  `--read-only` and `--cap-drop ALL`, and printed the command list.
 
 ### Repository settings that are not on
 
