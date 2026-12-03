@@ -11,7 +11,7 @@ import { createPrivateKey, createPublicKey, sign, type KeyObject } from 'node:cr
 
 import { MAX_REPORT_BYTES, describeReportSchemaIssue, harnessKeyFingerprint, harnessSignedMessage } from '@rodnapamet/scanent-contract/harness-contract';
 
-import { EngagementScopeSchema } from './scope';
+import { scopeSchemaFor } from './scope';
 
 /** A scope that was not signed, and why: paths and rules only, never a value. */
 export class ScopeSignRefused extends Error {
@@ -46,7 +46,10 @@ export function loadScopeSigningKey(pem: string): { privateKey: KeyObject; publi
  * never made.
  */
 export function signScope(body: unknown, keys: { privateKey: KeyObject; publicKey: KeyObject }): string {
-    const parsed = EngagementScopeSchema.safeParse(body);
+    const contract = body !== null && typeof body === 'object' ? (body as Record<string, unknown>).contract : undefined;
+    const schema = scopeSchemaFor(contract);
+    if (schema === null) throw new ScopeSignRefused(['contract: not a contract id this signer knows']);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) throw new ScopeSignRefused(parsed.error.issues.map(describeReportSchemaIssue));
 
     const signerKey = rawPublicKeyHex(keys.publicKey);

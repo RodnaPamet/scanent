@@ -19,7 +19,28 @@ import { ProbeReportRefused, buildProbeReport, signProbeReport } from './report'
 import { planRequests, runProbes } from './runner';
 import { probeSurface } from './surface';
 import { createProbeWire, type FetchLike } from './wire';
-import { scopeClassRefusal, scopeTargetRefusal, scopeWindowRefusal, verifyEngagementScope } from './scope';
+import {
+    scopeClassRefusal,
+    scopeReceiver,
+    scopeTargetRefusal,
+    scopeWindowRefusal,
+    verifyEngagementScope,
+    type EngagementScope,
+} from './scope';
+
+/**
+ * The brake until the marker receiver is built (side-effect probes, step 4):
+ * a scope that allows `side-effect` is refused by `run` and `run --dry-run`.
+ * Running it would skip the class it was signed for and report nothing of
+ * the acts it allowed. `scope verify` still reads it, so an approver can check
+ * what they signed. Lifting it is one line, in the step that builds the
+ * receiver and the verdict from its records.
+ */
+export const RECEIVER_BUILT = false;
+
+function receiverNotBuilt(scope: EngagementScope): boolean {
+    return !RECEIVER_BUILT && (scope.classes as readonly string[]).includes('side-effect');
+}
 
 /** The exit codes, the same numbers `scanent` uses for the same meanings (packages/scanner/src/exit-codes.ts). */
 export const PROBE_EXIT = Object.freeze({ OK: 0, FAILED: 1, USAGE: 2, CONFIG: 4 } as const);
@@ -229,6 +250,7 @@ function runVerify(argv: readonly string[], io: ProbeCliIo, cwd: string): number
     if (refusal !== null) return refuse(io, refusal);
 
     // Every value printed was held to a closed format by the schema.
+    const receiver = scopeReceiver(result.scope);
     io.out(
         [
             'scope: verified',
@@ -236,6 +258,9 @@ function runVerify(argv: readonly string[], io: ProbeCliIo, cwd: string): number
             `window: ${result.scope.window.start} to ${result.scope.window.end}`,
             `classes: ${result.scope.classes.join(', ')}`,
             `targets: ${result.scope.targets.length}`,
+            ...(receiver === null
+                ? []
+                : [`receiver: ${receiver.url} (bind ${receiver.bind}, ${receiver.networks.length} network${receiver.networks.length === 1 ? '' : 's'})`]),
             `rate: ${result.scope.ratePerMinute} per minute per target`,
             `digest: ${result.digest}`,
             `signer key fingerprint: ${result.signerFingerprint}`,
@@ -273,6 +298,7 @@ function runDry(argv: readonly string[], io: ProbeCliIo, cwd: string): number {
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
     const result = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey });
     if (!result.ok) return refuse(io, result.reason, result.issues);
+    if (receiverNotBuilt(result.scope)) return refuse(io, 'RECEIVER_NOT_BUILT');
 
     const plan = planRequests(result.scope);
     const index = new Map(result.scope.targets.map((t, i) => [t.endpoint, i + 1]));
@@ -371,6 +397,7 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
     const verified = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey: rawPublicKeyHex(keys.publicKey) });
     if (!verified.ok) return refuse(io, verified.reason, verified.issues);
+    if (receiverNotBuilt(verified.scope)) return refuse(io, 'RECEIVER_NOT_BUILT');
 
     const endpoints = new Set(verified.scope.targets.map((t) => t.endpoint));
     const credentials = new Map<string, string>();

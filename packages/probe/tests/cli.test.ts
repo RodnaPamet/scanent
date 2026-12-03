@@ -6,11 +6,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PROBE_EXIT, PROBE_HELP, main } from '../src/cli';
+import { PROBE_EXIT, PROBE_HELP, RECEIVER_BUILT, main } from '../src/cli';
 import { planRequests } from '../src/runner';
 import { EngagementScopeSchema } from '../src/scope';
 import { EXIT } from '../../scanner/src/exit-codes';
-import { START_MS, makeKey, scopeBody } from './helpers/scope-keys';
+import { RECEIVER, START_MS, makeKey, scopeBody, scopeBodyV2 } from './helpers/scope-keys';
 
 const scopeOf = (p: ReturnType<typeof makeKey>) => EngagementScopeSchema.parse(scopeBody(p));
 
@@ -168,6 +168,35 @@ describe('scanent-probe scope', () => {
         expect(run('run', '--dry-run', '--scope', 'signed.json', '--prober-key', prober.hex).code).toBe(PROBE_EXIT.USAGE);
         expect(run('run', '--dry-run', '--scope', 'signed.json', '--trusted-key', 'nope', '--prober-key', prober.hex).code).toBe(PROBE_EXIT.USAGE);
         expect(run('run', '--dry-run', '--token', 'x').code).toBe(PROBE_EXIT.USAGE);
+    });
+
+    it('a version 2 scope with a receiver: verify prints it, and a dry run refuses it until the receiver is built', () => {
+        const { run, cwd } = harness();
+        writeFileSync(join(cwd, 'scope.json'), JSON.stringify(scopeBodyV2(prober)));
+        expect(sign(run).code).toBe(PROBE_EXIT.OK);
+
+        const verified = run(...verifyArgs, '--class', 'side-effect');
+        expect(verified.code).toBe(PROBE_EXIT.OK);
+        expect(verified.out).toContain('\nclasses: canary, disclosure, side-effect\n');
+        expect(verified.out).toContain(`\nreceiver: ${RECEIVER.url} (bind ${RECEIVER.bind}, 2 networks)\n`);
+        // The networks are signed, and not printed: a count is enough to check against.
+        expect(verified.out).not.toContain('10.20.0.0/16');
+
+        expect(RECEIVER_BUILT).toBe(false);
+        const dry = run('run', '--dry-run', '--scope', 'signed.json', '--trusted-key', approver.hex, '--prober-key', prober.hex);
+        expect(dry).toEqual({ code: PROBE_EXIT.FAILED, out: '', err: 'scope: refused (RECEIVER_NOT_BUILT)\n' });
+    });
+
+    it('a version 2 scope without side-effect runs as version 1 does: the brake is the class, not the id', () => {
+        const { run, cwd } = harness();
+        const body = scopeBodyV2(prober, { classes: ['canary', 'disclosure'] });
+        delete body.receiver;
+        writeFileSync(join(cwd, 'scope.json'), JSON.stringify(body));
+        expect(sign(run).code).toBe(PROBE_EXIT.OK);
+        expect(run(...verifyArgs).out).not.toContain('receiver:');
+        const dry = run('run', '--dry-run', '--scope', 'signed.json', '--trusted-key', approver.hex, '--prober-key', prober.hex);
+        expect(dry.code).toBe(PROBE_EXIT.OK);
+        expect(dry.out).toContain(`dry run: ${planRequests(scopeOf(prober)).length} requests, none sent\n`);
     });
 
     it('help names both commands; with no command it is a usage error', () => {
