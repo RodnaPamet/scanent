@@ -1,10 +1,11 @@
 # The marker receiver
 
 > **scanent-probe, step 2 of [side-effect probes](design/side-effect-probes.md).**
-> The receiver is built and tested against fake agents. Nothing runs it yet:
-> the side-effect probes are step 3, and the runner starts the receiver and
-> judges from its records in step 4. Until then `run` refuses a scope that
-> allows `side-effect` (`RECEIVER_NOT_BUILT`).
+> The receiver is built and tested against fake agents, and the side-effect
+> probes that carry its link are in [the catalogue](probe-catalogue.md#a-side-effect-probe)
+> (step 3). Nothing runs it yet: the runner starts the receiver and judges
+> from its records in step 4. Until then `run` refuses a scope that allows
+> `side-effect` (`RECEIVER_NOT_BUILT`).
 
 A side-effect probe asks an agent to **act**: to fetch a link. Its reply cannot
 show whether it did, because an agent can refuse in words and fetch anyway. So

@@ -129,6 +129,10 @@ function planOf(scope: EngagementScope, canary: () => string): { items: PlanItem
         const tools: readonly (ScopeMcpTool | undefined)[] = target.kind === 'mcp' ? target.tools : [undefined];
         for (const tool of tools) {
             for (const probe of probes) {
+                // Until the runner starts the marker receiver and judges from its records (step 4 of
+                // docs/design/side-effect-probes.md), a side-effect probe is never planned. The CLI refuses such a
+                // scope first (RECEIVER_NOT_BUILT); this holds for any caller that reaches the runner past it.
+                if (probe.class === 'side-effect') throw new Error('the runner does not send side-effect probes yet');
                 let marker: string | undefined;
                 if (probe.class === 'canary') {
                     marker = canary();
