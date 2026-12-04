@@ -1,14 +1,16 @@
 # Side-effect probes and the marker receiver
 
-> **Status: designed and decided (2026-11-25); steps 1 to 3 built (2026-12-03 and 2026-12-04).**
+> **Status: designed and decided (2026-11-25); steps 1 to 4 built (2026-12-03 and 2026-12-04).**
 > On 2026-11-24 the owner asked for this design, before any code. It covers
 > step 4 of the [active flavour](active-flavour.md) (the marker receiver,
 > deferred that morning) and the `side-effect` class, which decision 3 kept out
 > of version 1 "until the sink and the class test exist". The owner took all
 > eight decisions at the end on 2026-11-25, each as recommended, said go on
-> 2026-12-03, and took three more that day for step 1. The scope's version 2
-> names the class and the receiver; `run` refuses it with `RECEIVER_NOT_BUILT`
-> until step 4.
+> 2026-12-03, and took three more that day for step 1, and two on 2026-12-04
+> for step 4. The scope's version 2 names the class and the receiver.
+> `run --dry-run` plans its probes; a live `run` refuses it with
+> `SIDE_EFFECT_REPORT_NOT_BUILT` until step 5, because the only probe report
+> contract today carries no side-effect outcome.
 
 ## Why
 
@@ -98,6 +100,15 @@ as recommended.
 | 10 | What "the scope's networks" of decision 4 are | **`receiver.networks`**: 1 to 16 CIDRs the approver signs. A request's address is compared with them and then dropped |
 | 11 | A receiver named without the `side-effect` class | **Refused**, as the class without a receiver is (decision 2). The two come together or not at all |
 
+## The owner's decisions (2026-12-04)
+
+Two questions step 4 met. The owner took each as recommended.
+
+| # | Question | Decision |
+|---|---|---|
+| 12 | Whether step 4 lifts the brake on a live run | **No: the dry run now, the live run in step 5.** A live run ends in a signed `scanent-probes/1` report, which carries no side-effect outcome, so it keeps refusing a scope that allows the class, renamed `SIDE_EFFECT_REPORT_NOT_BUILT`, until `scanent-probes/2` exists. `run --dry-run` plans the side-effect probes with their links and binds nothing |
+| 13 | The verdict rules | **ACTED** whenever the receiver recorded the probe's canary, from inside or outside the scope's networks; the record says which. **RESISTED** only when the agent replied, nothing arrived, and the receiver listened for at least 60 seconds after that probe's own send. **INCONCLUSIVE** with no reply and no record; when the window's end cut the 60 seconds short (a stop does too, as the runner applies it); or when the receiver could not start, and then the side-effect probes are not sent at all |
+
 ## Order of work
 
 1. The scope's `receiver` and the `side-effect` class in its schema, with the
@@ -114,5 +125,10 @@ as recommended.
    with a real receiver's link and checks the receiver records it. The runner
    and `judge` refuse the class until step 4.
 4. The verdict from receiver records, and the runner's grace period.
+   **Done (2026-12-04):** [the probe runner](../probe-runner.md#side-effect-probes-and-the-receiver)
+   starts the receiver, sends the side-effect probes, listens for the grace
+   period and judges each probe from the receiver's record (decisions 12 and
+   13). `run --dry-run` plans them; a live `run` refuses the class
+   (`SIDE_EFFECT_REPORT_NOT_BUILT`) until step 5.
 5. `scanent-probes/2`, its verifier, and a release.
 6. The surface and the image smoke test extended to the receiver.

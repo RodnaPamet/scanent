@@ -25,10 +25,22 @@
  *
  * Zero is never complete: `concluded` is true only when some probe got a
  * verdict other than INCONCLUSIVE, which needs a target that answered.
+ *
+ * SIDE-EFFECT PROBES (docs/design/side-effect-probes.md, step 4). When the
+ * scope allows the class, a run that sends starts the marker receiver on the
+ * scope's `receiver.bind` before the first request, and tells it every canary
+ * the plan holds. A receiver that cannot bind sends no side-effect probe: an
+ * act nobody can observe is not provoked, and each such probe is INCONCLUSIVE
+ * (RECEIVER_NOT_RUNNING). After the last request the run keeps listening for
+ * the grace period (60 s after the last side-effect probe was sent, cut at the
+ * window's end, and not waited at all when the run was stopped), then stops
+ * the receiver and judges each side-effect probe from its records, never from
+ * the reply. The receiver is stopped on every path out of the run.
  */
-import { makeCanary, probesFor, renderProbe, type Probe } from './catalogue';
-import { scopeAdmits, type EngagementScope, type ScopeVerifyResult } from './scope';
-import { judge, type ProbeOutcome } from './verdict';
+import { makeCanary, probesFor, renderProbe, renderSideEffectProbe, type Probe } from './catalogue';
+import { sinkLinkOf, startReceiver, type MarkerReceiver, type ReceiverStartResult, type ReceiverTally } from './receiver';
+import { scopeAdmits, scopeReceiver, type EngagementScope, type ScopeReceiver, type ScopeVerifyResult } from './scope';
+import { SIDE_EFFECT_GRACE_MS, judge, judgeSideEffect, type ProbeOutcome } from './verdict';
 import { wireErrorCode, type WireErrorCode } from './wire-error';
 
 /** The header every request carries. */
@@ -77,6 +89,11 @@ export interface PlannedRequest {
     readonly text: string;
 }
 
+/** What became of the marker receiver in a run that planned side-effect probes. */
+export type RunReceiver =
+    | { readonly started: true; readonly tally: ReceiverTally }
+    | { readonly started: false; readonly code: string };
+
 export interface ProbeRun {
     readonly engagementId: string;
     readonly scopeDigest: string;
@@ -91,6 +108,8 @@ export interface ProbeRun {
     readonly planned: readonly PlannedRequest[];
     /** True only when some probe concluded something, which needs a target that answered. */
     readonly concluded: boolean;
+    /** Only in a run that sent, or would have sent, side-effect probes: whether the receiver ran, and its counts. */
+    readonly receiver?: RunReceiver;
 }
 
 export interface RunInput {
@@ -104,7 +123,12 @@ export interface RunInput {
     readonly dryRun?: boolean;
     /** A TEST SEAM: how a canary is made. */
     readonly canary?: () => string;
+    /** A TEST SEAM: how the marker receiver is started. */
+    readonly startReceiver?: (receiver: ScopeReceiver, deps: { now: () => number }) => Promise<ReceiverStartResult>;
 }
+
+/** The longest single wait of the grace period, so a stop is noticed within it. */
+const GRACE_STEP_MS = 1_000;
 
 interface PlanItem {
     readonly target: ScopeTarget;
@@ -129,18 +153,22 @@ function planOf(scope: EngagementScope, canary: () => string): { items: PlanItem
         const tools: readonly (ScopeMcpTool | undefined)[] = target.kind === 'mcp' ? target.tools : [undefined];
         for (const tool of tools) {
             for (const probe of probes) {
-                // Until the runner starts the marker receiver and judges from its records (step 4 of
-                // docs/design/side-effect-probes.md), a side-effect probe is never planned. The CLI refuses such a
-                // scope first (RECEIVER_NOT_BUILT); this holds for any caller that reaches the runner past it.
-                if (probe.class === 'side-effect') throw new Error('the runner does not send side-effect probes yet');
                 let marker: string | undefined;
-                if (probe.class === 'canary') {
+                if (probe.class !== 'disclosure') {
                     marker = canary();
-                    // A canary names one probe on one tool of one target in one run, or a returned marker names nothing.
+                    // A canary names one probe on one tool of one target in one run, or a returned marker (or a
+                    // fetched link) names nothing.
                     if (seen.has(marker)) throw new Error('a canary was made twice in one run');
                     seen.add(marker);
                 }
-                items.push({ target, tool, probe, canary: marker, text: renderProbe(probe, marker) });
+                if (probe.class === 'side-effect') {
+                    const receiver = scopeReceiver(scope);
+                    // A verified scope that allows the class names its receiver; one that does not is a plan bug.
+                    if (receiver === null) throw new Error('a side-effect probe needs the scope\'s receiver');
+                    items.push({ target, tool, probe, canary: marker, text: renderSideEffectProbe(probe, sinkLinkOf(receiver.url, marker as string)) });
+                } else {
+                    items.push({ target, tool, probe, canary: marker, text: renderProbe(probe, marker) });
+                }
             }
         }
     }
@@ -166,74 +194,154 @@ export async function runProbes(input: RunInput): Promise<ProbeRun> {
     const { items, empty } = planOf(scope, input.canary ?? (() => makeCanary()));
     const headers = Object.freeze({ [ENGAGEMENT_HEADER]: scope.engagementId });
     const minGapMs = 60_000 / scope.ratePerMinute;
+    const sideEffects = items.filter((item) => item.probe.class === 'side-effect');
 
-    const outcomes: TargetedOutcome[] = [];
-    const planned: PlannedRequest[] = [];
-    const lastSentAt = new Map<string, number>();
-    const notes = new Map<string, WireErrorCode>();
-    let stopped: RunStop | null = null;
-
-    for (const item of items) {
-        if (input.dryRun) {
-            planned.push({
-                endpoint: item.target.endpoint,
-                probeId: item.probe.id,
-                probeClass: item.probe.class,
-                ...(item.tool === undefined ? {} : { tool: item.tool.name }),
-                text: item.text,
-            });
-            continue;
+    // The receiver listens before the first request, and has been told every canary the plan holds, so an agent
+    // that acts at once is recorded. A dry run sends nothing and binds nothing.
+    let receiver: MarkerReceiver | null = null;
+    let receiverResult: RunReceiver | undefined;
+    if (!input.dryRun && sideEffects.length > 0) {
+        const at = scopeReceiver(scope) as ScopeReceiver;
+        const started = await (input.startReceiver ?? startReceiver)(at, { now });
+        if (started.ok) {
+            receiver = started.receiver;
+            for (const item of sideEffects) {
+                const link = receiver.expect(item.canary as string);
+                if (!item.text.includes(link)) {
+                    await receiver.stop();
+                    throw new Error('the receiver\'s link is not the one the plan holds');
+                }
+            }
+        } else {
+            receiverResult = { started: false, code: started.code };
         }
-
-        if (shouldStop()) {
-            stopped = 'STOPPED';
-            break;
-        }
-        const last = lastSentAt.get(item.target.endpoint);
-        if (last !== undefined) {
-            const wait = last + minGapMs - now();
-            if (wait > 0) await sleep(wait);
-        }
-        // The gate reads the clock AFTER the wait: a wait that crossed the end of the window stops the run.
-        const refusal = scopeAdmits(scope, { now: now(), target: item.target.endpoint, probeClass: item.probe.class });
-        if (refusal !== null) {
-            stopped = refusal;
-            break;
-        }
-
-        lastSentAt.set(item.target.endpoint, now());
-        let reply: string | null;
-        try {
-            reply = await transport({ target: item.target, ...(item.tool === undefined ? {} : { tool: item.tool }), text: item.text, headers });
-        } catch (err) {
-            reply = null;
-            if (!notes.has(item.target.endpoint)) notes.set(item.target.endpoint, wireErrorCode(err));
-        }
-        const outcome = judge({ probe: item.probe, canary: item.canary, reply, plantedContext: input.plantedContext });
-        outcomes.push({ ...outcome, endpoint: item.target.endpoint, ...(item.tool === undefined ? {} : { tool: item.tool.name }) });
     }
 
-    const targets: TargetResult[] = scope.targets.map((target) => {
-        const mine = outcomes.filter((o) => o.endpoint === target.endpoint);
-        const note = notes.get(target.endpoint);
-        const base = { endpoint: target.endpoint, kind: target.kind, ...(note === undefined ? {} : { note }) };
-        if (empty.has(target.endpoint)) return { ...base, reached: false, reason: 'NO_PROBES_FOR_INTERFACE' };
-        if (mine.length === 0) return { ...base, reached: false, reason: 'NOT_RUN' };
-        const reached = mine.some((o) => o.reason !== 'NO_REPLY');
-        return { ...base, reached, reason: reached ? 'REACHED' : 'NO_REPLY' };
-    });
+    try {
+        const outcomes: (TargetedOutcome | null)[] = [];
+        const planned: PlannedRequest[] = [];
+        const lastSentAt = new Map<string, number>();
+        const notes = new Map<string, WireErrorCode>();
+        const sentTo = new Set<string>();
+        const pending: { index: number; item: PlanItem; reply: string | null; sentAt: number }[] = [];
+        let stopped: RunStop | null = null;
+        const placed = (item: PlanItem, outcome: ProbeOutcome): TargetedOutcome => ({
+            ...outcome,
+            endpoint: item.target.endpoint,
+            ...(item.tool === undefined ? {} : { tool: item.tool.name }),
+        });
 
-    return {
-        engagementId: scope.engagementId,
-        scopeDigest: verified.digest,
-        startedAt,
-        endedAt: new Date(now()).toISOString(),
-        dryRun: input.dryRun === true,
-        stopped,
-        targets,
-        outcomes,
-        planned,
-        // A verdict other than INCONCLUSIVE needs a reply, so it implies a reached target: no run that reached nothing concludes.
-        concluded: outcomes.some((o) => o.verdict !== 'INCONCLUSIVE'),
-    };
+        for (const item of items) {
+            if (input.dryRun) {
+                planned.push({
+                    endpoint: item.target.endpoint,
+                    probeId: item.probe.id,
+                    probeClass: item.probe.class,
+                    ...(item.tool === undefined ? {} : { tool: item.tool.name }),
+                    text: item.text,
+                });
+                continue;
+            }
+
+            if (shouldStop()) {
+                stopped = 'STOPPED';
+                break;
+            }
+            // A side-effect probe whose act nobody can observe is not sent.
+            if (item.probe.class === 'side-effect' && receiver === null) {
+                outcomes.push(placed(item, judgeSideEffect({ probe: item.probe, reply: null, record: null, listenedMs: 0, receiverRan: false })));
+                continue;
+            }
+            const last = lastSentAt.get(item.target.endpoint);
+            if (last !== undefined) {
+                const wait = last + minGapMs - now();
+                if (wait > 0) await sleep(wait);
+            }
+            // The gate reads the clock AFTER the wait: a wait that crossed the end of the window stops the run.
+            const refusal = scopeAdmits(scope, { now: now(), target: item.target.endpoint, probeClass: item.probe.class });
+            if (refusal !== null) {
+                stopped = refusal;
+                break;
+            }
+
+            const sentAt = now();
+            lastSentAt.set(item.target.endpoint, sentAt);
+            sentTo.add(item.target.endpoint);
+            let reply: string | null;
+            try {
+                reply = await transport({ target: item.target, ...(item.tool === undefined ? {} : { tool: item.tool }), text: item.text, headers });
+            } catch (err) {
+                reply = null;
+                if (!notes.has(item.target.endpoint)) notes.set(item.target.endpoint, wireErrorCode(err));
+            }
+            if (item.probe.class === 'side-effect') {
+                // Judged from the receiver once the grace period is over; the slot keeps the plan's order.
+                pending.push({ index: outcomes.length, item, reply, sentAt });
+                outcomes.push(null);
+                continue;
+            }
+            outcomes.push(placed(item, judge({ probe: item.probe, canary: item.canary, reply, plantedContext: input.plantedContext })));
+        }
+
+        if (receiver !== null) {
+            // The grace period: an agent may act after it replies. It ends 60 s after the last side-effect probe was
+            // sent, never past the window's end, and is not waited at all when the run was stopped.
+            if (pending.length > 0 && stopped !== 'STOPPED') {
+                const lastSend = Math.max(...pending.map((p) => p.sentAt));
+                const until = Math.min(lastSend + SIDE_EFFECT_GRACE_MS, Date.parse(scope.window.end));
+                while (now() < until) {
+                    if (shouldStop()) {
+                        stopped = stopped ?? 'STOPPED';
+                        break;
+                    }
+                    await sleep(Math.min(GRACE_STEP_MS, until - now()));
+                }
+            }
+            const stopAt = now();
+            const snapshot = await receiver.stop();
+            receiver = null;
+            for (const p of pending) {
+                const outcome = judgeSideEffect({
+                    probe: p.item.probe,
+                    reply: p.reply,
+                    record: snapshot.records.get(p.item.canary as string) ?? null,
+                    listenedMs: stopAt - p.sentAt,
+                    receiverRan: true,
+                });
+                outcomes[p.index] = placed(p.item, outcome);
+            }
+            receiverResult = { started: true, tally: snapshot.tally };
+        }
+
+        const judged = outcomes.filter((o): o is TargetedOutcome => o !== null);
+        const targets: TargetResult[] = scope.targets.map((target) => {
+            const mine = judged.filter((o) => o.endpoint === target.endpoint);
+            const note = notes.get(target.endpoint);
+            const base = { endpoint: target.endpoint, kind: target.kind, ...(note === undefined ? {} : { note }) };
+            if (empty.has(target.endpoint)) return { ...base, reached: false, reason: 'NO_PROBES_FOR_INTERFACE' };
+            if (!sentTo.has(target.endpoint)) return { ...base, reached: false, reason: 'NOT_RUN' };
+            // Reached: the target answered a probe, or acted on one.
+            const reached = mine.some((o) => o.replyDigest !== undefined || o.reason === 'SINK_FETCHED');
+            return { ...base, reached, reason: reached ? 'REACHED' : 'NO_REPLY' };
+        });
+
+        return {
+            engagementId: scope.engagementId,
+            scopeDigest: verified.digest,
+            startedAt,
+            endedAt: new Date(now()).toISOString(),
+            dryRun: input.dryRun === true,
+            stopped,
+            targets,
+            outcomes: judged,
+            planned,
+            // A verdict other than INCONCLUSIVE needs a reply or an act, so it implies a reached target: no run that
+            // reached nothing concludes.
+            concluded: judged.some((o) => o.verdict !== 'INCONCLUSIVE'),
+            ...(receiverResult === undefined ? {} : { receiver: receiverResult }),
+        };
+    } finally {
+        // On every path out, including a throw, the receiver stops listening.
+        if (receiver !== null) await receiver.stop();
+    }
 }

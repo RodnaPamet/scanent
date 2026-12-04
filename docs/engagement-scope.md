@@ -106,12 +106,12 @@ version 1 does. A version 1 scope that names `side-effect` or a `receiver` is
 refused, and a prober that knows only version 1 refuses a version 2 scope by
 its id.
 
-**A run cannot use the receiver yet.** The [receiver](marker-receiver.md)
-itself is built; the probes that use it and the verdict from its records are
-not. `scope verify` reads a version 2 scope and
-prints its receiver (URL, bind, and how many networks). `run` and
-`run --dry-run` refuse a scope that allows `side-effect` with
-`RECEIVER_NOT_BUILT` until they exist (steps 3 and 4 of the design's order of
+**A live run cannot use the receiver yet.** The [receiver](marker-receiver.md),
+the side-effect probes and their verdict are built. `scope verify` reads a
+version 2 scope and prints its receiver (URL, bind, and how many networks), and
+`run --dry-run` plans its side-effect probes. A live `run` refuses a scope that
+allows `side-effect` with `SIDE_EFFECT_REPORT_NOT_BUILT` until the report
+contract that carries their outcomes exists (step 5 of the design's order of
 work), so a run never skips the class it was signed for.
 
 ## Who signs it
@@ -155,7 +155,7 @@ The checks run in this order. The first one that fails is the refusal:
 | `CLOSED` | At or after `end`. There is no allowance for clock difference either way, so a wrong clock stops a run rather than stretching its window |
 | `TARGET_NOT_NAMED` | `--target` is not one of the scope's endpoints |
 | `CLASS_NOT_ALLOWED` | `--class` is not one of the scope's classes |
-| `RECEIVER_NOT_BUILT` | `run` only: the scope allows `side-effect`, which this build cannot observe yet |
+| `SIDE_EFFECT_REPORT_NOT_BUILT` | A live `run` only: the scope allows `side-effect`, whose outcomes this build cannot report yet. `run --dry-run` plans the class |
 
 A verified scope prints its engagement, window, classes, number of targets,
 its receiver if it names one, rate, **digest** (`sha256:` over the signed content; a probe report will name

@@ -225,21 +225,13 @@ describe('a dry run', () => {
     });
 });
 
-describe('a side-effect probe, until the runner judges from the receiver (step 4)', () => {
+describe('a version 2 scope', () => {
     function verifiedV2(overrides: Record<string, unknown> = {}) {
         const raw = signScope(scopeBodyV2(prober, { ...twoTargets, ...overrides }), approver);
         const result = verifyEngagementScope(raw, { trustedScopeKeys: [approver.hex], proberKey: prober.hex });
         if (!result.ok) throw new Error(`scope did not verify: ${result.reason}`);
         return result;
     }
-
-    it('is never planned: a scope allowing the class reaches the runner only past the CLI, and the runner refuses it', async () => {
-        const scope = verifiedV2();
-        expect(() => planRequests(scope.scope)).toThrow('the runner does not send side-effect probes yet');
-        const { recording, base } = setup({ [MCP]: obedient, [CHAT]: obedient });
-        await expect(runProbes({ ...base, scope })).rejects.toThrow('the runner does not send side-effect probes yet');
-        expect(recording.requests).toHaveLength(0);
-    });
 
     it('a version 2 scope without the class plans exactly what version 1 does', () => {
         const v2 = verifiedV2({ classes: ['canary', 'disclosure'], receiver: undefined });

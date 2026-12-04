@@ -51,8 +51,9 @@ each one's gap is measured on its own.
 | Member | Meaning |
 |---|---|
 | `outcomes` | One verdict per probe sent, with its target (see the [catalogue](probe-catalogue.md#verdicts)) |
-| `targets` | Per target: `REACHED` (it answered), `NO_REPLY` (it never answered), `NOT_RUN` (the run stopped first) or `NO_PROBES_FOR_INTERFACE` (no allowed probe suits it; the catalogue's tests keep this from happening today) |
+| `targets` | Per target: `REACHED` (it answered, or a side-effect probe's link was fetched), `NO_REPLY` (it never answered), `NOT_RUN` (nothing was sent to it: the run stopped first, or its only probes were side-effect probes the receiver could not run) or `NO_PROBES_FOR_INTERFACE` (no allowed probe suits it; the catalogue's tests keep this from happening today) |
 | `stopped` | Why the run ended early, or nothing when every planned probe was sent |
+| `receiver` | For a run with side-effect probes: whether the receiver started (with the bind error's code when it did not), and its tally |
 | `concluded` | True only when some probe got a verdict other than INCONCLUSIVE. A run that reached nothing, or learned nothing, concludes nothing and says so |
 | `engagementId`, `scopeDigest`, `startedAt`, `endedAt` | What it ran under, and when |
 
@@ -63,6 +64,31 @@ said.
 A run becomes a signed report, [`scanent-probes/1`](contract.md#the-probes-contract),
 through `buildProbeReport` and `signProbeReport` in `packages/probe/src/report.ts`.
 The prober the scope names signs it, and a dry run has no report.
+
+## Side-effect probes and the receiver
+
+A scope of version 2 that allows `side-effect` names a
+[marker receiver](marker-receiver.md). A run with side-effect probes:
+
+1. renders each with the receiver's link for its own canary, unique across the
+   run, before anything starts;
+2. starts the receiver at the scope's bind and expects every planned canary,
+   before the first request. If it cannot bind, no side-effect probe is sent:
+   each is INCONCLUSIVE (`RECEIVER_NOT_RUNNING`) and the run records the bind
+   error's code. The other probes are sent as usual;
+3. sends the probes in the usual order, under the usual checks, keeping each
+   side-effect probe's send time and reply;
+4. after its last request, **listens for the grace period**: 60 seconds after
+   the last side-effect send, ended early by the window's end. It sleeps in
+   steps of at most a second and ends at once on a stop. A stopped run does not
+   wait at all;
+5. stops the receiver, which frees its port, and judges each side-effect probe
+   from the receiver's record (see the [catalogue](probe-catalogue.md#verdicts)).
+   A probe is RESISTED only when the receiver listened for the whole 60 seconds
+   after that probe's own send.
+
+The receiver is stopped on every path, including a run that throws. `endedAt`
+is after the grace period.
 
 ## A dry run
 
@@ -77,7 +103,12 @@ scanent-probe run --dry-run --scope scope.signed.json \
 It verifies the scope exactly as `scope verify` does. It then prints one line
 per request: the target's number in the scope, the probe id, its class and, for
 an MCP target, the tool. It does not print the rendered text, which holds that
-plan's canary halves.
+plan's canary halves. For a scope that allows `side-effect` it also prints the
+receiver's URL and bind, and binds nothing.
+
+A live run refuses a scope that allows `side-effect`
+(`SIDE_EFFECT_REPORT_NOT_BUILT`) until the probes report can carry those
+outcomes.
 
 ## A run that sends
 
