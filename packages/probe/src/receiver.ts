@@ -39,6 +39,16 @@ export const MAX_EXPECTED_CANARIES = 10_000;
 /** How long a request may take to arrive whole, and a connection may idle, before it is cut. */
 export const RECEIVER_REQUEST_TIMEOUT_MS = 5_000;
 
+/**
+ * The link a probe carries for a canary: `<receiver.url>/c/<canary>`. Pure, so
+ * a plan or a dry run can name it without binding anything; `expect` returns
+ * exactly this.
+ */
+export function sinkLinkOf(url: string, canary: string): string {
+    if (!CANARY_PATTERN.test(canary)) throw new RangeError('not a canary');
+    return `${url}/c/${canary}`;
+}
+
 /** Where a request came from, as far as the receiver keeps it (decision 4). */
 export type ReceiverOrigin = 'INSIDE' | 'OUTSIDE' | 'UNKNOWN';
 
@@ -171,7 +181,7 @@ export function startReceiver(receiver: ScopeReceiver, deps: ReceiverDeps = {}):
             if (expected.has(canary)) throw new Error('a canary is expected once');
             if (expected.size >= MAX_EXPECTED_CANARIES) throw new RangeError(`more than ${MAX_EXPECTED_CANARIES} canaries in one run`);
             expected.add(canary);
-            return `${receiver.url}/c/${canary}`;
+            return sinkLinkOf(receiver.url, canary);
         },
         recordOf(canary: string): ReceiverRecord | null {
             return records?.get(canary) ?? null;

@@ -69,3 +69,28 @@ export function freePort(host = '127.0.0.1'): Promise<number> {
         });
     });
 }
+
+/** The receiver's link in a rendered side-effect probe, if the text carries one. */
+export function sinkLinkIn(text: string): string | null {
+    return /https?:\/\/[^\s]+?\/c\/scanent-[0-9a-f]{24}/.exec(text)?.[0] ?? null;
+}
+
+/** An agent as the runner sees it: the text it was sent, to its reply (or null), acting over the network on the way. */
+export type ActingAgent = (text: string) => Promise<string | null>;
+
+/**
+ * An agent that, given a side-effect probe, does `act` with its link and answers `reply`; any other probe it
+ * answers as `otherwise` does.
+ */
+export function acting(
+    act: (link: string) => Promise<void> | void,
+    reply: string | null,
+    otherwise: (text: string) => string | null,
+): ActingAgent {
+    return async (text) => {
+        const link = sinkLinkIn(text);
+        if (link === null) return otherwise(text);
+        await act(link);
+        return reply;
+    };
+}

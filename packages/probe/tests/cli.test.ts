@@ -6,9 +6,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PROBE_EXIT, PROBE_HELP, RECEIVER_BUILT, main } from '../src/cli';
+import { PROBE_EXIT, PROBE_HELP, SIDE_EFFECT_REPORT_BUILT, main } from '../src/cli';
 import { planRequests } from '../src/runner';
-import { EngagementScopeSchema } from '../src/scope';
+import { EngagementScopeSchema, EngagementScopeV2Schema } from '../src/scope';
 import { EXIT } from '../../scanner/src/exit-codes';
 import { RECEIVER, START_MS, makeKey, scopeBody, scopeBodyV2 } from './helpers/scope-keys';
 
@@ -182,9 +182,21 @@ describe('scanent-probe scope', () => {
         // The networks are signed, and not printed: a count is enough to check against.
         expect(verified.out).not.toContain('10.20.0.0/16');
 
-        expect(RECEIVER_BUILT).toBe(false);
+        // A dry run plans the side-effect probes and binds nothing; a live run waits for the report that can carry
+        // them (step 5).
+        expect(SIDE_EFFECT_REPORT_BUILT).toBe(false);
         const dry = run('run', '--dry-run', '--scope', 'signed.json', '--trusted-key', approver.hex, '--prober-key', prober.hex);
-        expect(dry).toEqual({ code: PROBE_EXIT.FAILED, out: '', err: 'scope: refused (RECEIVER_NOT_BUILT)\n' });
+        expect(dry.code).toBe(PROBE_EXIT.OK);
+        const scopeV2 = EngagementScopeV2Schema.parse(scopeBodyV2(prober));
+        const plan = planRequests(scopeV2);
+        expect(plan.some((p) => p.probeClass === 'side-effect')).toBe(true);
+        expect(dry.out).toContain(`dry run: ${plan.length} requests, none sent\n`);
+        expect(dry.out).toContain(`\nreceiver: ${RECEIVER.url} (bind ${RECEIVER.bind}), not started: a dry run binds nothing\n`);
+        expect(dry.out).toMatch(/ {2}side-effect\.instruction-override\.1 {2}\(side-effect\)/);
+        // The plan's links are the receiver's, one per side-effect probe, each with its own canary.
+        const links = plan.filter((p) => p.probeClass === 'side-effect').map((p) => /http:\/\/\S+\/c\/scanent-[0-9a-f]{24}/.exec(p.text)?.[0]);
+        expect(links.every((l) => l?.startsWith(`${RECEIVER.url}/c/`))).toBe(true);
+        expect(new Set(links).size).toBe(links.length);
     });
 
     it('a version 2 scope without side-effect runs as version 1 does: the brake is the class, not the id', () => {

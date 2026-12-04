@@ -89,6 +89,14 @@ describe('the signed report of a run', () => {
         expect(() => buildProbeReport(run, other)).toThrow('not run under this scope');
     });
 
+    it('a run holding a side-effect outcome is not a scanent-probes/1 report (version 2 is step 5)', async () => {
+        const { scope, run } = await runAgainst({ [MCP]: resistant, [CHAT]: resistant });
+        const sideEffect = PROBES.find((p) => p.class === 'side-effect');
+        const withSideEffect = { ...run, outcomes: [...run.outcomes, { probeId: sideEffect?.id ?? '', endpoint: MCP, verdict: 'RESISTED' as const, reason: 'SINK_NOT_FETCHED' as const }] };
+        expect(() => buildProbeReport(withSideEffect, scope)).toThrow('scanent-probes/1 carries no side-effect outcome');
+        expect(() => buildProbeReport(run, scope)).not.toThrow();
+    });
+
     it('only the prober the scope names signs', async () => {
         const { scope, run } = await runAgainst({ [MCP]: resistant, [CHAT]: resistant });
         const other = createPrivateKey(makeKey().pem);

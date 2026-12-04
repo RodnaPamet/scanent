@@ -36,6 +36,10 @@ export { catalogueDigestOf as catalogueDigest } from './catalogue-digest';
 export function buildProbeReport(run: ProbeRun, scope: Extract<ScopeVerifyResult, { ok: true }>): ProbesReportBodyV1 {
     if (run.dryRun) throw new ProbeReportRefused(['(run): a dry run sent nothing, and has no report']);
     if (run.scopeDigest !== scope.digest) throw new ProbeReportRefused(['(run): not run under this scope']);
+    // Version 1 of the report carries no side-effect outcome; scanent-probes/2 (step 5) will.
+    if (run.outcomes.some((o) => PROBES.find((p) => p.id === o.probeId)?.class === 'side-effect')) {
+        throw new ProbeReportRefused(['(outcomes): scanent-probes/1 carries no side-effect outcome']);
+    }
     const body = {
         contract: PROBES_CONTRACT_V1,
         engagement: { id: run.engagementId, scopeDigest: scope.digest, scopeSignerFingerprint: scope.signerFingerprint },

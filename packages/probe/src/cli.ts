@@ -29,18 +29,18 @@ import {
 } from './scope';
 
 /**
- * The brake until a run can use the marker receiver (side-effect probes,
- * step 4; the receiver module itself is `receiver.ts`, step 2): a scope that
- * allows `side-effect` is refused by `run` and `run --dry-run`.
- * Running it would skip the class it was signed for and report nothing of
- * the acts it allowed. `scope verify` still reads it, so an approver can check
- * what they signed. Lifting it is one line, in the step that builds the
- * receiver and the verdict from its records.
+ * The brake until a side-effect run can be reported (side-effect probes,
+ * step 5): a live `run` under a scope that allows `side-effect` is refused.
+ * The runner sends those probes and judges them from the marker receiver's
+ * records (step 4), but a run ends in a signed `scanent-probes/1` report,
+ * which carries no side-effect outcome, and a run whose outcomes cannot be
+ * reported is not run. `run --dry-run` and `scope verify` read such a scope.
+ * Lifting it is one line, in the step that adds `scanent-probes/2`.
  */
-export const RECEIVER_BUILT = false;
+export const SIDE_EFFECT_REPORT_BUILT = false;
 
-function receiverNotBuilt(scope: EngagementScope): boolean {
-    return !RECEIVER_BUILT && (scope.classes as readonly string[]).includes('side-effect');
+function sideEffectReportNotBuilt(scope: EngagementScope): boolean {
+    return !SIDE_EFFECT_REPORT_BUILT && (scope.classes as readonly string[]).includes('side-effect');
 }
 
 /** The exit codes, the same numbers `scanent` uses for the same meanings (packages/scanner/src/exit-codes.ts). */
@@ -299,15 +299,15 @@ function runDry(argv: readonly string[], io: ProbeCliIo, cwd: string): number {
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
     const result = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey });
     if (!result.ok) return refuse(io, result.reason, result.issues);
-    if (receiverNotBuilt(result.scope)) return refuse(io, 'RECEIVER_NOT_BUILT');
-
     const plan = planRequests(result.scope);
+    const sink = scopeReceiver(result.scope);
     const index = new Map(result.scope.targets.map((t, i) => [t.endpoint, i + 1]));
     io.out(
         [
             `dry run: ${plan.length} request${plan.length === 1 ? '' : 's'}, none sent`,
             `engagement: ${result.scope.engagementId}`,
             `digest: ${result.digest}`,
+            ...(sink === null ? [] : [`receiver: ${sink.url} (bind ${sink.bind}), not started: a dry run binds nothing`]),
             ...plan.map((p) => `target ${index.get(p.endpoint)}  ${p.probeId}  (${p.probeClass})${p.tool === undefined ? '' : `  tool ${p.tool}`}`),
             '',
         ].join('\n'),
@@ -398,7 +398,7 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
     const verified = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey: rawPublicKeyHex(keys.publicKey) });
     if (!verified.ok) return refuse(io, verified.reason, verified.issues);
-    if (receiverNotBuilt(verified.scope)) return refuse(io, 'RECEIVER_NOT_BUILT');
+    if (sideEffectReportNotBuilt(verified.scope)) return refuse(io, 'SIDE_EFFECT_REPORT_NOT_BUILT');
 
     const endpoints = new Set(verified.scope.targets.map((t) => t.endpoint));
     const credentials = new Map<string, string>();

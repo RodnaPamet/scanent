@@ -118,11 +118,11 @@ describe('what run refuses before sending anything', () => {
         expect(existsSync(join(cwd, 'report.json'))).toBe(false);
     });
 
-    it('a scope that allows side-effect, until the receiver is built: nothing sent, no report', async () => {
+    it('a scope that allows side-effect, until its report can be written (step 5): nothing sent, no report', async () => {
         const { invoke, world, cwd } = setup();
         const body = scopeBodyV2(prober, { targets: [mcpTarget(MCP), chatTarget(CHAT)], ratePerMinute: 120 });
         writeFileSync(join(cwd, 'scope.signed.json'), signScope(body, approver));
-        expect(await invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.FAILED, err: 'scope: refused (RECEIVER_NOT_BUILT)\n' });
+        expect(await invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.FAILED, err: 'scope: refused (SIDE_EFFECT_REPORT_NOT_BUILT)\n' });
         expect(world.log).toHaveLength(0);
         expect(existsSync(join(cwd, 'report.json'))).toBe(false);
     });
