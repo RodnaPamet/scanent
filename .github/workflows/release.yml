@@ -254,7 +254,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: deploy/smoke.sh "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}"
 
-      # Blocking: CRITICAL and HIGH, fixed vulnerabilities only, no exemptions.
+      # Blocking: CRITICAL and HIGH, fixed vulnerabilities only. Exemptions only in
+      # .trivyignore.yaml, each with a reason and an expiry (deploy-templates.test.ts).
       - name: "Gate: Trivy scan of the image (critical+high)"
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -265,6 +266,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           timeout: "15m"
+          trivyignores: ".trivyignore.yaml"
 
       # A second scanner with its own database. Blocking, as in ci.yml.
       - name: "Gate: Grype scan of the image (high and above)"
@@ -276,6 +278,7 @@ jobs:
           only-fixed: true
           output-format: table
           grype-version: v0.121.3
+          config: ".grype.yaml"
 
       # The SBOM of the image that was just tested: its OS packages and the
       # packages under node_modules. Syft reads the image from the local

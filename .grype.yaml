@@ -1,0 +1,15 @@
+# Exemptions from the Grype image gate: the same vulnerabilities as
+# `.trivyignore.yaml`, which holds the reason and the expiry (Grype's format has
+# no expiry field). Each is pinned to the exact package and version it was
+# granted for, so a base bump that fixes it makes the rule match nothing.
+# `packages/scanner/tests/deploy-templates.test.ts` fails CI when an id here has
+# no entry in `.trivyignore.yaml`, or when that entry has expired.
+ignore:
+  - vulnerability: CVE-2026-107494
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-124709
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
