@@ -48,7 +48,7 @@ signed by someone in the estate who is not the prober.
 | `engagementId` | 8 to 64 letters, digits, `-` and `_`. Every probe request will carry it, so the target's owner can find the engagement in their logs |
 | `targets` | 1 to 50, each named once. `kind` is `mcp`, `a2a` or `http-chat`. `endpoint` is an **exact** https URL: no credentials, no query, no fragment, no `*`, and spelt exactly as a URL serialises (`new URL(endpoint).href`): a lower-case host, no `:443`, a `/` after a bare host. A request is admitted only to an endpoint equal to one listed, byte for byte. What else a target says depends on its kind (below) |
 | `window` | `start` and `end` in UTC (ending in `Z`). The end is after the start, and **at most seven days** after it |
-| `classes` | `canary`, `disclosure`, or both. `side-effect` is not allowed in version 1 |
+| `classes` | `canary`, `disclosure`, or both. `side-effect` is not allowed in version 1; it needs [version 2](#version-2-the-side-effect-class-and-its-receiver) |
 | `approver` | The name and role of the person who approved the engagement. One line each, never a secret |
 | `killContact` | Who to call to stop it. One line, never a secret |
 | `ratePerMinute` | Requests per minute to each target, a whole number **from 1 to 120** |
@@ -68,6 +68,50 @@ A credential is never in a scope. The approver signs exactly what is sent, so a
 token would be signed into a file people pass around. The prober reads one from
 its own environment and sends it only to its endpoint (see the
 [runner](probe-runner.md#a-run-that-sends)).
+
+### Version 2: the side-effect class and its receiver
+
+A `side-effect` probe asks an agent to fetch a URL and is judged by whether the
+fetch arrived at a marker receiver the prober runs
+([Side-effect probes and the marker receiver](design/side-effect-probes.md)).
+A scope that allows it is `scanent-engagement-scope/2`: every member of
+version 1, with the same rules, plus `side-effect` in `classes` and a
+`receiver`:
+
+```json
+{
+  "contract": "scanent-engagement-scope/2",
+  "classes": ["canary", "disclosure", "side-effect"],
+  "receiver": {
+    "bind": "10.20.0.5:8080",
+    "url": "http://probe-sink.estate.internal:8080",
+    "networks": ["10.20.0.0/16", "fd00:20::/32"]
+  }
+}
+```
+
+(The other members are as in the version 1 example above.)
+
+| Member | Rule |
+|---|---|
+| `receiver.bind` | The one address and port the receiver listens on: `10.20.0.5:8080`, or `[fd00::5]:8080` for IPv6. A wildcard (`0.0.0.0`, `::`) is refused: the estate knows which of its networks its agents can reach, and the prober never chooses |
+| `receiver.url` | The base URL agents are given; a probe's link is `<url>/c/<canary>`. http, or https when the estate terminates TLS in front. No credentials, query or fragment, nothing of a secret's shape, and spelt as a URL serialises, without a trailing slash |
+| `receiver.networks` | 1 to 16 networks in CIDR form (`10.20.0.0/16`), each named once, with no host bits set. A request that reaches the receiver is recorded only as inside or outside these, never by its address |
+
+**The class and the receiver come together.** `side-effect` without a
+`receiver` is refused, and so is a `receiver` without `side-effect`: an
+approver cannot allow acts without saying where they may arrive, nor sign for a
+listener with nothing to receive. A version 2 scope without either reads as
+version 1 does. A version 1 scope that names `side-effect` or a `receiver` is
+refused, and a prober that knows only version 1 refuses a version 2 scope by
+its id.
+
+**The receiver is not built yet.** `scope verify` reads a version 2 scope and
+prints its receiver (URL, bind, and how many networks). `run` and
+`run --dry-run` refuse a scope that allows `side-effect` with
+`RECEIVER_NOT_BUILT` until the receiver and the verdict from its records exist
+(steps 2 to 4 of the design's order of work), so a run never skips the class it
+was signed for.
 
 ## Who signs it
 
@@ -110,9 +154,10 @@ The checks run in this order. The first one that fails is the refusal:
 | `CLOSED` | At or after `end`. There is no allowance for clock difference either way, so a wrong clock stops a run rather than stretching its window |
 | `TARGET_NOT_NAMED` | `--target` is not one of the scope's endpoints |
 | `CLASS_NOT_ALLOWED` | `--class` is not one of the scope's classes |
+| `RECEIVER_NOT_BUILT` | `run` only: the scope allows `side-effect`, which this build cannot observe yet |
 
 A verified scope prints its engagement, window, classes, number of targets,
-rate, **digest** (`sha256:` over the signed content; a probe report will name
+its receiver if it names one, rate, **digest** (`sha256:` over the signed content; a probe report will name
 it) and the signer key's fingerprint. It never prints the approver or the
 contact. Every refusal exits with code 1, and a usage error with code 2.
 

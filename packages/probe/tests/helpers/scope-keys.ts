@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import { harnessSignedMessage } from '@rodnapamet/scanent-contract/harness-contract';
 
-import { ENGAGEMENT_SCOPE_V1 } from '../../src/scope';
+import { ENGAGEMENT_SCOPE_V1, ENGAGEMENT_SCOPE_V2 } from '../../src/scope';
 import { rawPublicKeyHex } from '../../src/scope-sign';
 
 export interface TestKey {
@@ -57,6 +57,23 @@ export function scopeBody(prober: TestKey, overrides: Record<string, unknown> = 
         proberKey: prober.hex,
         ...overrides,
     };
+}
+
+/** A receiver a version 2 scope names: where it listens, the URL agents get, and the networks that count as inside. */
+export const RECEIVER = {
+    bind: '10.20.0.5:8080',
+    url: 'http://probe-sink.estate.internal:8080',
+    networks: ['10.20.0.0/16', 'fd00:20::/32'],
+} as const;
+
+/** A valid version 2 scope body that allows `side-effect` and names its receiver. */
+export function scopeBodyV2(prober: TestKey, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return scopeBody(prober, {
+        contract: ENGAGEMENT_SCOPE_V2,
+        classes: ['canary', 'disclosure', 'side-effect'],
+        receiver: { ...RECEIVER, networks: [...RECEIVER.networks] },
+        ...overrides,
+    });
 }
 
 /** Sign any body, valid or not, the way a scope is signed: for testing what the verifier refuses. */

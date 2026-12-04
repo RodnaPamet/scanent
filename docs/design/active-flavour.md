@@ -200,7 +200,8 @@ three do (step 8). What Inflect does with it:
    Its design, with the `side-effect` class, is
    [Side-effect probes and the marker receiver](side-effect-probes.md), asked
    for by the owner on 2026-11-24 and decided on 2026-11-25, each decision as
-   recommended. No code yet.
+   recommended. Its step 1, the scope's version 2 with the class and the
+   receiver, was built on 2026-12-03.
 5. The runner, against the fake agent only. **Done (2026-11-24):**
    [The probe runner](../probe-runner.md). It checks the stop, the rate and the
    scope's gate before every request, and `run --dry-run` lists a run's

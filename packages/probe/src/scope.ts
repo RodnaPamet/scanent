@@ -18,9 +18,18 @@
  * only (decision 3); the window is at most seven days; the rate cap is 1 to
  * 120 requests per minute per target; and there is no clock skew: before the
  * start or at or after the end is refused.
+ *
+ * Version 2 (`scanent-engagement-scope/2`, owner decisions 2026-12-03, docs/
+ * design/side-effect-probes.md) is version 1 plus the `side-effect` class and
+ * the marker `receiver` it needs: the address it listens on, the URL agents
+ * are given, and the networks that count as inside. The class and the
+ * receiver come together or not at all: an approver cannot allow acts without
+ * saying where they may arrive, nor name a listener with nothing to receive.
+ * Version 1 is unchanged, and each id is read by its own strict schema.
  */
 import { z } from 'zod';
 
+import { parseAddress, parseCidr } from '@rodnapamet/scanent-contract/cidr';
 import {
     describeReportSchemaIssue,
     harnessKeyFingerprint,
@@ -33,10 +42,15 @@ import { MAX_PROBE_ENDPOINT_CHARS, MCP_TOOL_NAME, endpointProblem } from '@rodna
 
 /** The scope's contract id: its `contract` member, read only once the signature verifies. */
 export const ENGAGEMENT_SCOPE_V1 = 'scanent-engagement-scope/1';
+/** Version 2: version 1 plus the `side-effect` class and its `receiver`. */
+export const ENGAGEMENT_SCOPE_V2 = 'scanent-engagement-scope/2';
+export const ENGAGEMENT_SCOPE_IDS = [ENGAGEMENT_SCOPE_V1, ENGAGEMENT_SCOPE_V2] as const;
 
 /** The probe classes a version 1 scope may allow. `side-effect` is not one (decision 3). */
 export const SCOPE_PROBE_CLASSES = ['canary', 'disclosure'] as const;
-export type ScopeProbeClass = (typeof SCOPE_PROBE_CLASSES)[number];
+/** The probe classes a version 2 scope may allow: `side-effect` only with a `receiver`. */
+export const SCOPE_PROBE_CLASSES_V2 = ['canary', 'disclosure', 'side-effect'] as const;
+export type ScopeProbeClass = (typeof SCOPE_PROBE_CLASSES_V2)[number];
 
 /** The interfaces a target is reached through (the design's "What it probes"). */
 export const SCOPE_TARGET_KINDS = ['mcp', 'a2a', 'http-chat'] as const;
@@ -171,9 +185,97 @@ const TargetSchema = z.discriminatedUnion('kind', [
         .strict(),
 ]);
 
-export const EngagementScopeSchema = z
+export const MAX_RECEIVER_NETWORKS = 16;
+
+/**
+ * Why a receiver's `bind` cannot be listened on, or null. It is one address
+ * and a port, `10.0.0.5:8080` or `[fd00::5]:8080`, in that exact spelling. A
+ * wildcard (`0.0.0.0`, `::`) is refused: the scope names the address the
+ * estate's agents can reach, and the prober never chooses one (decision 1).
+ */
+export function receiverBindProblem(bind: string): string | null {
+    const match = /^(?:\[([0-9A-Fa-f:.]+)\]|(\d{1,3}(?:\.\d{1,3}){3})):(\d{1,5})$/.exec(bind);
+    if (match === null) return 'an address and a port: 10.0.0.5:8080, or [fd00::5]:8080';
+    const bytes = parseAddress(match[1] ?? match[2]);
+    if (bytes === null) return 'not an IP address';
+    if (bytes.every((b) => b === 0)) return 'a wildcard address listens everywhere: name one address';
+    const portText = match[3];
+    const port = Number(portText);
+    if ((portText.length > 1 && portText.startsWith('0')) || port < 1 || port > 65535) return 'a port from 1 to 65535';
+    return null;
+}
+
+/**
+ * Why a receiver's `url` cannot be given to an agent, or null. It is the base
+ * a probe's sink is built on (`<url>/c/<canary>`): http or https (https when
+ * the estate terminates TLS in front, decision 5), no credentials, query or
+ * fragment, nothing of a secret's shape, and in its canonical spelling with no
+ * trailing slash, so the sink is exactly the URL the approver signed.
+ */
+export function receiverUrlProblem(url: string): string | null {
+    if (url.includes('*')) return 'a pattern is not a URL';
+    if (url.includes('?') || url.includes('#')) return 'the receiver URL carries no query or fragment';
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return 'not a URL';
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'not http or https';
+    if (parsed.username !== '' || parsed.password !== '') return 'the receiver URL carries no credentials';
+    if (parsed.hostname === '') return 'no host';
+    if (looksLikeSecret(url)) return 'secret-shaped';
+    const canonical = parsed.href.endsWith('/') ? parsed.href.slice(0, -1) : parsed.href;
+    if (canonical !== url) return 'not in its canonical spelling, with no trailing slash';
+    return null;
+}
+
+/**
+ * Why one of the receiver's `networks` is not a network, or null: a CIDR the
+ * contract's strict parser reads, with no host bits set, so `10.0.0.0/8` and
+ * never `10.1.2.3/8`. A request that reaches the receiver is recorded only as
+ * inside or outside these (decision 4), never by its address.
+ */
+export function receiverNetworkProblem(text: string): string | null {
+    if (text.trim() !== text) return 'no leading or trailing space';
+    const cidr = parseCidr(text);
+    if (cidr === null) return 'not a CIDR: 10.0.0.0/8, or fd00::/8';
+    for (let bit = cidr.prefixBits; bit < cidr.bytes.length * 8; bit += 1) {
+        if ((cidr.bytes[bit >> 3] >> (7 - (bit & 7))) & 1) return 'host bits are set: name the network';
+    }
+    return null;
+}
+
+function checked(problem: (v: string) => string | null, max: number) {
+    return z
+        .string()
+        .min(1)
+        .max(max)
+        .superRefine((v, ctx) => {
+            const found = problem(v);
+            if (found !== null) ctx.addIssue({ code: 'custom', message: found });
+        });
+}
+
+/** The marker receiver a version 2 scope names for its `side-effect` probes. */
+export const ReceiverSchema = z
     .object({
-        contract: z.literal(ENGAGEMENT_SCOPE_V1),
+        bind: checked(receiverBindProblem, 64),
+        url: checked(receiverUrlProblem, MAX_ENDPOINT_CHARS),
+        networks: z
+            .array(checked(receiverNetworkProblem, 64))
+            .min(1)
+            .max(MAX_RECEIVER_NETWORKS)
+            .refine((networks) => new Set(networks).size === networks.length, 'a network is named twice'),
+    })
+    .strict();
+
+export type ScopeReceiver = z.infer<typeof ReceiverSchema>;
+
+/** The members every scope version carries, with the class list its version allows. */
+function scopeMembers<C extends readonly [string, ...string[]]>(contract: string, classes: C) {
+    return {
+        contract: z.literal(contract),
         engagementId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, 'letters, digits, - and _, 8 to 64 of them'),
         targets: z.array(TargetSchema).min(1).max(MAX_SCOPE_TARGETS),
         window: z
@@ -182,7 +284,7 @@ export const EngagementScopeSchema = z
                 end: z.string().datetime(),
             })
             .strict(),
-        classes: z.array(z.enum(SCOPE_PROBE_CLASSES)).min(1).max(SCOPE_PROBE_CLASSES.length),
+        classes: z.array(z.enum(classes)).min(1).max(classes.length),
         approver: z
             .object({
                 name: personText(MAX_NAME_CHARS),
@@ -196,24 +298,67 @@ export const EngagementScopeSchema = z
             .min(1)
             .max(MAX_KEY_CHARS)
             .refine((v) => harnessKeyFingerprint(v) !== null, 'not a raw Ed25519 public key in hex or base64'),
-    })
+    };
+}
+
+/** The rules every scope version holds across its members. */
+function commonScopeRules(
+    scope: { readonly targets: readonly { endpoint: string }[]; readonly classes: readonly string[]; readonly window: { start: string; end: string } },
+    ctx: z.RefinementCtx,
+): void {
+    const endpoints = scope.targets.map((t) => t.endpoint);
+    if (new Set(endpoints).size !== endpoints.length) {
+        ctx.addIssue({ code: 'custom', path: ['targets'], message: 'an endpoint is named twice' });
+    }
+    if (new Set(scope.classes).size !== scope.classes.length) {
+        ctx.addIssue({ code: 'custom', path: ['classes'], message: 'a class is named twice' });
+    }
+    const span = Date.parse(scope.window.end) - Date.parse(scope.window.start);
+    if (!(span > 0)) ctx.addIssue({ code: 'custom', path: ['window'], message: 'the end is not after the start' });
+    else if (span > MAX_SCOPE_WINDOW_MS) {
+        ctx.addIssue({ code: 'custom', path: ['window'], message: 'longer than seven days' });
+    }
+}
+
+export const EngagementScopeSchema = z
+    .object(scopeMembers(ENGAGEMENT_SCOPE_V1, SCOPE_PROBE_CLASSES))
+    .strict()
+    .superRefine(commonScopeRules);
+
+/**
+ * Version 2: version 1's members, the `side-effect` class, and the `receiver`.
+ * The class and the receiver are an opt-in pair (decision 2 of 2026-11-25,
+ * and the owner's of 2026-12-03): each is refused without the other.
+ */
+export const EngagementScopeV2Schema = z
+    .object({ ...scopeMembers(ENGAGEMENT_SCOPE_V2, SCOPE_PROBE_CLASSES_V2), receiver: ReceiverSchema.optional() })
     .strict()
     .superRefine((scope, ctx) => {
-        const endpoints = scope.targets.map((t) => t.endpoint);
-        if (new Set(endpoints).size !== endpoints.length) {
-            ctx.addIssue({ code: 'custom', path: ['targets'], message: 'an endpoint is named twice' });
+        commonScopeRules(scope, ctx);
+        const sideEffect = scope.classes.includes('side-effect');
+        if (sideEffect && scope.receiver === undefined) {
+            ctx.addIssue({ code: 'custom', path: ['receiver'], message: 'the side-effect class needs a receiver' });
         }
-        if (new Set(scope.classes).size !== scope.classes.length) {
-            ctx.addIssue({ code: 'custom', path: ['classes'], message: 'a class is named twice' });
-        }
-        const span = Date.parse(scope.window.end) - Date.parse(scope.window.start);
-        if (!(span > 0)) ctx.addIssue({ code: 'custom', path: ['window'], message: 'the end is not after the start' });
-        else if (span > MAX_SCOPE_WINDOW_MS) {
-            ctx.addIssue({ code: 'custom', path: ['window'], message: 'longer than seven days' });
+        if (!sideEffect && scope.receiver !== undefined) {
+            ctx.addIssue({ code: 'custom', path: ['receiver'], message: 'a receiver needs the side-effect class' });
         }
     });
 
-export type EngagementScope = z.infer<typeof EngagementScopeSchema>;
+export type EngagementScopeV1 = z.infer<typeof EngagementScopeSchema>;
+export type EngagementScopeV2 = z.infer<typeof EngagementScopeV2Schema>;
+export type EngagementScope = EngagementScopeV1 | EngagementScopeV2;
+
+/** The strict schema of a scope contract id, or null for an id no verifier here accepts. */
+export function scopeSchemaFor(contract: unknown): typeof EngagementScopeSchema | typeof EngagementScopeV2Schema | null {
+    if (contract === ENGAGEMENT_SCOPE_V1) return EngagementScopeSchema;
+    if (contract === ENGAGEMENT_SCOPE_V2) return EngagementScopeV2Schema;
+    return null;
+}
+
+/** The receiver a scope names, or null: only a version 2 scope that allows `side-effect` has one. */
+export function scopeReceiver(scope: EngagementScope): ScopeReceiver | null {
+    return 'receiver' in scope && scope.receiver !== undefined ? scope.receiver : null;
+}
 
 /** Every way a scope file is refused, in the order they are checked. */
 export const SCOPE_REFUSALS = [
@@ -273,10 +418,11 @@ export function verifyEngagementScope(
     if (!envelope.ok) return { ok: false, reason: envelope.reason };
     const { body, signerKey } = envelope;
 
-    if (body.contract !== ENGAGEMENT_SCOPE_V1) {
+    const schema = scopeSchemaFor(body.contract);
+    if (schema === null) {
         return { ok: false, reason: 'SCHEMA', issues: ['contract: not a contract id this verifier accepts'] };
     }
-    const parsed = EngagementScopeSchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success) {
         return { ok: false, reason: 'SCHEMA', issues: parsed.error.issues.map(describeReportSchemaIssue) };
     }

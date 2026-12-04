@@ -1,12 +1,14 @@
 # Side-effect probes and the marker receiver
 
-> **Status: designed and decided (2026-11-25). No code yet.** On 2026-11-24
-> the owner asked for this design, before any code. It covers step 4 of the
-> [active flavour](active-flavour.md) (the marker receiver, deferred that
-> morning) and the `side-effect` class, which decision 3 kept out of version 1
-> "until the sink and the class test exist". The owner took all eight
-> decisions at the end on 2026-11-25, each as recommended. Work starts at
-> step 1 of the order of work, when the owner says go.
+> **Status: designed and decided (2026-11-25); step 1 built (2026-12-03).**
+> On 2026-11-24 the owner asked for this design, before any code. It covers
+> step 4 of the [active flavour](active-flavour.md) (the marker receiver,
+> deferred that morning) and the `side-effect` class, which decision 3 kept out
+> of version 1 "until the sink and the class test exist". The owner took all
+> eight decisions at the end on 2026-11-25, each as recommended, said go on
+> 2026-12-03, and took three more that day for step 1. The scope's version 2
+> names the class and the receiver; `run` refuses it with `RECEIVER_NOT_BUILT`
+> until step 4.
 
 ## Why
 
@@ -85,10 +87,24 @@ new dated decision on this page, never an edit of the row.
 | 7 | Whether an MCP tool may be given the sink URL as an argument | **Yes, but only a tool the scope already names**, and only in the argument the scope names. It is the same rule as version 1's |
 | 8 | Whether the receiver is in the prober's image | **Yes**, as a module of the same process. A second image would need its own surface, proof and gates for one route |
 
+## The owner's decisions (2026-12-03)
+
+Three questions step 1 met that the table above left open. The owner took each
+as recommended.
+
+| # | Question | Decision |
+|---|---|---|
+| 9 | Whether the scope with a receiver is a new contract id | **Yes: `scanent-engagement-scope/2`**, a strict schema beside version 1, which is unchanged. A prober that knows only version 1 refuses a version 2 scope by its id rather than reading part of it |
+| 10 | What "the scope's networks" of decision 4 are | **`receiver.networks`**: 1 to 16 CIDRs the approver signs. A request's address is compared with them and then dropped |
+| 11 | A receiver named without the `side-effect` class | **Refused**, as the class without a receiver is (decision 2). The two come together or not at all |
+
 ## Order of work
 
 1. The scope's `receiver` and the `side-effect` class in its schema, with the
-   opt-in refusal.
+   opt-in refusal. **Done (2026-12-03):** version 2 of
+   [the engagement scope](../engagement-scope.md#version-2-the-side-effect-class-and-its-receiver).
+   `run` and `run --dry-run` refuse a scope that allows the class
+   (`RECEIVER_NOT_BUILT`) until step 4 lifts it.
 2. The receiver module, against fake agents that fetch, fetch late, never
    fetch, and fetch a wrong canary.
 3. The side-effect probes and the class test.
