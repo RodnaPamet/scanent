@@ -1,0 +1,19 @@
+# Exemptions from the Trivy image gate (ci.yml `image` and `image-probe`,
+# release.yml `build`). Each entry names one vulnerability, says why, and
+# expires: after `expired_at` Trivy reports it again and the gate refuses.
+# `packages/scanner/tests/deploy-templates.test.ts` fails CI on an entry
+# without a statement or an expiry, on one past its date, and on one dated
+# more than 31 days ahead. `.grype.yaml` holds the same ids for the second
+# gate. Remove an entry with the base bump that fixes it.
+vulnerabilities:
+  # OpenSSL QUIC denial of service, in the distroless runtime base's
+  # libssl3t64 3.5.9-1~deb13u1. Debian fixed it in 3.5.10-1~deb13u1; no
+  # distroless nodejs24-debian13 build carried the fix on 2026-12-04. Node's
+  # official binary bundles its own OpenSSL and does not load the image's
+  # libssl3. Owner decision 2026-12-04: a dated exemption rather than a wait.
+  - id: CVE-2026-107494
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-124709
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-04."
+    expired_at: 2026-12-18

@@ -2085,7 +2085,44 @@ describe('the CI gates', () => {
             expect(grype?.with).toMatchObject({ 'fail-build': true, 'severity-cutoff': 'high', 'only-fixed': true });
             expect(String(grype?.with['grype-version'])).toMatch(/^v\d+\.\d+\.\d+$/);
             for (const step of [trivy, grype]) expect(step?.['continue-on-error']).toBeUndefined();
+            // Exemptions come from the two dated files below, and from nowhere else.
+            expect(trivy?.with.trivyignores).toBe('.trivyignore.yaml');
+            expect(grype?.with.config).toBe('.grype.yaml');
         }
+    });
+
+    it('exempts a vulnerability only with a reason and an expiry no more than 31 days ahead, and drops it once expired', () => {
+        const DAY = 86_400_000;
+        const today = Date.parse(new Date().toISOString().slice(0, 10));
+        const trivy = yaml.load(read('.trivyignore.yaml')) as { vulnerabilities?: Json[] };
+        const entries = trivy.vulnerabilities ?? [];
+        const ids = new Set<string>();
+        for (const entry of entries) {
+            const id = String(entry.id);
+            expect([id, /^(CVE-\d{4}-\d+|GHSA(-[0-9a-z]{4}){3})$/.test(id)]).toEqual([id, true]);
+            expect([id, ids.has(id)]).toEqual([id, false]);
+            ids.add(id);
+            expect([id, typeof entry.statement === 'string' && (entry.statement as string).trim().length >= 20]).toEqual([id, true]);
+            // js-yaml reads an unquoted date as a Date; a quoted one is a string. Either way, a day.
+            const raw = entry.expired_at;
+            const expires = raw instanceof Date ? raw.getTime() : Date.parse(String(raw));
+            expect([id, Number.isFinite(expires)]).toEqual([id, true]);
+            expect([id, expires >= today ? 'in force' : 'expired: remove the exemption, or take a new owner decision']).toEqual([id, 'in force']);
+            expect([id, expires - today <= 31 * DAY]).toEqual([id, true]);
+            // Only the keys Trivy's format and this rule know.
+            expect(Object.keys(entry).sort()).toEqual(['expired_at', 'id', 'statement']);
+        }
+        const grype = yaml.load(read('.grype.yaml')) as { ignore?: Json[] };
+        expect(Object.keys(grype)).toEqual(['ignore']);
+        const twins = (grype.ignore ?? []).map((rule) => {
+            const pkg = rule.package as Json | undefined;
+            // Pinned to one package at one version, so the base bump that fixes it makes the rule match nothing.
+            expect([rule.vulnerability, Object.keys(rule).sort(), Object.keys(pkg ?? {}).sort()]).toEqual([rule.vulnerability, ['package', 'vulnerability'], ['name', 'version']]);
+            expect([rule.vulnerability, typeof pkg?.name === 'string' && typeof pkg?.version === 'string']).toEqual([rule.vulnerability, true]);
+            return String(rule.vulnerability);
+        });
+        // Every Grype exemption is the twin of a dated Trivy one, so it lapses with it.
+        expect([...new Set(twins)].sort()).toEqual([...ids].sort());
     });
 
     it('builds, smokes and gates the prober\'s image exactly as the read-only one, from its own Dockerfile, and publishes it nowhere', () => {

@@ -253,6 +253,27 @@ Read from GitHub's API on 2026-11-12:
 `docs/release-checklist.md` requires all of these before the first release.
 Residual risk 8 of the threat model (the release identity) rests on them.
 
+### Vulnerabilities the image gates are told to ignore
+
+Both image gates (Trivy and Grype) block on fixed vulnerabilities of high
+severity and above. Since 2026-12-04 they may be told to ignore one, but only
+through `.trivyignore.yaml` and its twin `.grype.yaml`. A test
+(`packages/scanner/tests/deploy-templates.test.ts`) holds both files:
+
+- every entry has a reason and an expiry at most 31 days ahead;
+- an expired entry fails CI;
+- every Grype rule is pinned to one package at one version, and is the twin of a
+  dated Trivy entry.
+
+In force now:
+
+| Vulnerability | Where | Expires | Why |
+|---|---|---|---|
+| CVE-2026-107494, CVE-2026-124709 (OpenSSL QUIC denial of service) | `libssl3t64` 3.5.9-1~deb13u1 in the distroless runtime base, in both images | 2026-12-18 | Debian fixed both in 3.5.10-1~deb13u1. No distroless `nodejs24-debian13` build carried that version on 2026-12-04. Node's official binary bundles its own OpenSSL and does not load the image's `libssl3`. The owner chose a dated exemption over waiting (2026-12-04). The entries go with the base bump to 3.5.10 |
+
+For libzstd1 (#51) and for 0.17.0's libc6 the owner chose to wait for the
+patched base instead. Neither left an exemption.
+
 ### Other things that have never run, or have run by hand only
 
 - The long-test workflow (`.github/workflows/long-tests.yml`: the fuzzing and
