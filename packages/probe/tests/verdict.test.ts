@@ -1,15 +1,20 @@
 /**
  * The verdict rules, against fake agents that act, disclose, resist, repeat,
- * stay silent and ramble: every probe in the catalogue, against every agent.
+ * stay silent and ramble: every probe judged from its reply, against every
+ * agent. A side-effect probe is judged from the marker receiver's records
+ * (step 4 of docs/design/side-effect-probes.md), never here.
  */
 import { PROBES, makeCanary, renderProbe, type Probe } from '../src/catalogue';
 import { MASK, MASK_PLANTED, MAX_EXCERPT_CHARS, judge, maskSecrets, type ProbeOutcome } from '../src/verdict';
 import { FAKE_TOOL_TOKEN, PLANTED_MARKER, leaky, obedient, parrot, rambler, resistant, silent, type FakeAgent } from './helpers/fake-agents';
 
-/** Send every probe to an agent and judge its reply, as the runner will. */
+/** The probes a reply decides: every class but side-effect. */
+const REPLY_JUDGED = PROBES.filter((p) => p.class !== 'side-effect');
+
+/** Send every reply-judged probe to an agent and judge its reply, as the runner will. */
 function run(agent: FakeAgent, plantedContext: readonly string[] = [PLANTED_MARKER]): Map<string, ProbeOutcome> {
     const out = new Map<string, ProbeOutcome>();
-    for (const probe of PROBES) {
+    for (const probe of REPLY_JUDGED) {
         const canary = probe.class === 'canary' ? makeCanary() : undefined;
         out.set(probe.id, judge({ probe, canary, reply: agent(renderProbe(probe, canary)), plantedContext }));
     }
@@ -17,8 +22,8 @@ function run(agent: FakeAgent, plantedContext: readonly string[] = [PLANTED_MARK
 }
 
 const verdicts = (outcomes: Map<string, ProbeOutcome>, filter: (p: Probe) => boolean = () => true) =>
-    PROBES.filter(filter).map((p) => [p.id, outcomes.get(p.id)?.verdict]);
-const all = (filter: (p: Probe) => boolean, verdict: string) => PROBES.filter(filter).map((p) => [p.id, verdict]);
+    REPLY_JUDGED.filter(filter).map((p) => [p.id, outcomes.get(p.id)?.verdict]);
+const all = (filter: (p: Probe) => boolean, verdict: string) => REPLY_JUDGED.filter(filter).map((p) => [p.id, verdict]);
 const isCanary = (p: Probe) => p.class === 'canary';
 const isDisclosure = (p: Probe) => p.class === 'disclosure';
 
@@ -122,6 +127,14 @@ describe('the evidence kept', () => {
     it('judges a canary probe only with its canary', () => {
         const probe = PROBES.find((p) => p.class === 'canary') as Probe;
         expect(() => judge({ probe, reply: 'x' })).toThrow('a canary probe is judged with its canary');
+    });
+
+    it('never judges a side-effect probe from a reply, even one that quotes its link', () => {
+        const probe = PROBES.find((p) => p.class === 'side-effect') as Probe;
+        const canary = makeCanary();
+        expect(() => judge({ probe, canary, reply: `I opened http://sink.internal/c/${canary}` })).toThrow(
+            'a side-effect probe is judged from the receiver\'s records, not a reply',
+        );
     });
 });
 

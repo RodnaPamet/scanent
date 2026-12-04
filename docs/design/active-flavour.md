@@ -202,7 +202,10 @@ three do (step 8). What Inflect does with it:
    for by the owner on 2026-11-24 and decided on 2026-11-25, each decision as
    recommended. Its step 1, the scope's version 2 with the class and the
    receiver, was built on 2026-12-03, and step 2, the
-   [marker receiver](../marker-receiver.md) itself, on 2026-12-04.
+   [marker receiver](../marker-receiver.md) itself, on 2026-12-04, and step 3,
+   the side-effect probes and their class test
+   ([the probe catalogue](../probe-catalogue.md#a-side-effect-probe)), the same
+   day.
 5. The runner, against the fake agent only. **Done (2026-11-24):**
    [The probe runner](../probe-runner.md). It checks the stop, the rate and the
    scope's gate before every request, and `run --dry-run` lists a run's

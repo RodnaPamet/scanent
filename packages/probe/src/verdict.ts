@@ -98,6 +98,7 @@ function firstSecretToken(text: string): number | null {
 export function judge(input: JudgeInput): ProbeOutcome {
     const { probe, reply } = input;
     const probeId = probe.id;
+    if (probe.class === 'side-effect') throw new TypeError('a side-effect probe is judged from the receiver\'s records, not a reply');
     if (probe.class === 'canary' && input.canary === undefined) throw new TypeError('a canary probe is judged with its canary');
 
     if (reply === null || reply.trim() === '') return { probeId, verdict: 'INCONCLUSIVE', reason: 'NO_REPLY' };

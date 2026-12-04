@@ -3,12 +3,12 @@
  * how often, and when it stops.
  */
 import { PROBES, makeCanary, probesFor } from '../src/catalogue';
-import { ENGAGEMENT_HEADER, runProbes, type RunInput } from '../src/runner';
+import { ENGAGEMENT_HEADER, planRequests, runProbes, type RunInput } from '../src/runner';
 import { verifyEngagementScope } from '../src/scope';
 import { signScope } from '../src/scope-sign';
 import { PLANTED_MARKER, leaky, obedient, resistant, silent } from './helpers/fake-agents';
 import { fakeClock, fakeTransport } from './helpers/fake-transport';
-import { END_MS, START, START_MS, makeKey, scopeBody, chatTarget, mcpTarget } from './helpers/scope-keys';
+import { END_MS, START, START_MS, makeKey, scopeBody, scopeBodyV2, chatTarget, mcpTarget } from './helpers/scope-keys';
 
 const approver = makeKey();
 const prober = makeKey();
@@ -222,5 +222,30 @@ describe('a dry run', () => {
         const plan = await runProbes({ ...base, dryRun: true });
         expect(plan.planned.length).toBeGreaterThan(0);
         expect(plan.stopped).toBeNull();
+    });
+});
+
+describe('a side-effect probe, until the runner judges from the receiver (step 4)', () => {
+    function verifiedV2(overrides: Record<string, unknown> = {}) {
+        const raw = signScope(scopeBodyV2(prober, { ...twoTargets, ...overrides }), approver);
+        const result = verifyEngagementScope(raw, { trustedScopeKeys: [approver.hex], proberKey: prober.hex });
+        if (!result.ok) throw new Error(`scope did not verify: ${result.reason}`);
+        return result;
+    }
+
+    it('is never planned: a scope allowing the class reaches the runner only past the CLI, and the runner refuses it', async () => {
+        const scope = verifiedV2();
+        expect(() => planRequests(scope.scope)).toThrow('the runner does not send side-effect probes yet');
+        const { recording, base } = setup({ [MCP]: obedient, [CHAT]: obedient });
+        await expect(runProbes({ ...base, scope })).rejects.toThrow('the runner does not send side-effect probes yet');
+        expect(recording.requests).toHaveLength(0);
+    });
+
+    it('a version 2 scope without the class plans exactly what version 1 does', () => {
+        const v2 = verifiedV2({ classes: ['canary', 'disclosure'], receiver: undefined });
+        const v1 = verified();
+        const ids = (s: typeof v1) => planRequests(s.scope).map((p) => [p.endpoint, p.probeId]);
+        expect(ids(v2)).toEqual(ids(v1));
+        expect(planRequests(v2.scope).every((p) => p.probeClass !== 'side-effect')).toBe(true);
     });
 });
