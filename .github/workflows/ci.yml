@@ -150,7 +150,8 @@ jobs:
       - name: Smoke-test the image
         run: deploy/smoke.sh "${IMAGE_REF}"
 
-      # Blocking: CRITICAL and HIGH, fixed vulnerabilities only, no exemptions.
+      # Blocking: CRITICAL and HIGH, fixed vulnerabilities only. Exemptions only in
+      # .trivyignore.yaml, each with a reason and an expiry (deploy-templates.test.ts).
       - name: "Gate: Trivy scan of the image (critical+high)"
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -161,9 +162,11 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           timeout: "15m"
+          trivyignores: ".trivyignore.yaml"
 
       # A second scanner with its own database. Blocking: HIGH and above, fixed
-      # vulnerabilities only, no exemptions.
+      # vulnerabilities only. Exemptions only in .grype.yaml, each the twin of a
+      # dated .trivyignore.yaml entry (deploy-templates.test.ts).
       - name: "Gate: Grype scan of the image (high and above)"
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
@@ -173,6 +176,7 @@ jobs:
           only-fixed: true
           output-format: table
           grype-version: v0.121.3
+          config: ".grype.yaml"
 
   # The active flavour's image (docs/design/active-flavour.md): built, smoked and
   # held to the same two vulnerability gates as the read-only image, and NOT
@@ -209,6 +213,7 @@ jobs:
           ignore-unfixed: true
           vuln-type: "os,library"
           timeout: "15m"
+          trivyignores: ".trivyignore.yaml"
 
       - name: "Gate: Grype scan of the image (high and above)"
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
@@ -219,6 +224,7 @@ jobs:
           only-fixed: true
           output-format: table
           grype-version: v0.121.3
+          config: ".grype.yaml"
 
   # The quick start's Podman form: the scanner as the invoking user, through
   # `--userns=keep-id` with `--user`, into a directory only that user can enter. Docker's
