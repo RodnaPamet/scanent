@@ -106,12 +106,13 @@ version 1 does. A version 1 scope that names `side-effect` or a `receiver` is
 refused, and a prober that knows only version 1 refuses a version 2 scope by
 its id.
 
-**The receiver is not built yet.** `scope verify` reads a version 2 scope and
+**A run cannot use the receiver yet.** The [receiver](marker-receiver.md)
+itself is built; the probes that use it and the verdict from its records are
+not. `scope verify` reads a version 2 scope and
 prints its receiver (URL, bind, and how many networks). `run` and
 `run --dry-run` refuse a scope that allows `side-effect` with
-`RECEIVER_NOT_BUILT` until the receiver and the verdict from its records exist
-(steps 2 to 4 of the design's order of work), so a run never skips the class it
-was signed for.
+`RECEIVER_NOT_BUILT` until they exist (steps 3 and 4 of the design's order of
+work), so a run never skips the class it was signed for.
 
 ## Who signs it
 

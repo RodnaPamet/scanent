@@ -29,8 +29,9 @@ import {
 } from './scope';
 
 /**
- * The brake until the marker receiver is built (side-effect probes, step 4):
- * a scope that allows `side-effect` is refused by `run` and `run --dry-run`.
+ * The brake until a run can use the marker receiver (side-effect probes,
+ * step 4; the receiver module itself is `receiver.ts`, step 2): a scope that
+ * allows `side-effect` is refused by `run` and `run --dry-run`.
  * Running it would skip the class it was signed for and report nothing of
  * the acts it allowed. `scope verify` still reads it, so an approver can check
  * what they signed. Lifting it is one line, in the step that builds the
