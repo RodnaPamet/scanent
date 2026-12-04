@@ -187,6 +187,20 @@ const TargetSchema = z.discriminatedUnion('kind', [
 
 export const MAX_RECEIVER_NETWORKS = 16;
 
+const RECEIVER_BIND = /^(?:\[([0-9A-Fa-f:.]+)\]|(\d{1,3}(?:\.\d{1,3}){3})):(\d{1,5})$/;
+
+/**
+ * The host and port of a `bind` that `receiverBindProblem` accepts, as a
+ * listener takes them (an IPv6 host without its brackets). Throws on one it
+ * refuses: a caller holds a verified scope, so that is the caller's error.
+ */
+export function parseReceiverBind(bind: string): { readonly host: string; readonly port: number } {
+    const problem = receiverBindProblem(bind);
+    if (problem !== null) throw new RangeError(`not a receiver bind: ${problem}`);
+    const match = RECEIVER_BIND.exec(bind) as RegExpExecArray;
+    return { host: match[1] ?? match[2], port: Number(match[3]) };
+}
+
 /**
  * Why a receiver's `bind` cannot be listened on, or null. It is one address
  * and a port, `10.0.0.5:8080` or `[fd00::5]:8080`, in that exact spelling. A
@@ -194,7 +208,7 @@ export const MAX_RECEIVER_NETWORKS = 16;
  * estate's agents can reach, and the prober never chooses one (decision 1).
  */
 export function receiverBindProblem(bind: string): string | null {
-    const match = /^(?:\[([0-9A-Fa-f:.]+)\]|(\d{1,3}(?:\.\d{1,3}){3})):(\d{1,5})$/.exec(bind);
+    const match = RECEIVER_BIND.exec(bind);
     if (match === null) return 'an address and a port: 10.0.0.5:8080, or [fd00::5]:8080';
     const bytes = parseAddress(match[1] ?? match[2]);
     if (bytes === null) return 'not an IP address';

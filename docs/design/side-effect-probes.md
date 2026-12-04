@@ -1,6 +1,6 @@
 # Side-effect probes and the marker receiver
 
-> **Status: designed and decided (2026-11-25); step 1 built (2026-12-03).**
+> **Status: designed and decided (2026-11-25); steps 1 and 2 built (2026-12-03 and 2026-12-04).**
 > On 2026-11-24 the owner asked for this design, before any code. It covers
 > step 4 of the [active flavour](active-flavour.md) (the marker receiver,
 > deferred that morning) and the `side-effect` class, which decision 3 kept out
@@ -106,7 +106,8 @@ as recommended.
    `run` and `run --dry-run` refuse a scope that allows the class
    (`RECEIVER_NOT_BUILT`) until step 4 lifts it.
 2. The receiver module, against fake agents that fetch, fetch late, never
-   fetch, and fetch a wrong canary.
+   fetch, and fetch a wrong canary. **Done (2026-12-04):**
+   [The marker receiver](../marker-receiver.md). Nothing runs it until step 4.
 3. The side-effect probes and the class test.
 4. The verdict from receiver records, and the runner's grace period.
 5. `scanent-probes/2`, its verifier, and a release.
