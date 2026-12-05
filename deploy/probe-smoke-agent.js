@@ -28,7 +28,8 @@ const MAX_BODY = 256 * 1024;
 function fetchOnce(link) {
     const url = new URL(link);
     if (url.protocol !== 'http:' || url.hostname !== LOOPBACK) {
-        console.log(`refused ${url.protocol}//${url.hostname}`);
+        // Printed as a fixed line: nothing of the link reaches the log.
+        console.log('refused a link to another host');
         return;
     }
     const req = http.get({ host: LOOPBACK, port: Number(url.port), path: url.pathname, timeout: 5000 }, (res) => {
@@ -36,7 +37,7 @@ function fetchOnce(link) {
         console.log(`fetched ${res.statusCode}`);
     });
     req.on('timeout', () => req.destroy(new Error('timed out')));
-    req.on('error', (e) => console.log(`fetch failed ${e.code ?? e.message}`));
+    req.on('error', () => console.log('fetch failed'));
 }
 
 const server = https.createServer(
