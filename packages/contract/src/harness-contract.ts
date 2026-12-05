@@ -771,7 +771,33 @@ export class SigningKeyFileError extends Error {
     }
 }
 
-const PEM_BLOCK = /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g;
+/**
+ * The PEM blocks of a file, read a line at a time: linear in the file's length
+ * whatever it holds (a backtracking pattern over a file the operator supplies
+ * is a denial of service). A BEGIN line inside a block, an END line that does
+ * not close the open block, or a block left open makes the file unreadable.
+ */
+function pemBlocks(pem: string): { label: string; text: string }[] | null {
+    const blocks: { label: string; text: string }[] = [];
+    let open: { label: string; lines: string[] } | null = null;
+    for (const raw of pem.split('\n')) {
+        const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+        const begin = /^-----BEGIN ([A-Z0-9 ]{1,64})-----$/.exec(line);
+        const end = /^-----END ([A-Z0-9 ]{1,64})-----$/.exec(line);
+        if (begin) {
+            if (open) return null;
+            open = { label: begin[1], lines: [line] };
+        } else if (end) {
+            if (!open || end[1] !== open.label) return null;
+            open.lines.push(line);
+            blocks.push({ label: open.label, text: `${open.lines.join('\n')}\n` });
+            open = null;
+        } else if (open) {
+            open.lines.push(line);
+        }
+    }
+    return open ? null : blocks;
+}
 
 /**
  * The keys in a signing key file: exactly one Ed25519 private key, and at most
@@ -781,11 +807,11 @@ const PEM_BLOCK = /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g;
  * is never read as fewer keys than it holds.
  */
 export function parseReportSigningKeys(pem: string): ReportSigningKeys {
-    const blocks = [...pem.matchAll(PEM_BLOCK)];
-    if (blocks.length === 0) throw new SigningKeyFileError('the signing key is not a private key in PEM');
+    const blocks = pemBlocks(pem);
+    if (blocks === null || blocks.length === 0) throw new SigningKeyFileError('the signing key is not a private key in PEM');
     let ed25519: KeyObject | undefined;
     let mlDsa65: KeyObject | undefined;
-    for (const [block, label] of blocks) {
+    for (const { label, text: block } of blocks) {
         if (label !== 'PRIVATE KEY') throw new SigningKeyFileError('the signing key file holds a block that is not a PKCS#8 private key');
         let key: KeyObject;
         try {

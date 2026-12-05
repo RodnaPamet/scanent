@@ -308,6 +308,13 @@ describe('reading keys', () => {
         expect(() => parseReportSigningKeys(pkcs8(ml))).toThrow('no Ed25519 key');
         const publicBlock = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
         expect(() => parseReportSigningKeys(pkcs8(ed) + publicBlock)).toThrow('not a PKCS#8 private key');
+        // An unclosed block, and a block opened inside another, are not read.
+        expect(() => parseReportSigningKeys(pkcs8(ed).replace(/-----END PRIVATE KEY-----\n?$/, ''))).toThrow(SigningKeyFileError);
+        expect(() => parseReportSigningKeys(`-----BEGIN PRIVATE KEY-----\n${pkcs8(ed)}`)).toThrow(SigningKeyFileError);
+        // Linear in the file whatever it holds: 3.4 MB of the shape a backtracking pattern stalls on,
+        // which a quadratic reader would not finish inside the test's timeout.
+        expect(() => parseReportSigningKeys('-----BEGIN  -----'.repeat(200_000))).toThrow(SigningKeyFileError);
+        expect(() => parseReportSigningKeys('-----BEGIN PRIVATE KEY-----\n'.repeat(200_000))).toThrow(SigningKeyFileError);
         // A refusal quotes nothing of the file.
         try {
             parseReportSigningKeys('-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n');
