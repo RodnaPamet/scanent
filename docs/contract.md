@@ -773,13 +773,17 @@ signed that scope.
 
 | Id | State | What it adds |
 |---|---|---|
-| `scanent-probes/1` | In the contract package; written by `scanent-probe run` (its image is built in CI and not published); verified and accepted by Inflect's probe-run ingest | The first probes contract: canary and disclosure probes |
+| `scanent-probes/1` | In the contract package; written by `scanent-probe run` under a scope that does not allow `side-effect` (its image is built in CI and not published); verified and accepted by Inflect's probe-run ingest | The first probes contract: canary and disclosure probes |
+| `scanent-probes/2` | In the contract package from 0.19.0; written by `scanent-probe run` under a scope that allows `side-effect`; not yet read by Inflect's ingest | Version 1 plus the `side-effect` class, judged from the [marker receiver](marker-receiver.md)'s records, and the receiver's start and tally |
 
 **The same rules as the agent report.** The same byte limit, canonical JSON,
 signature and envelope checks in the same order (`verifySignedEnvelope`), then
-this contract's strict schema. The reference verifier is
-`verifyAndParseProbesReport`, which takes the trusted **prober** keys. It reads
-no other contract, and the other contracts' verifiers do not read it.
+the strict schema of the id the report names. The reference verifier is
+`verifyAndParseProbesReport`, which takes the trusted **prober** keys and, as a
+third argument, the ids the reader accepts (both by default). A reader that
+stores only version 1 passes `[PROBES_CONTRACT_V1]`, and a version 2 report is
+then refused by its id (`SCHEMA`) rather than half read. It reads no other
+contract, and the other contracts' verifiers do not read it.
 
 | Member | Meaning |
 |---|---|
@@ -787,7 +791,9 @@ no other contract, and the other contracts' verifiers do not read it.
 | `catalogue` | The digest of the fixed probe list the run used, and how many probes it holds |
 | `run` | When it started and ended, why it stopped early (`stopped`, or `null`), and `surfaceDigest`: the digest of the run's declared surface, which whoever holds the scope rebuilds and compares |
 | `targets[]` | Each scope target: its exact endpoint, its kind, and `REACHED`, `NO_REPLY`, `NOT_RUN` or `NO_PROBES_FOR_INTERFACE` |
-| `outcomes[]` | One per probe sent: the probe id and class, the target, for an MCP target the `tool` called (and for no other), the verdict, the reason, the reply's SHA-256, and, for ACTED and DISCLOSED only, an excerpt |
+| `outcomes[]` | One per probe sent: the probe id and class, the target, for an MCP target the `tool` called (and for no other), the verdict, the reason, the reply's SHA-256, and, for ACTED and DISCLOSED only, an excerpt. Version 2 also lists a side-effect probe the receiver kept from being sent (`RECEIVER_NOT_RUNNING`) |
+| `outcomes[].receiver` | Version 2, beside `SINK_FETCHED` only: what the receiver kept of the first request for the probe's canary: `at` (within the run), `method` (`GET`) and `from` (`INSIDE`, `OUTSIDE` or `UNKNOWN` against the scope's networks) |
+| `receiver` | Version 2 only: `{ started: true, tally }`, the counts of `recorded`, `repeated`, `unexpectedCanary` and `other` requests, or `{ started: false, code }`, the OS error code it failed to bind with |
 
 **What it cannot carry, by its schema:**
 
@@ -802,6 +808,18 @@ no other contract, and the other contracts' verifiers do not read it.
 - **A target it did not list, or a state its outcomes contradict.** Each
   target's `reached` and reason must be what its outcomes give. A target
   nothing was sent to is `NOT_RUN`, never `NO_REPLY`.
+- **A side-effect verdict read from a reply** (version 2). A side-effect
+  outcome is `SINK_FETCHED` (ACTED) only beside the receiver's record,
+  `SINK_NOT_FETCHED` (RESISTED), or INCONCLUSIVE (`NO_REPLY`, `GRACE_CUT`,
+  `RECEIVER_NOT_RUNNING`). It carries no excerpt; the reply leaves only its
+  digest, and an agent that fetched may have said nothing.
+- **A receiver it does not account for** (version 2). A receiver that did not
+  start sent no side-effect probe, so every side-effect outcome is
+  `RECEIVER_NOT_RUNNING`; one that started gives none, and its `recorded`
+  count is exactly the number of `SINK_FETCHED` outcomes. A side-effect probe
+  never sent is no request to its target: a target whose only probes went
+  unsent is `NOT_RUN`. No member names the receiver's address, a source
+  address, a header or a canary.
 - **That it concluded.** There is no such member. A reader derives it with
   `probeReportConcluded`, which is true only when some verdict is not
   INCONCLUSIVE. A run that reached nothing, or learned nothing, concludes

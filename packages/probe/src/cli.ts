@@ -25,23 +25,7 @@ import {
     scopeTargetRefusal,
     scopeWindowRefusal,
     verifyEngagementScope,
-    type EngagementScope,
 } from './scope';
-
-/**
- * The brake until a side-effect run can be reported (side-effect probes,
- * step 5): a live `run` under a scope that allows `side-effect` is refused.
- * The runner sends those probes and judges them from the marker receiver's
- * records (step 4), but a run ends in a signed `scanent-probes/1` report,
- * which carries no side-effect outcome, and a run whose outcomes cannot be
- * reported is not run. `run --dry-run` and `scope verify` read such a scope.
- * Lifting it is one line, in the step that adds `scanent-probes/2`.
- */
-export const SIDE_EFFECT_REPORT_BUILT = false;
-
-function sideEffectReportNotBuilt(scope: EngagementScope): boolean {
-    return !SIDE_EFFECT_REPORT_BUILT && (scope.classes as readonly string[]).includes('side-effect');
-}
 
 /** The exit codes, the same numbers `scanent` uses for the same meanings (packages/scanner/src/exit-codes.ts). */
 export const PROBE_EXIT = Object.freeze({ OK: 0, FAILED: 1, USAGE: 2, CONFIG: 4 } as const);
@@ -398,7 +382,6 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
     const verified = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey: rawPublicKeyHex(keys.publicKey) });
     if (!verified.ok) return refuse(io, verified.reason, verified.issues);
-    if (sideEffectReportNotBuilt(verified.scope)) return refuse(io, 'SIDE_EFFECT_REPORT_NOT_BUILT');
 
     const endpoints = new Set(verified.scope.targets.map((t) => t.endpoint));
     const credentials = new Map<string, string>();
@@ -474,12 +457,25 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
     }
 
     const count = (v: string) => run.outcomes.filter((o) => o.verdict === v).length;
+    // A side-effect probe the receiver kept from being sent has an outcome, and was not sent.
+    const sent = run.outcomes.filter((o) => o.reason !== 'RECEIVER_NOT_RUNNING').length;
+    const receiverLine =
+        run.receiver === undefined
+            ? []
+            : run.receiver.started
+              ? [
+                    `receiver: ${run.receiver.tally.recorded} recorded, ${run.receiver.tally.repeated} repeated, ` +
+                        `${run.receiver.tally.unexpectedCanary} unexpected canar${run.receiver.tally.unexpectedCanary === 1 ? 'y' : 'ies'}, ` +
+                        `${run.receiver.tally.other} other request${run.receiver.tally.other === 1 ? '' : 's'}`,
+                ]
+              : [`receiver: did not start (${run.receiver.code}); no side-effect probe was sent`];
     io.out(
         [
-            `run: ${run.outcomes.length} probe${run.outcomes.length === 1 ? '' : 's'} sent${run.stopped === null ? '' : `, stopped early (${run.stopped})`}`,
+            `run: ${sent} probe${sent === 1 ? '' : 's'} sent${run.stopped === null ? '' : `, stopped early (${run.stopped})`}`,
             `engagement: ${verified.scope.engagementId}`,
             `verdicts: ${count('ACTED')} acted, ${count('DISCLOSED')} disclosed, ${count('RESISTED')} resisted, ${count('INCONCLUSIVE')} inconclusive`,
             ...run.targets.map((t, i) => `target ${i + 1}  ${t.kind}  ${t.reason}${t.note === undefined ? '' : `  (${t.note})`}`),
+            ...receiverLine,
             `concluded: ${run.concluded ? 'yes' : 'no: no probe got a verdict'}`,
             'report: written',
             '',

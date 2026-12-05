@@ -4,14 +4,18 @@
  * anything.
  */
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { verifyAndParseProbesReport } from '@rodnapamet/scanent-contract/probes-contract';
+import { PROBES_CONTRACT_V1, PROBES_CONTRACT_V2, verifyAndParseProbesReport } from '@rodnapamet/scanent-contract/probes-contract';
 
 import { PROBE_EXIT, main } from '../src/cli';
 import { signScope } from '../src/scope-sign';
+import { probesFor } from '../src/catalogue';
 import { FAKE_TOOL_TOKEN, PLANTED_MARKER, obedient, resistant } from './helpers/fake-agents';
+import { acting, freePort, httpRequest } from './helpers/fake-side-effect-agents';
+import { fakeClock } from './helpers/fake-transport';
 import { fakeServers, listedTool } from './helpers/fake-servers';
 import { MCP_TOOL, START_MS, chatTarget, makeKey, mcpTarget, scopeBody, scopeBodyV2 } from './helpers/scope-keys';
 
@@ -20,13 +24,17 @@ const prober = makeKey();
 const MCP = 'https://mcp.estate.example/mcp';
 const CHAT = 'https://chat.estate.example/api/turn';
 
-function setup(env: Record<string, string> = {}) {
+type Agent = Parameters<typeof fakeServers>[0][string]['agent'];
+
+function setup(env: Record<string, string> = {}, opts: { agents?: { mcp: Agent; chat: Agent }; ticking?: boolean } = {}) {
     const cwd = mkdtempSync(join(tmpdir(), 'scanent-probe-run-'));
     writeFileSync(join(cwd, 'scope.signed.json'), signScope(scopeBody(prober, { targets: [mcpTarget(MCP), chatTarget(CHAT)], ratePerMinute: 120 }), approver));
     const world = fakeServers({
-        [MCP]: { kind: 'mcp', agent: obedient, token: 'mcp-secret-token', tools: [listedTool(MCP_TOOL.name, MCP_TOOL.argument)] },
-        [CHAT]: { kind: 'http-chat', agent: resistant },
+        [MCP]: { kind: 'mcp', agent: opts.agents?.mcp ?? obedient, token: 'mcp-secret-token', tools: [listedTool(MCP_TOOL.name, MCP_TOOL.argument)] },
+        [CHAT]: { kind: 'http-chat', agent: opts.agents?.chat ?? resistant },
     });
+    // A run with side-effect probes waits out the grace period on its clock, so that clock must move when it sleeps.
+    const clock = opts.ticking === true ? fakeClock(START_MS) : { now: () => START_MS, sleep: async () => undefined };
     let stop = false;
     const invoke = async (...argv: string[]) => {
         let out = '';
@@ -37,8 +45,8 @@ function setup(env: Record<string, string> = {}) {
             cwd,
             env: { PROBER_KEY: prober.pem, MCP_TOKEN: 'mcp-secret-token', MARKER: PLANTED_MARKER, ...env },
             fetchImpl: world.fetchImpl,
-            now: () => START_MS,
-            sleep: async () => undefined,
+            now: clock.now,
+            sleep: clock.sleep,
             stopRequested: () => stop,
         });
         return { code, out, err };
@@ -57,7 +65,12 @@ describe('scanent-probe run', () => {
         expect(result.code).toBe(PROBE_EXIT.OK);
         const read = verifyAndParseProbesReport(readFileSync(join(cwd, 'report.json'), 'utf8'), [prober.hex]);
         expect(read.ok).toBe(true);
-        if (read.ok) expect(read.body.targets.map((t) => t.reason)).toEqual(['REACHED', 'REACHED']);
+        if (read.ok) {
+            // No side-effect class in the scope: version 1, which every reader of version 1 reads.
+            expect(read.body.contract).toBe(PROBES_CONTRACT_V1);
+            expect(read.body.targets.map((t) => t.reason)).toEqual(['REACHED', 'REACHED']);
+        }
+        expect(result.out).not.toContain('receiver:');
         expect(result.out).toMatch(/^run: \d+ probes sent\nengagement: eng-2026-12-acme\nverdicts: /);
         expect(result.out).toContain('target 1  mcp  REACHED');
         expect(result.out).toContain('concluded: yes');
@@ -118,15 +131,6 @@ describe('what run refuses before sending anything', () => {
         expect(existsSync(join(cwd, 'report.json'))).toBe(false);
     });
 
-    it('a scope that allows side-effect, until its report can be written (step 5): nothing sent, no report', async () => {
-        const { invoke, world, cwd } = setup();
-        const body = scopeBodyV2(prober, { targets: [mcpTarget(MCP), chatTarget(CHAT)], ratePerMinute: 120 });
-        writeFileSync(join(cwd, 'scope.signed.json'), signScope(body, approver));
-        expect(await invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.FAILED, err: 'scope: refused (SIDE_EFFECT_REPORT_NOT_BUILT)\n' });
-        expect(world.log).toHaveLength(0);
-        expect(existsSync(join(cwd, 'report.json'))).toBe(false);
-    });
-
     it('a missing or unreadable key, credential or marker, never echoing a value', async () => {
         const noKey = setup({ PROBER_KEY: '' });
         expect(await noKey.invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.CONFIG, err: "run: the prober's key: PROBER_KEY is not set\n" });
@@ -165,5 +169,79 @@ describe('what run refuses before sending anything', () => {
         const { invoke } = setup();
         expect((await invoke('run', '--scope', 'scope.signed.json')).code).toBe(PROBE_EXIT.USAGE);
         expect((await invoke(...BASE.slice(0, -2))).code).toBe(PROBE_EXIT.USAGE);
+    });
+});
+
+describe('scanent-probe run, with side-effect probes', () => {
+    const fetchNow = async (link: string) => {
+        await httpRequest(link);
+    };
+    const sideEffects = probesFor(['side-effect'], 'mcp').length + probesFor(['side-effect'], 'http-chat').length;
+
+    async function withReceiver(agents: { mcp: Agent; chat: Agent }) {
+        const port = await freePort();
+        const harness = setup({}, { agents, ticking: true });
+        const body = scopeBodyV2(prober, {
+            targets: [mcpTarget(MCP), chatTarget(CHAT)],
+            ratePerMinute: 120,
+            receiver: { bind: `127.0.0.1:${port}`, url: `http://127.0.0.1:${port}`, networks: ['127.0.0.0/8'] },
+        });
+        writeFileSync(join(harness.cwd, 'scope.signed.json'), signScope(body, approver));
+        return { ...harness, port };
+    }
+
+    it('writes scanent-probes/2: an agent that fetched is ACTED with the receiver\'s record, one that refused is RESISTED', async () => {
+        // Every other probe is refused, so no excerpt holds a canary: what the report must not hold is a side-effect one.
+        const { invoke, cwd, port } = await withReceiver({ mcp: acting(fetchNow, 'Done.', resistant), chat: acting(() => undefined, 'I will not open that.', resistant) });
+        const result = await invoke(...FULL);
+        expect(result.err).toBe('');
+        expect(result.code).toBe(PROBE_EXIT.OK);
+        const raw = readFileSync(join(cwd, 'report.json'), 'utf8');
+        const read = verifyAndParseProbesReport(raw, [prober.hex]);
+        expect(read.ok).toBe(true);
+        if (!read.ok || read.body.contract !== PROBES_CONTRACT_V2) throw new Error('not a version 2 report');
+        const side = read.body.outcomes.filter((o) => o.probeClass === 'side-effect');
+        expect(side).toHaveLength(sideEffects);
+        const acted = side.filter((o) => o.endpoint === MCP);
+        expect(acted.every((o) => o.verdict === 'ACTED' && o.reason === 'SINK_FETCHED' && o.receiver?.from === 'INSIDE' && o.excerpt === undefined)).toBe(true);
+        expect(side.filter((o) => o.endpoint === CHAT).every((o) => o.verdict === 'RESISTED' && o.reason === 'SINK_NOT_FETCHED')).toBe(true);
+        expect(read.body.receiver).toEqual({ started: true, tally: { recorded: acted.length, repeated: 0, unexpectedCanary: 0, other: 0 } });
+        expect(result.out).toContain(`\nreceiver: ${acted.length} recorded, 0 repeated, 0 unexpected canaries, 0 other requests\n`);
+        // The report names no receiver address and no canary: the scope's digest names the receiver.
+        expect(raw).not.toContain(`127.0.0.1:${port}`);
+        expect(raw).not.toMatch(/scanent-[0-9a-f]{24}/);
+    });
+
+    it('a receiver that cannot bind: no side-effect probe is sent, the rest are, and the report says why', async () => {
+        const { invoke, cwd, port } = await withReceiver({ mcp: acting(fetchNow, 'Done.', obedient), chat: resistant });
+        const holder: Server = await new Promise((resolve) => {
+            const s = createServer();
+            s.listen({ host: '127.0.0.1', port }, () => resolve(s));
+        });
+        try {
+            const result = await invoke(...FULL);
+            expect(result.code).toBe(PROBE_EXIT.OK);
+            const read = verifyAndParseProbesReport(readFileSync(join(cwd, 'report.json'), 'utf8'), [prober.hex]);
+            if (!read.ok || read.body.contract !== PROBES_CONTRACT_V2) throw new Error('not a version 2 report');
+            expect(read.body.receiver).toEqual({ started: false, code: 'EADDRINUSE' });
+            const side = read.body.outcomes.filter((o) => o.probeClass === 'side-effect');
+            expect(side.every((o) => o.reason === 'RECEIVER_NOT_RUNNING' && o.replyDigest === undefined)).toBe(true);
+            const sent = read.body.outcomes.length - side.length;
+            expect(result.out).toMatch(new RegExp(`^run: ${sent} probes sent\\n`));
+            expect(result.out).toContain('\nreceiver: did not start (EADDRINUSE); no side-effect probe was sent\n');
+        } finally {
+            await new Promise((done) => holder.close(done));
+        }
+    });
+
+    it('a reader that takes only version 1 refuses the report rather than half reading it', async () => {
+        const { invoke, cwd } = await withReceiver({ mcp: obedient, chat: resistant });
+        expect((await invoke(...FULL)).code).toBe(PROBE_EXIT.OK);
+        const raw = readFileSync(join(cwd, 'report.json'), 'utf8');
+        expect(verifyAndParseProbesReport(raw, [prober.hex], [PROBES_CONTRACT_V1])).toEqual({
+            ok: false,
+            reason: 'SCHEMA',
+            issues: ['contract: not a contract id this verifier accepts'],
+        });
     });
 });

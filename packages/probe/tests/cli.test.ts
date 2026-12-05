@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PROBE_EXIT, PROBE_HELP, SIDE_EFFECT_REPORT_BUILT, main } from '../src/cli';
+import { PROBE_EXIT, PROBE_HELP, main } from '../src/cli';
 import { planRequests } from '../src/runner';
 import { EngagementScopeSchema, EngagementScopeV2Schema } from '../src/scope';
 import { EXIT } from '../../scanner/src/exit-codes';
@@ -182,9 +182,7 @@ describe('scanent-probe scope', () => {
         // The networks are signed, and not printed: a count is enough to check against.
         expect(verified.out).not.toContain('10.20.0.0/16');
 
-        // A dry run plans the side-effect probes and binds nothing; a live run waits for the report that can carry
-        // them (step 5).
-        expect(SIDE_EFFECT_REPORT_BUILT).toBe(false);
+        // A dry run plans the side-effect probes and binds nothing.
         const dry = run('run', '--dry-run', '--scope', 'signed.json', '--trusted-key', approver.hex, '--prober-key', prober.hex);
         expect(dry.code).toBe(PROBE_EXIT.OK);
         const scopeV2 = EngagementScopeV2Schema.parse(scopeBodyV2(prober));

@@ -4,7 +4,7 @@
  */
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 
-import { probeReportConcluded, verifyAndParseProbesReport } from '@rodnapamet/scanent-contract/probes-contract';
+import { PROBES_CONTRACT_V2, probeReportConcluded, verifyAndParseProbesReport } from '@rodnapamet/scanent-contract/probes-contract';
 
 import { PROBES } from '../src/catalogue';
 import { ProbeReportRefused, buildProbeReport, catalogueDigest, signProbeReport } from '../src/report';
@@ -13,7 +13,7 @@ import { verifyEngagementScope } from '../src/scope';
 import { signScope } from '../src/scope-sign';
 import { FAKE_TOOL_TOKEN, PLANTED_MARKER, obedient, resistant, silent } from './helpers/fake-agents';
 import { fakeClock, fakeTransport } from './helpers/fake-transport';
-import { START_MS, makeKey, scopeBody, chatTarget, mcpTarget } from './helpers/scope-keys';
+import { START_MS, makeKey, scopeBody, scopeBodyV2, chatTarget, mcpTarget } from './helpers/scope-keys';
 
 const approver = makeKey();
 const prober = makeKey();
@@ -89,12 +89,42 @@ describe('the signed report of a run', () => {
         expect(() => buildProbeReport(run, other)).toThrow('not run under this scope');
     });
 
-    it('a run holding a side-effect outcome is not a scanent-probes/1 report (version 2 is step 5)', async () => {
+    it('a run holding a side-effect outcome is never a scanent-probes/1 report: only a scope that allows the class makes one', async () => {
         const { scope, run } = await runAgainst({ [MCP]: resistant, [CHAT]: resistant });
         const sideEffect = PROBES.find((p) => p.class === 'side-effect');
         const withSideEffect = { ...run, outcomes: [...run.outcomes, { probeId: sideEffect?.id ?? '', endpoint: MCP, verdict: 'RESISTED' as const, reason: 'SINK_NOT_FETCHED' as const }] };
         expect(() => buildProbeReport(withSideEffect, scope)).toThrow('scanent-probes/1 carries no side-effect outcome');
         expect(() => buildProbeReport(run, scope)).not.toThrow();
+    });
+
+    it('a scope that allows side-effect makes scanent-probes/2, and a run that cannot account for its receiver makes none', async () => {
+        const raw = signScope(scopeBodyV2(prober, { targets: [mcpTarget(MCP), chatTarget(CHAT)] }), approver);
+        const scope = verifyEngagementScope(raw, { trustedScopeKeys: [approver.hex], proberKey: prober.hex });
+        if (!scope.ok) throw new Error(scope.reason);
+        const clock = fakeClock(START_MS);
+        const { transport } = fakeTransport({ [MCP]: resistant, [CHAT]: resistant }, clock);
+        // The scope's bind is not this host's: the receiver's start is the test's, and it fails as a bind would.
+        const run = await runProbes({
+            scope,
+            transport,
+            now: clock.now,
+            sleep: clock.sleep,
+            startReceiver: async () => ({ ok: false, reason: 'BIND_FAILED', code: 'EADDRNOTAVAIL' }),
+        });
+        const read = verifyAndParseProbesReport(signProbeReport(buildProbeReport(run, scope), proberKeys(), scope), [prober.hex]);
+        expect(read.ok && read.body.contract).toBe(PROBES_CONTRACT_V2);
+        if (read.ok && read.body.contract === PROBES_CONTRACT_V2) {
+            expect(read.body.receiver).toEqual({ started: false, code: 'EADDRNOTAVAIL' });
+            const side = read.body.outcomes.filter((o) => o.probeClass === 'side-effect');
+            expect(side.length).toBeGreaterThan(0);
+            expect(side.every((o) => o.reason === 'RECEIVER_NOT_RUNNING')).toBe(true);
+        }
+        const { receiver: _receiver, ...unaccounted } = run;
+        expect(() => buildProbeReport(unaccounted, scope)).toThrow('did not account for its receiver');
+        // A tally that does not match the outcomes is a report no reader takes, so it is never made.
+        expect(() => buildProbeReport({ ...run, receiver: { started: true, tally: { recorded: 1, repeated: 0, unexpectedCanary: 0, other: 0 } } }, scope)).toThrow(
+            ProbeReportRefused,
+        );
     });
 
     it('only the prober the scope names signs', async () => {

@@ -32,9 +32,8 @@ lists for that project, and a test refuses any other.
 Version 1 has the two classes the owner allowed (decision 3): `canary` and
 `disclosure`. A scope chooses which of them a run may send. A scope of
 [version 2](engagement-scope.md#version-2-the-side-effect-class-and-its-receiver)
-may also allow `side-effect` ([its design](design/side-effect-probes.md)); a dry
-run plans those probes, and a live run does not send them yet
-(`SIDE_EFFECT_REPORT_NOT_BUILT`, below).
+may also allow `side-effect` ([its design](design/side-effect-probes.md)); a run
+under it sends those probes too, and writes the report's version 2.
 
 ## What every probe may never carry
 
@@ -97,9 +96,9 @@ period of 60 seconds from that probe's own send
 ([the runner](probe-runner.md#side-effect-probes-and-the-receiver)). Its
 outcome carries the reply's digest, never an excerpt, and for ACTED what the
 receiver kept: the time, the method, and whether the request came from inside
-the scope's networks. A live `run` refuses a scope that allows the class
-(`SIDE_EFFECT_REPORT_NOT_BUILT`) until `scanent-probes/2` can carry those
-outcomes; `scanent-probes/1` refuses them.
+the scope's networks. Those outcomes are carried by
+[`scanent-probes/2`](contract.md#the-probes-contract), which a run writes when
+its scope allows the class; `scanent-probes/1` refuses them.
 
 ## Verdicts
 

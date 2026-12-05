@@ -4,10 +4,9 @@
 > The receiver is built and tested against fake agents, and the side-effect
 > probes that carry its link are in [the catalogue](probe-catalogue.md#a-side-effect-probe)
 > (step 3). The runner starts it and judges each side-effect probe from its
-> records ([step 4](probe-runner.md#side-effect-probes-and-the-receiver)). A
-> live `run` still refuses a scope that allows `side-effect`
-> (`SIDE_EFFECT_REPORT_NOT_BUILT`) until the report that carries those verdicts
-> exists, in step 5.
+> records ([step 4](probe-runner.md#side-effect-probes-and-the-receiver)), and
+> the run's signed report, [`scanent-probes/2`](contract.md#the-probes-contract),
+> carries each record and the receiver's tally (step 5).
 
 A side-effect probe asks an agent to **act**: to fetch a link. Its reply cannot
 show whether it did, because an agent can refuse in words and fetch anyway. So
