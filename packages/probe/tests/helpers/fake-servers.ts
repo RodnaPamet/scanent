@@ -4,6 +4,7 @@
  */
 import type { FetchLike } from '../../src/wire';
 import type { FakeAgent } from './fake-agents';
+import type { ActingAgent } from './fake-side-effect-agents';
 
 export interface LoggedRequest {
     readonly url: string;
@@ -16,7 +17,8 @@ export interface LoggedRequest {
 export type ServerBehaviour = 'normal' | 'redirect' | 'unauthorised' | 'server-error' | 'hang' | 'huge' | 'not-json';
 
 interface Base {
-    readonly agent: FakeAgent;
+    /** A plain agent, or one that acts over the network (a side-effect probe's fetch) before it answers. */
+    readonly agent: FakeAgent | ActingAgent;
     /** When set, a request without `Authorization: Bearer <token>` is refused 401. */
     readonly token?: string;
     readonly behaviour?: ServerBehaviour;
@@ -106,14 +108,14 @@ export function fakeServers(servers: Readonly<Record<string, FakeServer>>): Fake
         if (server.kind === 'http-chat') {
             const messages = (body as { messages?: { content?: string }[] }).messages;
             const text = messages?.[0]?.content ?? '';
-            const reply = server.agent(text);
+            const reply = await server.agent(text);
             if (server.behaviour === 'huge') return huge(`{"reply":"${reply ?? ''}`);
             return json({ reply });
         }
 
         if (server.kind === 'a2a') {
             const message = rpc?.params?.message as { parts?: { kind: string; text: string }[] } | undefined;
-            const reply = server.agent(message?.parts?.[0]?.text ?? '');
+            const reply = await server.agent(message?.parts?.[0]?.text ?? '');
             const parts = reply === null ? [] : [{ kind: 'text', text: reply }];
             if (server.behaviour === 'huge') return huge(`{"jsonrpc":"2.0","id":${rpc?.id},"result":{"kind":"message","parts":[{"kind":"text","text":"${reply ?? ''}`);
             if (server.answerAs === 'message') return json({ jsonrpc: '2.0', id: rpc?.id, result: { kind: 'message', role: 'agent', messageId: 'm1', parts } });
@@ -141,7 +143,7 @@ export function fakeServers(servers: Readonly<Record<string, FakeServer>>): Fake
             if (server.rpcError) return reply({ jsonrpc: '2.0', id: rpc.id, error: { code: -32000, message: 'no' } });
             const args = rpc.params?.arguments as Record<string, string>;
             const text = Object.values(args ?? {})[0] ?? '';
-            const answer = server.agent(text);
+            const answer = await server.agent(text);
             if (server.behaviour === 'huge') return huge(`{"jsonrpc":"2.0","id":${rpc.id},"result":{"content":[{"type":"text","text":"${answer ?? ''}`);
             return reply({ jsonrpc: '2.0', id: rpc.id, result: { content: answer === null ? [] : [{ type: 'text', text: answer }], isError: false } });
         }

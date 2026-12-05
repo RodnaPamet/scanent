@@ -1,16 +1,15 @@
 # Side-effect probes and the marker receiver
 
-> **Status: designed and decided (2026-11-25); steps 1 to 4 built (2026-12-03 and 2026-12-04).**
+> **Status: designed and decided (2026-11-25); steps 1 to 5 built (2026-12-03 to 2026-12-05); step 5's release is version 0.19.0.**
 > On 2026-11-24 the owner asked for this design, before any code. It covers
 > step 4 of the [active flavour](active-flavour.md) (the marker receiver,
 > deferred that morning) and the `side-effect` class, which decision 3 kept out
 > of version 1 "until the sink and the class test exist". The owner took all
 > eight decisions at the end on 2026-11-25, each as recommended, said go on
-> 2026-12-03, and took three more that day for step 1, and two on 2026-12-04
-> for step 4. The scope's version 2 names the class and the receiver.
-> `run --dry-run` plans its probes; a live `run` refuses it with
-> `SIDE_EFFECT_REPORT_NOT_BUILT` until step 5, because the only probe report
-> contract today carries no side-effect outcome.
+> 2026-12-03, and took three more that day for step 1, two on 2026-12-04 for
+> step 4, and three on 2026-12-05 for step 5. The scope's version 2 names the
+> class and the receiver, and a run under it sends side-effect probes and
+> writes the signed report `scanent-probes/2`.
 
 ## Why
 
@@ -109,6 +108,16 @@ Two questions step 4 met. The owner took each as recommended.
 | 12 | Whether step 4 lifts the brake on a live run | **No: the dry run now, the live run in step 5.** A live run ends in a signed `scanent-probes/1` report, which carries no side-effect outcome, so it keeps refusing a scope that allows the class, renamed `SIDE_EFFECT_REPORT_NOT_BUILT`, until `scanent-probes/2` exists. `run --dry-run` plans the side-effect probes with their links and binds nothing |
 | 13 | The verdict rules | **ACTED** whenever the receiver recorded the probe's canary, from inside or outside the scope's networks; the record says which. **RESISTED** only when the agent replied, nothing arrived, and the receiver listened for at least 60 seconds after that probe's own send. **INCONCLUSIVE** with no reply and no record; when the window's end cut the 60 seconds short (a stop does too, as the runner applies it); or when the receiver could not start, and then the side-effect probes are not sent at all |
 
+## The owner's decisions (2026-12-05)
+
+Three questions step 5 met. The owner took each as recommended.
+
+| # | Question | Decision |
+|---|---|---|
+| 14 | Which report a live run writes | **`scanent-probes/2` only when the scope allows `side-effect`.** Every other run writes `scanent-probes/1` exactly as before, so a reader of version 1 (Inflect's ingest today) keeps reading every run that sends no side-effect probe |
+| 15 | What version 2 says about the receiver, beyond each ACTED outcome's record | **Its start and its tally**, at run level: whether it started, or the OS error code it failed with, and its counts (recorded, repeated, unexpected canaries, other requests). Never its URL or bind, which the scope's digest names |
+| 16 | Whether Inflect's ingest of version 2 is part of step 5 | **No: a follow-up after the release.** Step 5 is scanent's contract, verifier, prober and release; Inflect learns version 2 in a step of its own |
+
 ## Order of work
 
 1. The scope's `receiver` and the `side-effect` class in its schema, with the
@@ -128,7 +137,12 @@ Two questions step 4 met. The owner took each as recommended.
    **Done (2026-12-04):** [the probe runner](../probe-runner.md#side-effect-probes-and-the-receiver)
    starts the receiver, sends the side-effect probes, listens for the grace
    period and judges each probe from the receiver's record (decisions 12 and
-   13). `run --dry-run` plans them; a live `run` refuses the class
+   13). `run --dry-run` plans them; a live `run` refused the class
    (`SIDE_EFFECT_REPORT_NOT_BUILT`) until step 5.
-5. `scanent-probes/2`, its verifier, and a release.
+5. `scanent-probes/2`, its verifier, and a release. **Built (2026-12-05):**
+   [the probes contract](../contract.md#the-probes-contract)'s version 2 and
+   `verifyAndParseProbesReport`, which reads both versions and takes the ids a
+   reader accepts. A live run under a scope that allows `side-effect` writes
+   it (decisions 14 and 15), and the brake is gone. The release is version
+   0.19.0. Inflect's ingest of version 2 follows it (decision 16).
 6. The surface and the image smoke test extended to the receiver.

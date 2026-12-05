@@ -61,9 +61,11 @@ A transport that fails gives that probe `NO_REPLY` (INCONCLUSIVE), and the run
 goes on. No error text is kept, because a failure can carry what the target
 said.
 
-A run becomes a signed report, [`scanent-probes/1`](contract.md#the-probes-contract),
-through `buildProbeReport` and `signProbeReport` in `packages/probe/src/report.ts`.
-The prober the scope names signs it, and a dry run has no report.
+A run becomes a signed report through `buildProbeReport` and `signProbeReport`
+in `packages/probe/src/report.ts`: [`scanent-probes/2`](contract.md#the-probes-contract)
+when the scope allows `side-effect`, with the receiver's records and its start
+and tally, and `scanent-probes/1` otherwise. The prober the scope names signs
+it, and a dry run has no report.
 
 ## Side-effect probes and the receiver
 
@@ -106,10 +108,6 @@ an MCP target, the tool. It does not print the rendered text, which holds that
 plan's canary halves. For a scope that allows `side-effect` it also prints the
 receiver's URL and bind, and binds nothing.
 
-A live run refuses a scope that allows `side-effect`
-(`SIDE_EFFECT_REPORT_NOT_BUILT`) until the probes report can carry those
-outcomes.
-
 ## A run that sends
 
 ```bash
@@ -132,9 +130,11 @@ scanent-probe run --scope scope.signed.json --trusted-key <approver public key> 
   its next request. A second signal ends the process.
 - **The report** is written to `--out`, which must not exist and is never
   replaced. It is signed by the prober's key.
-- **What it prints** is the number of probes sent, the counts per verdict,
-  each target's reason with a note on why it went unanswered, and whether the
-  run concluded anything. It never prints an excerpt, a credential or a marker.
+- **What it prints** is the number of probes sent (a side-effect probe the
+  receiver kept from being sent is not counted), the counts per verdict,
+  each target's reason with a note on why it went unanswered, for a run with
+  side-effect probes the receiver's tally or the error code it failed to start
+  with, and whether the run concluded anything. It never prints an excerpt, a credential or a marker.
 
 ## The declared surface
 
