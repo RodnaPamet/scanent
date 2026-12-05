@@ -24,7 +24,6 @@
  *   • EACH ORIGIN IS LISTED with how the rules read it, so a consumer closes a
  *     finding only against an origin read in full.
  */
-import type { KeyObject } from 'crypto';
 
 import {
     AGENT_RULE_SEVERITIES,
@@ -41,7 +40,7 @@ import {
     type AgentRulesSubjectKind,
 } from '@rodnapamet/scanent-contract/agent-rules-contract';
 
-import { ReportRefusedLocally, signCheckedBody, type ScanIdentity } from './report';
+import { ReportRefusedLocally, signCheckedBody, type ScanIdentity, type ScannerSigningKeys } from './report';
 import { SCANNER_VERSION, scannerManifestHash } from './scanner-surface';
 import type { SourceRead } from './source';
 
@@ -113,7 +112,7 @@ export function buildAgentRulesReportBody(identity: ScanIdentity, reads: readonl
 }
 
 /** Check the body against `scanent-agent-rules/1`, then sign it as every report is signed. Paths only in a refusal. */
-export function signAgentRulesReport(body: AgentRulesReportBody, keys: { privateKey: KeyObject; publicKey: KeyObject }): string {
+export function signAgentRulesReport(body: AgentRulesReportBody, keys: ScannerSigningKeys): string {
     const parsed = AgentRulesReportBodyV1Schema.safeParse(body);
     if (!parsed.success) {
         throw new ReportRefusedLocally(parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.code}`));

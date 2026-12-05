@@ -21,8 +21,12 @@ import {
     HARNESS_CONTRACT_V5,
     HYBRID_SIGNATURE_BYTES,
     ML_DSA_65_PUBLIC_KEY_BYTES,
+    SigningKeyFileError,
+    carriedSignerKey,
     harnessKeyFingerprint,
     mlDsa65PublicKeyFromHex,
+    parseReportSigningKeys,
+    parseTrustedSignerKey,
     rawPublicKeyHexOf,
     signReportEnvelope,
     suiteOfSigningKeys,
@@ -289,5 +293,46 @@ describe('the signing helpers', () => {
         expect(mlDsa65PublicKeyFromHex(hex.slice(2))).toBeNull();
         expect(mlDsa65PublicKeyFromHex('')).toBeNull();
         expect(() => rawPublicKeyHexOf(generateKeyPairSync('ed448').publicKey)).toThrow(/Not an Ed25519 or ML-DSA-65 key/);
+    });
+});
+
+describe('reading keys', () => {
+    const pkcs8 = (k: KeyObject) => k.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+    it('reads a key file of one Ed25519 key, with at most one ML-DSA-65 key beside it', () => {
+        const ed = generateKeyPairSync('ed25519').privateKey;
+        const ml = generateKeyPairSync('ml-dsa-65').privateKey;
+        expect(parseReportSigningKeys(pkcs8(ed)).mlDsa65).toBeUndefined();
+        expect(parseReportSigningKeys(pkcs8(ed) + pkcs8(ml)).mlDsa65?.asymmetricKeyType).toBe('ml-dsa-65');
+        expect(() => parseReportSigningKeys('nothing')).toThrow(SigningKeyFileError);
+        expect(() => parseReportSigningKeys(pkcs8(ml))).toThrow('no Ed25519 key');
+        const publicBlock = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
+        expect(() => parseReportSigningKeys(pkcs8(ed) + publicBlock)).toThrow('not a PKCS#8 private key');
+        // A refusal quotes nothing of the file.
+        try {
+            parseReportSigningKeys('-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n');
+        } catch (e) {
+            expect(String((e as Error).message)).not.toContain('c2VjcmV0');
+        }
+    });
+
+    it('reads a trusted key as the Ed25519 half alone, or as <Ed25519>:<ML-DSA-65 hex>', () => {
+        const s = signer();
+        const held = s.hybrid as { ed25519: string; mlDsa65: string };
+        expect(parseTrustedSignerKey(s.ed25519Only)).toBe(s.ed25519Only);
+        expect(parseTrustedSignerKey(`${held.ed25519}:${held.mlDsa65}`)).toEqual(held);
+        expect(parseTrustedSignerKey(`${held.ed25519}:${held.mlDsa65.slice(2)}`)).toBeNull();
+        expect(parseTrustedSignerKey(`${held.ed25519}:${held.mlDsa65}:x`)).toBeNull();
+        expect(parseTrustedSignerKey('not a key')).toBeNull();
+    });
+
+    it('reads the key a report carries, as a reader trusting it holds it', () => {
+        const s = signer();
+        const raw = report({ ...validV4ReportBody(), contract: HARNESS_CONTRACT_V5 }, s.keys);
+        const carried = carriedSignerKey(JSON.parse(raw).signature);
+        expect(carried).toEqual(s.hybrid);
+        expect(verifyAndParseHarnessReport(raw, [carried as TrustedSignerKey])).toMatchObject({ ok: true });
+        expect(carriedSignerKey({ alg: 'ed25519', signerKey: s.ed25519Only, sig: 'x' })).toBe(s.ed25519Only);
+        expect(carriedSignerKey(null)).toBeNull();
     });
 });

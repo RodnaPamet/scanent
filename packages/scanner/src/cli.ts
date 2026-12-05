@@ -3,12 +3,12 @@
  * `scanent` (alias `aes`) — the command line of the Agent Estate Scanner.
  *
  *   init        [--dir <dir>] [--answers <file>]            write a configuration, an env template and a signing key (`init/`)
- *   keygen      --out <file>                                create a signing key (`keygen.ts`)
+ *   keygen      --out <file> [--ml-dsa] | --add-ml-dsa <file>   create a signing key, or add its ML-DSA-65 key (`keygen.ts`)
  *   doctor      --config <file> [--json]                    is this estate ready to scan? reads only (`doctor/`)
  *   hosts       --config <file> [--format ...]              the hosts the configuration reaches, offline (`hosts.ts`)
  *   scan        --config <file> [--out <dir>] [--dry-run] [--strict]   one scan, delivered to the outputs in effect
  *   schedule    --config <file> [--out <dir>]               scan now, then every `schedule.everyHours`
- *   public-key  --config <file>                             print the raw public key to register in the tenant
+ *   public-key  --config <file> [--ml-dsa]                  print the raw public key (or its ML-DSA-65 half) to register in the tenant
  *   diff        <old> <new> [...]                           what changed between two runs (`diff-command.ts`)
  *   support-bundle --config <file> [--out <file>] [...]     how this deployment is set up and how its last run went, for support (`support-bundle.ts`)
  *   help                                                    the commands
@@ -27,10 +27,12 @@
  * from the file `<NAME>_FILE` names (`secrets.ts`).
  * The CLI passes no `fetchImpl`: that seam belongs to the tests.
  */
+import { createPublicKey } from 'crypto';
 import { readFileSync, writeFileSync } from 'fs';
 import { isAbsolute, resolve as resolvePath } from 'path';
 import { createInterface } from 'readline';
 
+import { rawPublicKeyHexOf } from '@rodnapamet/scanent-contract/harness-contract';
 import { InventoryRefused } from '@scanent/report/results/inventory';
 
 import { ConfigError, parseScannerConfig, type ScannerConfig } from './config';
@@ -45,7 +47,7 @@ import { InitError, parseInitAnswers, type InitAnswers } from './init/answers';
 import { planInit } from './init/plan';
 import { collectAnswers, InitAborted, type PromptIo } from './init/prompts';
 import { checkInitTarget, CONFIG_FILE, InitRefused, writeInit } from './init/write';
-import { generateSigningKey, KeygenError } from './keygen';
+import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
@@ -90,11 +92,11 @@ const named = (argv: readonly string[], name: string): boolean => argv.some((a) 
 const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readonly bare: readonly string[] }>> = {
     scan: { value: ['--config', '--out'], bare: ['--dry-run', '--strict'] },
     schedule: { value: ['--config', '--out'], bare: ['--dry-run'] },
-    'public-key': { value: ['--config', '--out'], bare: ['--dry-run'] },
+    'public-key': { value: ['--config', '--out'], bare: ['--dry-run', '--ml-dsa'] },
     doctor: { value: ['--config', '--out', '--source'], bare: ['--json'] },
     hosts: { value: ['--config', '--format'], bare: [] },
     init: { value: ['--dir', '--answers'], bare: ['--force', '--no-keygen', '--print-access'] },
-    keygen: { value: ['--out'], bare: [] },
+    keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
 };
 
@@ -129,13 +131,14 @@ const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <fil
 export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
 
   scanent init       [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]
-  scanent keygen     --out <file>
+  scanent keygen     --out <file> [--ml-dsa]
+  scanent keygen     --add-ml-dsa <file>
   scanent doctor     --config <file> [--json] [--out <dir>] [--source <kind>]...
   scanent hosts      --config <file> [--format lines|json|egress-allow]
   scanent scan       --config <file> [--out <dir>] [--dry-run] [--strict]
   scanent schedule   --config <file> [--out <dir>]
-  scanent public-key --config <file>
-  scanent diff <old> <new> [--format text|json] [--trust-key <hex>] [--allow-different-scanner]
+  scanent public-key --config <file> [--ml-dsa]
+  scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]
   scanent support-bundle --config <file> [--out <file>] [--runs <dir>] [--doctor] [--include-identifiers]
   scanent help        (also --help or -h, alone or after any command but diff)
 
@@ -149,6 +152,10 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                --print-access  print the access tables and write nothing
   keygen       Create an Ed25519 signing key in a new file (mode 0600) and
                print its public key. An existing file is never replaced.
+               --ml-dsa            also an ML-DSA-65 key in the same file:
+                                   reports then carry both signatures
+               --add-ml-dsa <file> add an ML-DSA-65 key to an existing key
+                                   file; the Ed25519 key is kept
   doctor       Check that the estate is ready to scan: the configuration, the
                signing key, each credential, each host, and that each source
                can be read. Reads only; writes and posts nothing.
@@ -168,6 +175,7 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                              incomplete or no agent was found
   schedule     Scan now, then every schedule.everyHours.
   public-key   Print the raw public key of the signing key.
+               --ml-dsa      print its ML-DSA-65 half instead
   diff         Compare two runs: results.json files or signed reports.
                Exit 0 no difference, 1 a difference, 2 an error,
                3 no difference found but not everything could be compared.
@@ -251,24 +259,33 @@ const stderr = (text: string) => void process.stderr.write(text);
 
 const isCleanPath = (v: string): boolean => !v.split('/').includes('..') && ![...v].some((ch) => ch.charCodeAt(0) < 0x20);
 
-/** `scanent keygen --out <file>`. */
+const KEYGEN_USAGE = 'usage: scanent keygen --out <file> [--ml-dsa]\n       scanent keygen --add-ml-dsa <file>\n';
+
+/** `scanent keygen --out <file> [--ml-dsa]`, or `scanent keygen --add-ml-dsa <file>`. */
 function runKeygen(argv: readonly string[], cwd: string): number {
     const out = arg(argv, '--out');
-    if (out === null || unknownArgument('keygen', argv) !== null || !isCleanPath(out)) {
-        stderr('usage: scanent keygen --out <file>\n');
+    const add = arg(argv, '--add-ml-dsa');
+    const target = out ?? add;
+    if (target === null || (out !== null && add !== null) || (add !== null && argv.includes('--ml-dsa')) || unknownArgument('keygen', argv) !== null || !isCleanPath(target)) {
+        stderr(KEYGEN_USAGE);
         return EXIT.USAGE;
     }
-    const path = isAbsolute(out) ? out : resolvePath(cwd, out);
+    const path = isAbsolute(target) ? target : resolvePath(cwd, target);
     try {
-        const { publicKeyHex } = generateSigningKey(path);
-        stdout(`${publicKeyHex}\n`);
-        stderr(`signing key written to ${path} (mode 0600). The line above is its public key; the private key is in the file only.\n`);
-        stderr(`${fingerprintLine(publicKeyHex)}\n`);
+        const keys = add !== null ? addMlDsaKey(path) : generateSigningKey(path, { mlDsa: argv.includes('--ml-dsa') });
+        stdout(`${keys.publicKeyHex}\n`);
+        stderr(
+            add !== null
+                ? `ML-DSA-65 key added to ${path}; its Ed25519 key is unchanged. Register the ML-DSA-65 half (scanent public-key --ml-dsa) before the next scan: reports are now signed with both.\n`
+                : `signing key written to ${path} (mode 0600). The line above is its public key; the private key is in the file only.\n`,
+        );
+        stderr(`${fingerprintLine(keys.publicKeyHex)}\n`);
+        if (keys.mlDsaPublicKeyHex !== undefined) stderr(`ML-DSA-65 public key: ${keys.mlDsaPublicKeyHex}\n`);
         return EXIT.OK;
     } catch (err) {
         if (!(err instanceof KeygenError)) throw err;
         stderr(`${err.message}\n`);
-        return err.reason === 'EXISTS' ? EXIT.USAGE : EXIT.FAILED;
+        return err.reason === 'EXISTS' || err.reason === 'HAS_ML_DSA' || err.reason === 'NOT_A_KEY_FILE' ? EXIT.USAGE : EXIT.FAILED;
     }
 }
 
@@ -616,7 +633,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
         case 'public-key': {
             const pem = secrets[config.scanner.signingKeyEnv];
             if (!pem) throw new Error(`environment variable ${config.scanner.signingKeyEnv} is not set`);
-            const publicKeyHex = rawPublicKeyHex(loadSigningKey(pem).publicKey);
+            const keys = loadSigningKey(pem);
+            const publicKeyHex = rawPublicKeyHex(keys.publicKey);
+            if (argv.includes('--ml-dsa')) {
+                if (!keys.mlDsa65) {
+                    process.stderr.write('the signing key has no ML-DSA-65 key; add one with scanent keygen --add-ml-dsa <file>\n');
+                    return EXIT.CONFIG;
+                }
+                // The ML-DSA-65 half alone on stdout; the fingerprint of the key it belongs to beside it.
+                process.stdout.write(`${rawPublicKeyHexOf(createPublicKey(keys.mlDsa65))}\n`);
+                process.stderr.write(`${fingerprintLine(publicKeyHex)}\n`);
+                return 0;
+            }
             // The key alone on stdout, so a script can take it; the fingerprint beside it.
             process.stdout.write(`${publicKeyHex}\n`);
             process.stderr.write(`${fingerprintLine(publicKeyHex)}\n`);

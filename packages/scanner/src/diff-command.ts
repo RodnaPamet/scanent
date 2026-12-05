@@ -10,7 +10,8 @@
  * `@scanent/report` compares them scanner by scanner (`diffRuns`). Two runs of
  * the agent scanner alone are compared exactly as they always were.
  *
- * A signed report is verified against `--trust-key` when one is given, and
+ * A signed report is verified against `--trust-key` when one is given (the
+ * Ed25519 key, with `:<ML-DSA-65 hex>` for a key held with both halves), and
  * otherwise against the key the report itself carries. The second shows that
  * the report was not altered, not who signed it, and the output says so.
  *
@@ -21,11 +22,18 @@
 import { createHash } from 'crypto';
 import { readFileSync, statSync } from 'fs';
 
-import { harnessKeyFingerprint, verifyAndParseHarnessReport, type HarnessReportBody } from '@rodnapamet/scanent-contract/harness-contract';
+import {
+    carriedSignerKey,
+    harnessKeyFingerprint,
+    parseTrustedSignerKey,
+    verifyAndParseHarnessReport,
+    type HarnessReportBody,
+    type TrustedSignerKey,
+} from '@rodnapamet/scanent-contract/harness-contract';
 import { HARNESS_CONTRACT_IDS } from '@rodnapamet/scanent-contract/harness-contract-rules';
 import { firstSecretShapedMember, type HarnessSourceKind } from '@rodnapamet/scanent-contract/harness-findings';
 import { verifyAndParseIntegrationsReport } from '@rodnapamet/scanent-contract/integrations-contract';
-import { INTEGRATIONS_CONTRACT_V1 } from '@rodnapamet/scanent-contract/integrations-contract-rules';
+import { INTEGRATIONS_CONTRACT_IDS } from '@rodnapamet/scanent-contract/integrations-contract-rules';
 import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-findings';
 import { diffExitCode, DiffRefused, type ResultsDiff } from '@scanent/report/diff/diff';
 import { diffRuns, integrationsSideOf, RunsShareNoScanner, type RunDiff, type RunDiffSide } from '@scanent/report/diff/run-diff';
@@ -42,7 +50,7 @@ import { INTEGRATIONS_ONLY_RESULTS_SCHEMA, RESULTS_SCHEMA, type LocalResults } f
 import { CRITERION_READERS } from './criterion-readers';
 import { assertNoSecretShape, OutputRefusedLocally } from './file-output';
 
-export const DIFF_USAGE = 'usage: scanent diff <old> <new> [--format text|json] [--trust-key <hex>] [--allow-different-scanner]';
+export const DIFF_USAGE = 'usage: scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]';
 
 /** The largest file `diff` reads. A results file of the largest report fits several times over. */
 export const MAX_DIFF_INPUT_BYTES = 64 * 1024 * 1024;
@@ -94,6 +102,16 @@ export function loadRunSide(raw: string, side: 'old' | 'new', trustKey: string |
     }
 }
 
+/** The keys a report is verified against: the pinned one, or what its own signature names. */
+function trustedKeysFor(signature: unknown, trustKey: string | null): TrustedSignerKey[] {
+    if (trustKey !== null) {
+        const pinned = parseTrustedSignerKey(trustKey);
+        return pinned === null ? [] : [pinned];
+    }
+    const carried = carriedSignerKey(signature);
+    return carried === null ? [] : [carried];
+}
+
 function loadRunSideValue(raw: string, side: 'old' | 'new', trustKey: string | null): RunDiffSide {
     let parsed: unknown;
     try {
@@ -127,9 +145,8 @@ function loadRunSideValue(raw: string, side: 'old' | 'new', trustKey: string | n
         return { agents: null, integrations: { scan: { id: r.scan.id, asOf: r.scan.asOf, estate: r.scan.estate, scannerAgentId: r.scan.scanner.agentId }, integrations: r.integrations } };
     }
 
-    if (object.contract === INTEGRATIONS_CONTRACT_V1 && 'signature' in object) {
-        const carried = (object.signature as { signerKey?: unknown } | null)?.signerKey;
-        const keys = trustKey !== null ? [trustKey] : typeof carried === 'string' ? [carried] : [];
+    if ((INTEGRATIONS_CONTRACT_IDS as readonly unknown[]).includes(object.contract) && 'signature' in object) {
+        const keys = trustedKeysFor(object.signature, trustKey);
         const verified = verifyAndParseIntegrationsReport(raw, keys);
         if (!verified.ok) throw new DiffInputError(`${side}: the signed integrations report was refused (${verified.reason})`);
         const body = verified.body;
@@ -143,8 +160,7 @@ function loadRunSideValue(raw: string, side: 'old' | 'new', trustKey: string | n
     }
 
     if ('contract' in object && 'signature' in object) {
-        const carried = (object.signature as { signerKey?: unknown } | null)?.signerKey;
-        const keys = trustKey !== null ? [trustKey] : typeof carried === 'string' ? [carried] : [];
+        const keys = trustedKeysFor(object.signature, trustKey);
         const verified = verifyAndParseHarnessReport(raw, keys);
         if (!verified.ok) throw new DiffInputError(`${side}: the signed report was refused (${verified.reason})`);
         const fingerprint = harnessKeyFingerprint(verified.signerKey);
@@ -171,7 +187,7 @@ function loadRunSideValue(raw: string, side: 'old' | 'new', trustKey: string | n
         throw new DiffInputError(`${side}: the file names ${named} as its schema; this version reads ${RESULTS_SCHEMA} and ${INTEGRATIONS_ONLY_RESULTS_SCHEMA}`);
     }
     throw new DiffInputError(
-        `${side}: the file names no schema; this version reads ${RESULTS_SCHEMA} and ${INTEGRATIONS_ONLY_RESULTS_SCHEMA} files and signed ${HARNESS_CONTRACT_IDS.join(', ')} and ${INTEGRATIONS_CONTRACT_V1} reports`,
+        `${side}: the file names no schema; this version reads ${RESULTS_SCHEMA} and ${INTEGRATIONS_ONLY_RESULTS_SCHEMA} files and signed ${[...HARNESS_CONTRACT_IDS, ...INTEGRATIONS_CONTRACT_IDS].join(', ')} reports`,
     );
 }
 
@@ -197,7 +213,7 @@ export function parseDiffArgs(argv: readonly string[]): DiffArgs | null {
             format = v;
         } else if (a === '--trust-key') {
             const v = argv[++i];
-            if (v === undefined || !/^[0-9a-fA-F]{64}$/.test(v)) return null;
+            if (v === undefined || !/^[0-9a-fA-F]{64}(:[0-9a-f]+)?$/.test(v) || parseTrustedSignerKey(v) === null) return null;
             trustKey = v;
         } else if (a.startsWith('--')) return null;
         else paths.push(a);

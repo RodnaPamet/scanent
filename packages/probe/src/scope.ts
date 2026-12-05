@@ -33,10 +33,13 @@ import { parseAddress, parseCidr } from '@rodnapamet/scanent-contract/cidr';
 import {
     describeReportSchemaIssue,
     harnessKeyFingerprint,
+    contractSuiteIssue,
     harnessSignedMessage,
     looksLikeSecret,
     verifySignedEnvelope,
     type HarnessRefusal,
+    type SignatureSuite,
+    type TrustedSignerKey,
 } from '@rodnapamet/scanent-contract/harness-contract';
 import { MAX_PROBE_ENDPOINT_CHARS, MCP_TOOL_NAME, endpointProblem } from '@rodnapamet/scanent-contract/probes-contract-rules';
 
@@ -44,7 +47,28 @@ import { MAX_PROBE_ENDPOINT_CHARS, MCP_TOOL_NAME, endpointProblem } from '@rodna
 export const ENGAGEMENT_SCOPE_V1 = 'scanent-engagement-scope/1';
 /** Version 2: version 1 plus the `side-effect` class and its `receiver`. */
 export const ENGAGEMENT_SCOPE_V2 = 'scanent-engagement-scope/2';
-export const ENGAGEMENT_SCOPE_IDS = [ENGAGEMENT_SCOPE_V1, ENGAGEMENT_SCOPE_V2] as const;
+/**
+ * The hybrid ids (docs/design/hybrid-signatures.md): version 1's and version
+ * 2's bodies, member for member, signed with Ed25519 and ML-DSA-65.
+ */
+export const ENGAGEMENT_SCOPE_V3 = 'scanent-engagement-scope/3';
+export const ENGAGEMENT_SCOPE_V4 = 'scanent-engagement-scope/4';
+export const ENGAGEMENT_SCOPE_IDS = [ENGAGEMENT_SCOPE_V1, ENGAGEMENT_SCOPE_V2, ENGAGEMENT_SCOPE_V3, ENGAGEMENT_SCOPE_V4] as const;
+export type EngagementScopeId = (typeof ENGAGEMENT_SCOPE_IDS)[number];
+
+/** The signature suite each scope id is signed with. Any other is a SCHEMA refusal naming the id. */
+export const ENGAGEMENT_SCOPE_SUITE: Readonly<Record<EngagementScopeId, SignatureSuite>> = Object.freeze({
+    [ENGAGEMENT_SCOPE_V1]: 'ed25519',
+    [ENGAGEMENT_SCOPE_V2]: 'ed25519',
+    [ENGAGEMENT_SCOPE_V3]: 'ed25519+ml-dsa-65',
+    [ENGAGEMENT_SCOPE_V4]: 'ed25519+ml-dsa-65',
+});
+
+/** The hybrid id of each Ed25519 scope id: the id a scope is signed under when the key holds an ML-DSA-65 half. */
+export const ENGAGEMENT_SCOPE_HYBRID_ID: Readonly<Partial<Record<EngagementScopeId, EngagementScopeId>>> = Object.freeze({
+    [ENGAGEMENT_SCOPE_V1]: ENGAGEMENT_SCOPE_V3,
+    [ENGAGEMENT_SCOPE_V2]: ENGAGEMENT_SCOPE_V4,
+});
 
 /** The probe classes a version 1 scope may allow. `side-effect` is not one (decision 3). */
 export const SCOPE_PROBE_CLASSES = ['canary', 'disclosure'] as const;
@@ -334,18 +358,16 @@ function commonScopeRules(
     }
 }
 
-export const EngagementScopeSchema = z
-    .object(scopeMembers(ENGAGEMENT_SCOPE_V1, SCOPE_PROBE_CLASSES))
-    .strict()
-    .superRefine(commonScopeRules);
+const scopeV1SchemaOver = <C extends string>(contract: C) =>
+    z.object(scopeMembers(contract, SCOPE_PROBE_CLASSES)).strict().superRefine(commonScopeRules);
 
-/**
- * Version 2: version 1's members, the `side-effect` class, and the `receiver`.
- * The class and the receiver are an opt-in pair (decision 2 of 2026-11-25,
- * and the owner's of 2026-12-03): each is refused without the other.
- */
-export const EngagementScopeV2Schema = z
-    .object({ ...scopeMembers(ENGAGEMENT_SCOPE_V2, SCOPE_PROBE_CLASSES_V2), receiver: ReceiverSchema.optional() })
+export const EngagementScopeSchema = scopeV1SchemaOver(ENGAGEMENT_SCOPE_V1);
+/** Version 3: version 1's body under the hybrid signature. */
+export const EngagementScopeV3Schema = scopeV1SchemaOver(ENGAGEMENT_SCOPE_V3);
+
+const scopeV2SchemaOver = <C extends string>(contract: C) =>
+    z
+    .object({ ...scopeMembers(contract, SCOPE_PROBE_CLASSES_V2), receiver: ReceiverSchema.optional() })
     .strict()
     .superRefine((scope, ctx) => {
         commonScopeRules(scope, ctx);
@@ -358,14 +380,29 @@ export const EngagementScopeV2Schema = z
         }
     });
 
+/**
+ * Version 2: version 1's members, the `side-effect` class, and the `receiver`.
+ * The class and the receiver are an opt-in pair (decision 2 of 2026-11-25,
+ * and the owner's of 2026-12-03): each is refused without the other.
+ */
+export const EngagementScopeV2Schema = scopeV2SchemaOver(ENGAGEMENT_SCOPE_V2);
+/** Version 4: version 2's body under the hybrid signature. */
+export const EngagementScopeV4Schema = scopeV2SchemaOver(ENGAGEMENT_SCOPE_V4);
+
 export type EngagementScopeV1 = z.infer<typeof EngagementScopeSchema>;
 export type EngagementScopeV2 = z.infer<typeof EngagementScopeV2Schema>;
-export type EngagementScope = EngagementScopeV1 | EngagementScopeV2;
+export type EngagementScopeV3 = z.infer<typeof EngagementScopeV3Schema>;
+export type EngagementScopeV4 = z.infer<typeof EngagementScopeV4Schema>;
+export type EngagementScope = EngagementScopeV1 | EngagementScopeV2 | EngagementScopeV3 | EngagementScopeV4;
 
 /** The strict schema of a scope contract id, or null for an id no verifier here accepts. */
-export function scopeSchemaFor(contract: unknown): typeof EngagementScopeSchema | typeof EngagementScopeV2Schema | null {
+export function scopeSchemaFor(
+    contract: unknown,
+): typeof EngagementScopeSchema | typeof EngagementScopeV2Schema | typeof EngagementScopeV3Schema | typeof EngagementScopeV4Schema | null {
     if (contract === ENGAGEMENT_SCOPE_V1) return EngagementScopeSchema;
     if (contract === ENGAGEMENT_SCOPE_V2) return EngagementScopeV2Schema;
+    if (contract === ENGAGEMENT_SCOPE_V3) return EngagementScopeV3Schema;
+    if (contract === ENGAGEMENT_SCOPE_V4) return EngagementScopeV4Schema;
     return null;
 }
 
@@ -424,19 +461,21 @@ export function scopeDigest(body: unknown): string {
  */
 export function verifyEngagementScope(
     raw: string,
-    options: { readonly trustedScopeKeys: readonly string[]; readonly proberKey: string },
+    options: { readonly trustedScopeKeys: readonly TrustedSignerKey[]; readonly proberKey: string },
 ): ScopeVerifyResult {
     const ownFingerprint = harnessKeyFingerprint(options.proberKey);
     if (ownFingerprint === null) throw new TypeError('the prober key is not a raw Ed25519 public key');
 
     const envelope = verifySignedEnvelope(raw, options.trustedScopeKeys);
     if (!envelope.ok) return { ok: false, reason: envelope.reason };
-    const { body, signerKey } = envelope;
+    const { body, signerKey, suite } = envelope;
 
     const schema = scopeSchemaFor(body.contract);
     if (schema === null) {
         return { ok: false, reason: 'SCHEMA', issues: ['contract: not a contract id this verifier accepts'] };
     }
+    const suiteIssue = contractSuiteIssue(body.contract as string, ENGAGEMENT_SCOPE_SUITE[body.contract as EngagementScopeId], suite);
+    if (suiteIssue) return { ok: false, reason: 'SCHEMA', issues: [suiteIssue] };
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
         return { ok: false, reason: 'SCHEMA', issues: parsed.error.issues.map(describeReportSchemaIssue) };

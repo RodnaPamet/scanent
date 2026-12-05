@@ -79,7 +79,7 @@ describe('the command', () => {
 
     it.each([[['keygen']], [['keygen', '--out']], [['keygen', '--out', 'a', '--force']], [['keygen', '--out', '../a']]])('%j is a usage error', async (argv) => {
         expect(await main(argv, {}, { cwd: dir })).toBe(2);
-        expect(err.join('')).toBe('usage: scanent keygen --out <file>\n');
+        expect(err.join('')).toBe('usage: scanent keygen --out <file> [--ml-dsa]\n       scanent keygen --add-ml-dsa <file>\n');
     });
 
     it('a directory that does not exist is a failure, not a usage error', async () => {

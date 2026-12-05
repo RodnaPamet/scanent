@@ -64,7 +64,7 @@
  *
  * PURE apart from `node:crypto`: no database, no clock, no network.
  */
-import { createHash, createPublicKey, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from 'crypto';
+import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from 'crypto';
 import { z } from 'zod';
 
 import { canonicalJson } from './canonical-json';
@@ -761,6 +761,77 @@ export type TrustedSignerKey =
 
 function trustedHalves(k: TrustedSignerKey): { ed25519: string; mlDsa65: string | null } {
     return typeof k === 'string' ? { ed25519: k, mlDsa65: null } : { ed25519: k.ed25519, mlDsa65: k.mlDsa65 ?? null };
+}
+
+/** Why a signing key file was not read. Fixed sentences: nothing of the file is ever quoted. */
+export class SigningKeyFileError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'SigningKeyFileError';
+    }
+}
+
+const PEM_BLOCK = /-----BEGIN ([A-Z0-9 ]+)-----[\s\S]*?-----END \1-----/g;
+
+/**
+ * The keys in a signing key file: exactly one Ed25519 private key, and at most
+ * one ML-DSA-65 private key, each a PKCS#8 PEM block. A file with the second
+ * block signs with the hybrid suite. Anything else in a block (another
+ * algorithm, a public key, a second key of either kind) is refused, so a file
+ * is never read as fewer keys than it holds.
+ */
+export function parseReportSigningKeys(pem: string): ReportSigningKeys {
+    const blocks = [...pem.matchAll(PEM_BLOCK)];
+    if (blocks.length === 0) throw new SigningKeyFileError('the signing key is not a private key in PEM');
+    let ed25519: KeyObject | undefined;
+    let mlDsa65: KeyObject | undefined;
+    for (const [block, label] of blocks) {
+        if (label !== 'PRIVATE KEY') throw new SigningKeyFileError('the signing key file holds a block that is not a PKCS#8 private key');
+        let key: KeyObject;
+        try {
+            key = createPrivateKey(block);
+        } catch {
+            throw new SigningKeyFileError('the signing key file holds a block that is not a private key');
+        }
+        if (key.asymmetricKeyType === 'ed25519') {
+            if (ed25519) throw new SigningKeyFileError('the signing key file holds two Ed25519 keys');
+            ed25519 = key;
+        } else if (key.asymmetricKeyType === 'ml-dsa-65') {
+            if (mlDsa65) throw new SigningKeyFileError('the signing key file holds two ML-DSA-65 keys');
+            mlDsa65 = key;
+        } else {
+            throw new SigningKeyFileError('the signing key must be Ed25519, with an optional ML-DSA-65 key beside it');
+        }
+    }
+    if (!ed25519) throw new SigningKeyFileError('the signing key file holds no Ed25519 key');
+    return mlDsa65 ? { ed25519, mlDsa65 } : { ed25519 };
+}
+
+/**
+ * A trusted key as a command line spells it: the Ed25519 half alone (hex or
+ * base64), or `<Ed25519>:<ML-DSA-65 hex>` for a key held with both halves.
+ * Null when either half is not a public key of its algorithm.
+ */
+export function parseTrustedSignerKey(text: string): TrustedSignerKey | null {
+    const parts = text.trim().split(':');
+    if (parts.length > 2) return null;
+    const [ed25519, mlDsa65] = parts;
+    if (harnessKeyFingerprint(ed25519) === null) return null;
+    if (mlDsa65 === undefined) return ed25519;
+    return mlDsa65PublicKeyFromHex(mlDsa65) ? { ed25519, mlDsa65 } : null;
+}
+
+/**
+ * The key a report's own signature names, as a reader trusting it would hold
+ * it: what a local reader of its own reports (`scanent diff` with no key)
+ * trusts. Null when the signature carries no key. Trusting what a report says
+ * of itself proves only that it was not altered after it was signed.
+ */
+export function carriedSignerKey(signature: unknown): TrustedSignerKey | null {
+    if (signature === null || typeof signature !== 'object') return null;
+    const { signerKey, signerKeyMlDsa } = signature as { signerKey?: unknown; signerKeyMlDsa?: unknown };
+    if (typeof signerKey !== 'string') return null;
+    return typeof signerKeyMlDsa === 'string' ? { ed25519: signerKey, mlDsa65: signerKeyMlDsa } : signerKey;
 }
 
 /**

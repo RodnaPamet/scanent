@@ -100,11 +100,18 @@ describe('version 1 is unchanged', () => {
         }
     });
 
-    it('a third contract id is refused by the verifier and by the signer', () => {
-        expect(issuesOf(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/3' }))).toEqual([
+    it('an unknown contract id is refused by the verifier and by the signer', () => {
+        expect(issuesOf(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/5' }))).toEqual([
             'contract: not a contract id this verifier accepts',
         ]);
-        expect(() => signScope(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/3' }), approver)).toThrow(ScopeSignRefused);
+        expect(() => signScope(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/5' }), approver)).toThrow(ScopeSignRefused);
+    });
+
+    it('a hybrid id under an Ed25519 signature is refused by the verifier, and never made by the signer', () => {
+        expect(issuesOf(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/4' }))).toEqual([
+            'contract: scanent-engagement-scope/4 is signed with ed25519+ml-dsa-65, not ed25519',
+        ]);
+        expect(() => signScope(scopeBodyV2(prober, { contract: 'scanent-engagement-scope/4' }), approver)).toThrow(ScopeSignRefused);
     });
 });
 

@@ -12,7 +12,7 @@
 import { closeSync, constants, existsSync, fstatSync, openSync, readSync, rmSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { MAX_REPORT_BYTES, harnessKeyFingerprint } from '@rodnapamet/scanent-contract/harness-contract';
+import { MAX_REPORT_BYTES, harnessKeyFingerprint, parseTrustedSignerKey, type TrustedSignerKey } from '@rodnapamet/scanent-contract/harness-contract';
 
 import { ScopeSignRefused, loadScopeSigningKey, rawPublicKeyHex, signScope } from './scope-sign';
 import { ProbeReportRefused, buildProbeReport, signProbeReport } from './report';
@@ -66,7 +66,10 @@ export const PROBE_HELP = [
     '      Verify the scope and list every request a run would send. Nothing is sent.',
     '  scanent-probe help',
     '',
-    'Keys are raw Ed25519 public keys, hex or base64 (what `scanent keygen` prints).',
+    'Keys are raw Ed25519 public keys, hex or base64 (what `scanent keygen` prints). A',
+    '--trusted-key held with both halves is <Ed25519>:<ML-DSA-65 hex>, and then accepts',
+    'only a scope signed with both. A key file holding an ML-DSA-65 key (`scanent keygen',
+    '--ml-dsa`) signs scopes and reports with both.',
     'See docs/engagement-scope.md.',
     '',
 ].join('\n');
@@ -213,8 +216,9 @@ function runVerify(argv: readonly string[], io: ProbeCliIo, cwd: string): number
         io.err('scope verify: --prober-key is not a raw Ed25519 public key in hex or base64\n');
         return PROBE_EXIT.USAGE;
     }
-    if (trusted.some((k) => harnessKeyFingerprint(k) === null)) {
-        io.err('scope verify: a --trusted-key is not a raw Ed25519 public key in hex or base64\n');
+    const trustedKeys = trusted.map(parseTrustedSignerKey);
+    if (trustedKeys.some((k) => k === null)) {
+        io.err('scope verify: a --trusted-key is not a raw Ed25519 public key in hex or base64, or one followed by :<ML-DSA-65 hex>\n');
         return PROBE_EXIT.USAGE;
     }
 
@@ -222,7 +226,7 @@ function runVerify(argv: readonly string[], io: ProbeCliIo, cwd: string): number
     if (raw === null) return refuse(io, 'NO_SCOPE');
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
 
-    const result = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey });
+    const result = verifyEngagementScope(raw, { trustedScopeKeys: trustedKeys as TrustedSignerKey[], proberKey });
     if (!result.ok) return refuse(io, result.reason, result.issues);
 
     const now = (io.now ?? Date.now)();
@@ -274,14 +278,15 @@ function runDry(argv: readonly string[], io: ProbeCliIo, cwd: string): number {
         io.err('run: --scope, at least one --trusted-key and --prober-key are required\n');
         return PROBE_EXIT.USAGE;
     }
-    if (harnessKeyFingerprint(proberKey) === null || trusted.some((k) => harnessKeyFingerprint(k) === null)) {
-        io.err('run: a key is not a raw Ed25519 public key in hex or base64\n');
+    const trustedKeys = trusted.map(parseTrustedSignerKey);
+    if (harnessKeyFingerprint(proberKey) === null || trustedKeys.some((k) => k === null)) {
+        io.err('run: a key is not a raw Ed25519 public key in hex or base64 (a --trusted-key may add :<ML-DSA-65 hex>)\n');
         return PROBE_EXIT.USAGE;
     }
     const raw = readBounded(resolve(cwd, scopePath));
     if (raw === null) return refuse(io, 'NO_SCOPE');
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
-    const result = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey });
+    const result = verifyEngagementScope(raw, { trustedScopeKeys: trustedKeys as TrustedSignerKey[], proberKey });
     if (!result.ok) return refuse(io, result.reason, result.issues);
     const plan = planRequests(result.scope);
     const sink = scopeReceiver(result.scope);
@@ -353,8 +358,9 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
         const at = v.lastIndexOf('=');
         return at <= 0 ? null : { endpoint: v.slice(0, at), env: v.slice(at + 1) };
     });
-    if (trusted.some((k) => harnessKeyFingerprint(k) === null)) {
-        io.err('run: a --trusted-key is not a raw Ed25519 public key in hex or base64\n');
+    const trustedKeys = trusted.map(parseTrustedSignerKey);
+    if (trustedKeys.some((k) => k === null)) {
+        io.err('run: a --trusted-key is not a raw Ed25519 public key in hex or base64, or one followed by :<ML-DSA-65 hex>\n');
         return PROBE_EXIT.USAGE;
     }
     if ([keyEnv, ...markerEnvs].some((n) => !ENV_NAME.test(n)) || credentialFlags.some((c) => c === null || !ENV_NAME.test(c.env))) {
@@ -380,7 +386,7 @@ async function runLive(argv: readonly string[], io: ProbeCliIo, cwd: string): Pr
     const raw = readBounded(resolve(cwd, scopePath));
     if (raw === null) return refuse(io, 'NO_SCOPE');
     if (raw === 'TOO_LARGE') return refuse(io, 'TOO_LARGE');
-    const verified = verifyEngagementScope(raw, { trustedScopeKeys: trusted, proberKey: rawPublicKeyHex(keys.publicKey) });
+    const verified = verifyEngagementScope(raw, { trustedScopeKeys: trustedKeys as TrustedSignerKey[], proberKey: rawPublicKeyHex(keys.publicKey) });
     if (!verified.ok) return refuse(io, verified.reason, verified.issues);
 
     const endpoints = new Set(verified.scope.targets.map((t) => t.endpoint));

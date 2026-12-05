@@ -16,7 +16,6 @@
  *   • NO FINDING IS STATED. The planner (`planIntegrationsScan`) is the
  *     reader's; a report carries what was read.
  */
-import type { KeyObject } from 'crypto';
 
 import {
     INTEGRATIONS_CONTRACT_V1,
@@ -26,7 +25,7 @@ import {
 } from '@rodnapamet/scanent-contract/integrations-contract';
 
 import type { IntegrationsSourceRead } from './integrations-source';
-import { ReportRefusedLocally, signCheckedBody, type ScanIdentity } from './report';
+import { ReportRefusedLocally, signCheckedBody, type ScanIdentity, type ScannerSigningKeys } from './report';
 import { SCANNER_VERSION, scannerManifestHash } from './scanner-surface';
 
 const kindOrder = (k: string) => (INTEGRATIONS_SOURCE_KINDS as readonly string[]).indexOf(k);
@@ -61,7 +60,7 @@ export function buildIntegrationsReportBody(identity: ScanIdentity, reads: reado
 }
 
 /** Check the body against `scanent-integrations/1`, then sign it as every report is signed. Paths only in a refusal. */
-export function signIntegrationsReport(body: IntegrationsReportBody, keys: { privateKey: KeyObject; publicKey: KeyObject }): string {
+export function signIntegrationsReport(body: IntegrationsReportBody, keys: ScannerSigningKeys): string {
     const parsed = IntegrationsReportBodyV1Schema.safeParse(body);
     if (!parsed.success) {
         throw new ReportRefusedLocally(parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.code}`));
