@@ -17,3 +17,28 @@ vulnerabilities:
   - id: CVE-2026-124709
     statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-04."
     expired_at: 2026-12-18
+  # Seven more High CVEs in the same package, listed by Grype's database on
+  # 2026-12-05 (Trivy's did not list them yet), every one fixed in
+  # 3.5.10-1~deb13u1 too. Owner decision 2026-12-05: the same dated
+  # exemption, the same expiry, in both gates.
+  - id: CVE-2026-95692
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-107496
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-121482
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-84786
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-95691
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-88823
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
+  - id: CVE-2026-107493
+    statement: "libssl3t64 3.5.9 in the distroless base; fixed in 3.5.10, not yet in any distroless build; Node bundles its own OpenSSL. Owner decision 2026-12-05, widening that of 2026-12-04."
+    expired_at: 2026-12-18
