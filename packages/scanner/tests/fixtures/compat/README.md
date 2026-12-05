@@ -56,5 +56,10 @@ the scanner reads or writes changed from 0.18.0: its run has the same nine
 files, and only the version and the manifest hash in them moved. The release
 moves the image's runtime base to a distroless build with a patched `libzstd1`.
 
+`0.19.0` was made from the commit that raises the version to 0.19.0. Nothing
+the scanner reads or writes changed from 0.18.1: its run has the same nine
+files, and only the version and the manifest hash in them moved. The release
+is the contract package's, which gains `scanent-probes/2`.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
