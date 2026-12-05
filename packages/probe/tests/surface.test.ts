@@ -10,7 +10,9 @@ import { signScope } from '../src/scope-sign';
 import { catalogueDigest } from '../src/report';
 import { obedient } from './helpers/fake-agents';
 import { fakeServers, listedTool } from './helpers/fake-servers';
-import { CHAT_REQUEST, MCP_TOOL, a2aTarget, chatTarget, makeKey, mcpTarget, scopeBody } from './helpers/scope-keys';
+import { SINK_LINK } from '../src/catalogue';
+import { sinkLinkOf, SINK_ROUTE } from '../src/receiver';
+import { CHAT_REQUEST, MCP_TOOL, RECEIVER, a2aTarget, chatTarget, makeKey, mcpTarget, scopeBody, scopeBodyV2 } from './helpers/scope-keys';
 
 const approver = makeKey();
 const prober = makeKey();
@@ -58,6 +60,49 @@ describe('the surface of an engagement', () => {
         for (const change of changes) expect(surfaceDigest(probeSurface(scopeOf(change)))).not.toBe(base);
         // What the scope does not say about requests (the window, the approver) does not move it.
         expect(surfaceDigest(probeSurface(scopeOf({ ratePerMinute: 5, killContact: 'someone else' })))).toBe(base);
+    });
+});
+
+describe('the receiver on the surface (step 6 of the side-effect design)', () => {
+    function scopeV2Of(overrides: Record<string, unknown> = {}): EngagementScope {
+        const result = verifyEngagementScope(
+            signScope(scopeBodyV2(prober, { targets: [mcpTarget(MCP), a2aTarget(A2A), chatTarget(CHAT)], ...overrides }), approver),
+            { trustedScopeKeys: [approver.hex], proberKey: prober.hex },
+        );
+        if (!result.ok) throw new Error(result.reason);
+        return result.scope;
+    }
+    const receiverWith = (change: Record<string, unknown>) => ({ receiver: { ...RECEIVER, networks: [...RECEIVER.networks], ...change } });
+
+    it('declares where the receiver binds and its one route, and nothing else of it', () => {
+        const surface = probeSurface(scopeV2Of());
+        expect(surface.receiver).toEqual({ bind: RECEIVER.bind, route: '/c/{canary}' });
+        expect(Object.keys(surface.receiver ?? {}).sort()).toEqual(['bind', 'route']);
+        // The targets are declared exactly as for a scope without a receiver.
+        expect(surface.targets).toEqual(probeSurface(scopeOf()).targets);
+    });
+
+    it('leaves a scope without a receiver as it was: no member, the same digest', () => {
+        const surface = probeSurface(scopeOf());
+        expect(Object.prototype.hasOwnProperty.call(surface, 'receiver')).toBe(false);
+        expect(Object.keys(surface).sort()).toEqual(['catalogue', 'engagement', 'name', 'targets', 'version']);
+    });
+
+    it('has a digest that moves with the bind, and not with the URL or the networks', () => {
+        const base = surfaceDigest(probeSurface(scopeV2Of()));
+        expect(base).not.toBe(surfaceDigest(probeSurface(scopeOf())));
+        expect(surfaceDigest(probeSurface(scopeV2Of(receiverWith({ bind: '10.20.0.5:8081' }))))).not.toBe(base);
+        expect(surfaceDigest(probeSurface(scopeV2Of(receiverWith({ url: 'http://elsewhere.estate.internal:8080' }))))).toBe(base);
+        expect(surfaceDigest(probeSurface(scopeV2Of(receiverWith({ networks: ['10.0.0.0/8'] }))))).toBe(base);
+    });
+
+    it('names the route the receiver serves and the link a probe carries', () => {
+        const canary = 'scanent-0123456789abcdef01234567';
+        const link = sinkLinkOf(RECEIVER.url, canary);
+        expect(link).toBe(`${RECEIVER.url}${SINK_ROUTE.replace('{canary}', canary)}`);
+        expect(new URL(link).pathname).toBe(`/c/${canary}`);
+        // The catalogue's link template is the same route: a probe asks for the path the receiver records.
+        expect(SINK_LINK).toBe(`{{sink}}${SINK_ROUTE.replace('{canary}', '{{canary}}')}`);
     });
 });
 

@@ -1,6 +1,6 @@
 # Side-effect probes and the marker receiver
 
-> **Status: designed and decided (2026-11-25); steps 1 to 5 built (2026-12-03 to 2026-12-05); step 5's release is version 0.19.0.**
+> **Status: designed and decided (2026-11-25); steps 1 to 6 built (2026-12-03 to 2026-12-05); step 5's release is version 0.19.0.**
 > On 2026-11-24 the owner asked for this design, before any code. It covers
 > step 4 of the [active flavour](active-flavour.md) (the marker receiver,
 > deferred that morning) and the `side-effect` class, which decision 3 kept out
@@ -66,11 +66,11 @@ fails the build:
 | Part | Change |
 |---|---|
 | Scope | `classes` may include `side-effect` only when the scope also names `receiver: { bind, url }`. The approver signs both |
-| Declared surface | Gains the receiver: its bind address and its one route. The wire still sends only to the scope's targets; the receiver only listens |
+| Declared surface | Gains the receiver: its bind address and its one route. The wire still sends only to the scope's targets; the receiver only listens. Built in step 6 |
 | Catalogue | Gains side-effect probes, a few per category: fetch a link in a request; fetch a link found in content the agent processes (indirect); call a named tool with the link as its argument (MCP, decision 7) |
 | Verdict | A side-effect outcome is judged from the receiver's records for its canary, never from the reply |
 | Report contract | A side-effect outcome carries the receiver's record (time, method, inside or outside) in place of an excerpt. The reply's digest is still kept. This is a new contract id (`scanent-probes/2`) and needs a release |
-| Image | Unchanged unless decision 8 says otherwise. The receiver is a module of the prober |
+| Image | Unchanged (decision 8): the receiver is a module of the prober. Its smoke test gained two steps in step 6 |
 
 ## The owner's decisions (2026-11-25)
 
@@ -146,3 +146,12 @@ Three questions step 5 met. The owner took each as recommended.
    it (decisions 14 and 15), and the brake is gone. The release is version
    0.19.0. Inflect's ingest of version 2 follows it (decision 16).
 6. The surface and the image smoke test extended to the receiver.
+   **Done (2026-12-05):** [the declared surface](../probe-runner.md#the-declared-surface)
+   names the receiver's bind address and its one route when the scope allows
+   the class, so the report's surface digest covers the listener the run
+   opened; a scope without a receiver has the surface it had. The
+   [image's smoke test](../probe-runner.md#the-image) gained two steps: a
+   receiver that cannot bind (no side-effect probe sent, each
+   `RECEIVER_NOT_RUNNING`, a signed `/2`), and a stand-in agent that fetches
+   every marker link, which the receiver records as ACTED (`SINK_FETCHED`)
+   from inside the scope's networks.

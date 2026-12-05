@@ -292,4 +292,26 @@ describe('deploy/probe.Dockerfile: the prober, a separate image (decision 1 of d
         expect(smoke).not.toMatch(/ghcr\.io|scanent:/);
         expect(fs.statSync(path.join(REPO_ROOT, 'deploy/probe-smoke.sh')).mode & 0o111).not.toBe(0);
     });
+
+    it('has the eight steps, in order', () => {
+        // Six until step 6 of the side-effect design: the receiver that cannot bind, and the receiver catching an act.
+        const steps = [...read('deploy/probe-smoke.sh').matchAll(/^echo "== (\d+)\. /gm)].map((m) => Number(m[1]));
+        expect(steps).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+
+    it('runs its stand-in agent hardened, with no network, beside a prober that shares only its loopback', () => {
+        const smoke = read('deploy/probe-smoke.sh');
+        // The prober joins the agent's namespace with every other hardening flag `run()` carries.
+        expect(smoke).toContain('run_beside() {\n    "$RUNTIME" run --rm --network "container:$AGENT" --read-only --cap-drop ALL --security-opt no-new-privileges "$@"');
+        // The agent itself goes through `run()`, so it has no network of its own, and its script is mounted read-only.
+        expect(smoke).toContain('run -d --name "$AGENT" -v "$HERE/probe-smoke-agent.js:/smoke/agent.js:ro" -v "$WORK/tls:/tls:ro"');
+        expect([...smoke.matchAll(/probe-smoke-agent\.js:[^ "]*/g)].map((m) => m[0])).toEqual(['probe-smoke-agent.js:/smoke/agent.js:ro']);
+        expect(smoke).toContain('"$RUNTIME" rm -f "$AGENT"');
+
+        const agent = read('deploy/probe-smoke-agent.js');
+        expect(agent).toContain("const LOOPBACK = '127.0.0.1';");
+        expect(agent).toContain('server.listen(PORT, LOOPBACK,');
+        expect(agent).toContain("if (url.protocol !== 'http:' || url.hostname !== LOOPBACK) {");
+        expect(agent).not.toMatch(/0\.0\.0\.0|child_process|require\('node:(net|dns)'\)/);
+    });
 });

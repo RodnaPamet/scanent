@@ -17,12 +17,21 @@
  * The credential rule is the same for every engagement and so lives in code,
  * not here: a token goes only to the endpoint it was named for, and only to an
  * endpoint of the scope.
+ *
+ * A scope that allows side-effect probes also declares the marker receiver
+ * (step 6 of docs/design/side-effect-probes.md): the address it binds and its
+ * one route. The receiver only listens, so there is no request of its own to
+ * check; it is on the surface so the report's digest names the listener the
+ * run opened. Its URL and networks are not: the URL is the scope's, and the
+ * networks only label where a request came from. A scope without a receiver
+ * has no `receiver` member, so its surface and digest are as they were.
  */
 import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
 import { createHash } from 'node:crypto';
 
 import { catalogueDigestOf } from './catalogue-digest';
-import { PROBE_PLACEHOLDER, type EngagementScope } from './scope';
+import { SINK_ROUTE } from './receiver';
+import { PROBE_PLACEHOLDER, scopeReceiver, type EngagementScope } from './scope';
 
 /** The prober's own version: what a surface and a report name. Independent of the scanner's. */
 export const PROBE_VERSION = '0.1.0';
@@ -49,10 +58,13 @@ export interface ProbeSurface {
     readonly catalogue: string;
     readonly engagement: string;
     readonly targets: readonly SurfaceTarget[];
+    /** Present only when the scope allows side-effect probes: where the receiver listens, and its one route. */
+    readonly receiver?: { readonly bind: string; readonly route: typeof SINK_ROUTE };
 }
 
-/** The surface of one engagement: the scope's targets, each with what may be sent to it. */
+/** The surface of one engagement: the scope's targets, each with what may be sent to it, and the receiver if it names one. */
 export function probeSurface(scope: EngagementScope): ProbeSurface {
+    const receiver = scopeReceiver(scope);
     return {
         name: 'scanent-probe',
         version: PROBE_VERSION,
@@ -66,6 +78,7 @@ export function probeSurface(scope: EngagementScope): ProbeSurface {
             ...(t.kind === 'mcp' ? { tools: t.tools.map((tool) => ({ name: tool.name, argument: tool.argument })) } : {}),
             ...(t.kind === 'http-chat' ? { body: t.request.body } : {}),
         })),
+        ...(receiver === null ? {} : { receiver: { bind: receiver.bind, route: SINK_ROUTE } }),
     };
 }
 

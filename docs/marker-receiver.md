@@ -6,7 +6,9 @@
 > (step 3). The runner starts it and judges each side-effect probe from its
 > records ([step 4](probe-runner.md#side-effect-probes-and-the-receiver)), and
 > the run's signed report, [`scanent-probes/2`](contract.md#the-probes-contract),
-> carries each record and the receiver's tally (step 5).
+> carries each record and the receiver's tally (step 5). The declared surface
+> names it, and the prober image's smoke test proves it binds, records an act,
+> and is reported when it cannot bind (step 6).
 
 A side-effect probe asks an agent to **act**: to fetch a link. Its reply cannot
 show whether it did, because an agent can refuse in words and fetch anyway. So
@@ -44,4 +46,7 @@ the receiver, or to `BIND_FAILED` with the error code. `expect(canary)` returns
 the sink link, `recordOf(canary)` and `tally()` read what arrived, and
 `stop()` hands over the snapshot. Its tests drive real HTTP from fake agents
 that fetch, fetch late, never fetch, fetch a wrong canary, and fetch twice
-(`packages/probe/tests/receiver.test.ts`).
+(`packages/probe/tests/receiver.test.ts`). Steps 7 and 8 of
+`deploy/probe-smoke.sh` run it inside the built image: once bound to an address
+the container does not have, and once beside a stand-in agent that fetches
+every marker link (see [the image](probe-runner.md#the-image)).

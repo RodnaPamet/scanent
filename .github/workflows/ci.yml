@@ -183,7 +183,9 @@ jobs:
   # published. No release job builds or pushes it: whether and where it is
   # published is a decision the owner has not taken (2026-11-24). It is a
   # separate image by decision 1, so it has its own Dockerfile and build
-  # context and never shares the read-only image's.
+  # context and never shares the read-only image's. Its smoke test includes the
+  # marker receiver: one step where it cannot bind, and one where a stand-in
+  # agent's fetches are recorded (deploy/probe-smoke.sh steps 7 and 8).
   image-probe:
     name: Image (prober, not published)
     runs-on: ubuntu-latest
