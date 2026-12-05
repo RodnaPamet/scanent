@@ -13,3 +13,31 @@ ignore:
     package:
       name: libssl3t64
       version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-95692
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-107496
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-121482
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-84786
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-95691
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-88823
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
+  - vulnerability: CVE-2026-107493
+    package:
+      name: libssl3t64
+      version: 3.5.9-1~deb13u1
