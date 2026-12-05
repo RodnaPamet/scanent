@@ -17,6 +17,8 @@
  * docs/design/agent-surface-rules.md.
  */
 
+import type { SignatureSuite } from './harness-contract-rules';
+
 /**
  * The agent-rules scanner's first contract: what static rules found written
  * into an agent's own surface. A strict schema of its own beside the three
@@ -25,9 +27,22 @@
  */
 export const AGENT_RULES_CONTRACT_V1 = 'scanent-agent-rules/1';
 
+/**
+ * `/1`, signed with the hybrid suite `ed25519+ml-dsa-65`, and nothing else
+ * (docs/design/hybrid-signatures.md). The body is `/1`'s, member for member;
+ * the id says how it is signed, so each id is refused under the other suite.
+ */
+export const AGENT_RULES_CONTRACT_V2 = 'scanent-agent-rules/2';
+
 /** Every id the agent-rules verifier accepts. */
-export const AGENT_RULES_CONTRACT_IDS = [AGENT_RULES_CONTRACT_V1] as const;
+export const AGENT_RULES_CONTRACT_IDS = [AGENT_RULES_CONTRACT_V1, AGENT_RULES_CONTRACT_V2] as const;
 export type AgentRulesContractId = (typeof AGENT_RULES_CONTRACT_IDS)[number];
+
+/** The suite each id is signed with. */
+export const AGENT_RULES_CONTRACT_SUITE: Readonly<Record<AgentRulesContractId, SignatureSuite>> = Object.freeze({
+    [AGENT_RULES_CONTRACT_V1]: 'ed25519',
+    [AGENT_RULES_CONTRACT_V2]: 'ed25519+ml-dsa-65',
+});
 
 /**
  * What a rule reads. A closed list on the wire:

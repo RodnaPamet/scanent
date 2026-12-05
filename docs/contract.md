@@ -24,7 +24,7 @@ that accepts more is not reading this contract.
 
 ## Contract ids
 
-Four ids of the agent report have existed. A new id is a new strict schema
+Five ids of the agent report have existed. A new id is a new strict schema
 beside the others, never a looser schema that reads several. The integrations
 scanner's report has ids of its own: see "The integrations contract".
 
@@ -34,14 +34,17 @@ scanner's report has ids of its own: see "The integrations contract".
 | `inflect-agent-harness/1` | Retired: refused as `SCHEMA` | The first contract |
 | `inflect-agent-harness/2` | Accepted | The `code` source kind, the `UNPARSEABLE` reason, `unboundCredentials[]`, a tool's optional `calls` and `windowDays`, an agent's optional `models[]` |
 | `inflect-agent-harness/3` | Accepted | The `gcp-sa` source kind, and nothing else |
-| `inflect-agent-harness/4` | Accepted; what scanent writes | An agent's optional `paymentCapabilities[]`, and nothing else. See "Payment capabilities" |
+| `inflect-agent-harness/4` | Accepted; what scanent writes with one signing key | An agent's optional `paymentCapabilities[]`, and nothing else. See "Payment capabilities" |
+| `inflect-agent-harness/5` | Accepted; signed with the hybrid suite only | `/4`'s body, member for member, signed with `ed25519+ml-dsa-65`. See "The hybrid signature" |
 <!-- /contract:ids -->
 
 The source kinds are a closed list on the wire, which is why `/3` is a new id
 and not a wider `/2`: a `/2` report that names `gcp-sa` is refused, and a `/2`
 verifier refuses a `/3` report. `/4` is a new id for the same reason: a `/3`
 verifier refuses the new member, and a `/3` report that carries it is refused
-here. The id names itself with the product it was
+here. `/5` adds no member: its id says the report is signed with the hybrid
+suite, so a stored report attests how it was signed, and `/2` to `/4` are
+signed with Ed25519 alone. The id names itself with the product it was
 first written for; it is an identifier and is not changed.
 
 ## The body
@@ -277,6 +280,45 @@ A scanner signs what the wire will carry: it serialises the body, parses it
 back, and signs that, so a member holding `undefined` (written as `null` in
 canonical JSON and dropped by a JSON serialiser) cannot make the two differ.
 
+### The hybrid signature
+
+A report that must stay trustworthy after a large quantum computer exists is
+signed with two algorithms over the same message: Ed25519 and ML-DSA-65
+(FIPS 204). Both must verify. The design is
+[hybrid-signatures.md](design/hybrid-signatures.md).
+
+```json
+"signature": {
+  "alg": "ed25519+ml-dsa-65",
+  "signerKey": "<Ed25519 public key>",
+  "signerKeyMlDsa": "<ML-DSA-65 public key>",
+  "sig": "<Ed25519 signature, then ML-DSA-65 signature>"
+}
+```
+
+- `signerKey` is the Ed25519 half, spelled as above. It is the key's identity
+  under either suite: its fingerprint does not change when the key gains its
+  ML-DSA-65 half.
+- `signerKeyMlDsa` is the raw ML-DSA-65 public key, 1,952 bytes, as 3,904
+  lowercase hex characters.
+- The signed message is the same 32 bytes. `sig` is the 64-byte Ed25519
+  signature followed by the 3,309-byte ML-DSA-65 signature (pure ML-DSA, empty
+  context), as 6,746 lowercase hex characters, exactly.
+
+**Each id names its suite.** The hybrid ids are `inflect-agent-harness/5`,
+`scanent-integrations/2`, `scanent-agent-rules/2`,
+`scanent-vulnerabilities/2`, `scanent-probes/3` and `/4`, and the engagement
+scope's `/3` and `/4`. Each is an earlier id's body under a new id, and a body
+signed with the other suite is a `SCHEMA` refusal naming the id.
+
+**A key the verifier holds with both halves accepts only the hybrid.** A
+verifier is given each trusted key either as its Ed25519 half alone (a string,
+as before) or as both halves (`{ ed25519, mlDsa65 }`). A report signed with the
+Ed25519 half alone under a key held with both is `DOWNGRADED_SIGNATURE`, never
+accepted on the weaker half. A hybrid report under a key held with its Ed25519
+half alone is `UNTRUSTED_SIGNER`: an ML-DSA-65 half the verifier does not hold
+vouches for nothing.
+
 ## Verification, in order
 
 The order is the contract. Each step refuses with one code, and nothing of a
@@ -289,10 +331,11 @@ later step is read before the earlier one passes:
 | 2 | `NOT_JSON` | It does not parse as JSON |
 | 3 | `NOT_AN_OBJECT` | It parses to something that is not an object |
 | 4 | `UNSIGNED` | It has no `signature` member |
-| 5 | `MALFORMED_SIGNATURE` | The signature is not the three members above, or the key or the signature does not decode |
-| 6 | `UNTRUSTED_SIGNER` | `signerKey` is not one of the keys the verifier was given |
-| 7 | `BAD_SIGNATURE` | The signature does not verify over the body |
-| 8 | `SCHEMA` | The body names no accepted contract id, or fails that id's strict schema |
+| 5 | `MALFORMED_SIGNATURE` | The signature is neither form above, or a key or the signature does not decode |
+| 6 | `UNTRUSTED_SIGNER` | `signerKey` is not one of the keys the verifier was given, or a hybrid signature names an ML-DSA-65 key the verifier does not hold for it |
+| 7 | `DOWNGRADED_SIGNATURE` | The verifier holds the key with both halves, and the report is signed with Ed25519 alone |
+| 8 | `BAD_SIGNATURE` | The signature does not verify over the body; for the hybrid, either half does not |
+| 9 | `SCHEMA` | The body names no accepted contract id, is signed with a suite other than its id's, or fails that id's strict schema |
 <!-- /contract:refusals -->
 
 Two points a consumer must hold:
@@ -441,11 +484,12 @@ neither verifier reads the other's report.
 <!-- contract:integrations-ids -->
 | Id | State | What it adds |
 |---|---|---|
-| `scanent-integrations/1` | Accepted; what scanent writes | The first integrations contract: the applications Microsoft Entra ID, Okta and GitHub have granted access to |
+| `scanent-integrations/1` | Accepted; what scanent writes with one signing key | The first integrations contract: the applications Microsoft Entra ID, Okta and GitHub have granted access to |
+| `scanent-integrations/2` | Accepted; signed with the hybrid suite only | `/1`'s body, signed with `ed25519+ml-dsa-65` |
 <!-- /contract:integrations-ids -->
 
 **The same rules as the agent report.** The same byte limit, the same
-canonical JSON, the same signature over the same message, and the same seven
+canonical JSON, the same signature over the same message, and the same envelope
 checks in the same order (`verifySignedEnvelope`); then this contract's own
 strict schema, chosen by the id the body names. The refusal codes are those of
 "Verification, in order". The reference verifier is
@@ -669,6 +713,7 @@ The scanner that writes it is being built in steps
 | Id | State | What it adds |
 |---|---|---|
 | `scanent-vulnerabilities/1` | Accepted; not yet written by a release | The first vulnerabilities contract |
+| `scanent-vulnerabilities/2` | Accepted; signed with the hybrid suite only | `/1`'s body, signed with `ed25519+ml-dsa-65` |
 
 **The same rules as the agent report.** The same byte limit, canonical JSON,
 signature and envelope checks in the same order (`verifySignedEnvelope`), then
@@ -714,6 +759,7 @@ Threat Rules; the design is [agent-surface-rules.md](design/agent-surface-rules.
 | Id | State | What it adds |
 |---|---|---|
 | `scanent-agent-rules/1` | Written by the agent scanner from 0.17.0 | The first agent-rules contract: MCP tool rules and skill rules |
+| `scanent-agent-rules/2` | Accepted; signed with the hybrid suite only | `/1`'s body, signed with `ed25519+ml-dsa-65` |
 
 **The same rules as the agent report.** The same byte limit, canonical JSON,
 signature and envelope checks in the same order (`verifySignedEnvelope`), then
@@ -775,6 +821,8 @@ signed that scope.
 |---|---|---|
 | `scanent-probes/1` | In the contract package; written by `scanent-probe run` under a scope that does not allow `side-effect` (its image is built in CI and not published); verified and accepted by Inflect's probe-run ingest | The first probes contract: canary and disclosure probes |
 | `scanent-probes/2` | In the contract package from 0.19.0; written by `scanent-probe run` under a scope that allows `side-effect`; not yet read by Inflect's ingest | Version 1 plus the `side-effect` class, judged from the [marker receiver](marker-receiver.md)'s records, and the receiver's start and tally |
+| `scanent-probes/3` | Accepted; signed with the hybrid suite only | Version 1's body, signed with `ed25519+ml-dsa-65` |
+| `scanent-probes/4` | Accepted; signed with the hybrid suite only | Version 2's body, signed with `ed25519+ml-dsa-65` |
 
 **The same rules as the agent report.** The same byte limit, canonical JSON,
 signature and envelope checks in the same order (`verifySignedEnvelope`), then
@@ -1000,8 +1048,8 @@ import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
 `agent-rules`, `agent-rules-contract`, `agent-rules-contract-rules`, `agent-rules-evaluation`, `agent-rules-findings`, `audit-redact`, `canonical-json`, `cidr`, `harness-contract`, `harness-contract-rules`, `harness-findings`, `harness-ladder`, `harness-matrix-model`, `integrations-contract`, `integrations-contract-rules`, `integrations-findings`, `integrations-scopes`, `probes-contract`, `probes-contract-rules`, `receipt-verification`, `vulnerabilities-contract`, `vulnerabilities-contract-rules`, `vulnerabilities-evaluation`, `vulnerabilities-findings`
 <!-- /contract:package-modules -->
 
-- The package holds compiled CommonJS and type declarations, for Node 22 or
-  later. It holds no TypeScript source, no test and no source map.
+- The package holds compiled CommonJS and type declarations, for Node 24.7 or
+  later (the hybrid signature's ML-DSA-65 is Node's own). It holds no TypeScript source, no test and no source map.
 - It uses Node's `crypto`, so it runs on a server and not in a browser. The
   one exception is `harness-matrix-model`: its only runtime import is
   `harness-ladder`, which imports nothing, so a page may import those two.

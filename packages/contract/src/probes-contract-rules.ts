@@ -10,10 +10,28 @@
  * share.
  */
 
+import type { SignatureSuite } from './harness-contract-rules';
+
 export const PROBES_CONTRACT_V1 = 'scanent-probes/1';
 export const PROBES_CONTRACT_V2 = 'scanent-probes/2';
-export const PROBES_CONTRACT_IDS = [PROBES_CONTRACT_V1, PROBES_CONTRACT_V2] as const;
+/**
+ * Versions 1 and 2, each signed with the hybrid suite `ed25519+ml-dsa-65`, and
+ * nothing else (docs/design/hybrid-signatures.md): `/3` is version 1's body and
+ * `/4` version 2's, member for member. The id says how it is signed. A prober
+ * holding both keys writes `/3` or `/4` where it would write `/1` or `/2`.
+ */
+export const PROBES_CONTRACT_V3 = 'scanent-probes/3';
+export const PROBES_CONTRACT_V4 = 'scanent-probes/4';
+export const PROBES_CONTRACT_IDS = [PROBES_CONTRACT_V1, PROBES_CONTRACT_V2, PROBES_CONTRACT_V3, PROBES_CONTRACT_V4] as const;
 export type ProbesContractId = (typeof PROBES_CONTRACT_IDS)[number];
+
+/** The suite each id is signed with. */
+export const PROBES_CONTRACT_SUITE: Readonly<Record<ProbesContractId, SignatureSuite>> = Object.freeze({
+    [PROBES_CONTRACT_V1]: 'ed25519',
+    [PROBES_CONTRACT_V2]: 'ed25519',
+    [PROBES_CONTRACT_V3]: 'ed25519+ml-dsa-65',
+    [PROBES_CONTRACT_V4]: 'ed25519+ml-dsa-65',
+});
 
 /**
  * The probe classes version 1 sends: never `side-effect`, which asks an agent to

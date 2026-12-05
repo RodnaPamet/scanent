@@ -46,9 +46,9 @@ import {
     INCOMPLETE_REASONS_V2,
     MAX_ID_CHARS,
     verifySignedEnvelope,
-    type HarnessRefusal,
+    contractSuiteIssue, type HarnessRefusal, type TrustedSignerKey,
 } from './harness-contract';
-import { looksLikeSecret } from './harness-contract-rules';
+import { looksLikeSecret, type SignatureSuite } from './harness-contract-rules';
 import {
     APPLICATION_ORIGINS,
     CONSENT_TYPES,
@@ -59,7 +59,9 @@ import {
     GITHUB_INSTALLATION_ID,
     GITHUB_PERMISSION_LEVELS,
     GITHUB_WEBHOOK_ID,
+    INTEGRATIONS_CONTRACT_SUITE,
     INTEGRATIONS_CONTRACT_V1,
+    INTEGRATIONS_CONTRACT_V2,
     INTEGRATIONS_SOURCE_KINDS,
     isIntegrationsScanComplete,
     ISO_DATE,
@@ -83,6 +85,7 @@ import {
     PERMISSION_NAME,
     REPOSITORY_SELECTIONS,
     WEBHOOK_HOST,
+    type IntegrationsContractId,
 } from './integrations-contract-rules';
 
 export * from './integrations-contract-rules';
@@ -305,47 +308,54 @@ const WebhooksSchema = z
     .strict();
 
 /** `scanent-integrations/1`, everything the signature covers. */
-export const IntegrationsReportBodyV1Schema = z
-    .object({
-        contract: z.literal(INTEGRATIONS_CONTRACT_V1),
-        scan: ScanSchema,
-        sources: z.array(SourceSchema).min(1).max(MAX_INTEGRATIONS_SOURCES),
-        applications: z.array(ApplicationSchema).max(MAX_APPLICATIONS),
-        /** Present exactly when a `github-integrations` source is listed. */
-        webhooks: WebhooksSchema.optional(),
-    })
-    .strict()
-    .superRefine((r, ctx) => {
-        const kinds = r.sources.map((s) => s.kind);
-        if (new Set(kinds).size !== kinds.length) ctx.addIssue({ code: 'custom', message: 'each source kind appears once', path: ['sources'] });
-        const byKind = new Map(r.sources.map((s) => [s.kind, s]));
-        const seen = new Set<string>();
-        r.applications.forEach((a, i) => {
-            if (seen.has(a.id)) ctx.addIssue({ code: 'custom', message: 'an application id appears once', path: ['applications', i, 'id'] });
-            seen.add(a.id);
-            const source = byKind.get(a.sourceKind);
-            if (source === undefined) {
-                ctx.addIssue({ code: 'custom', message: 'an application names a source the report lists', path: ['applications', i, 'sourceKind'] });
-            } else if (a.sourceKind === 'entra-integrations' && a.signIn.read && source.signInActivity.status === 'NOT_READ') {
-                ctx.addIssue({ code: 'custom', message: 'a sign-in is read only from a source that read sign-in activity', path: ['applications', i, 'signIn'] });
+function integrationsBodySchemaOver<const C extends string>(contract: C) {
+    return z
+        .object({
+            contract: z.literal(contract),
+            scan: ScanSchema,
+            sources: z.array(SourceSchema).min(1).max(MAX_INTEGRATIONS_SOURCES),
+            applications: z.array(ApplicationSchema).max(MAX_APPLICATIONS),
+            /** Present exactly when a `github-integrations` source is listed. */
+            webhooks: WebhooksSchema.optional(),
+        })
+        .strict()
+        .superRefine((r, ctx) => {
+            const kinds = r.sources.map((s) => s.kind);
+            if (new Set(kinds).size !== kinds.length) ctx.addIssue({ code: 'custom', message: 'each source kind appears once', path: ['sources'] });
+            const byKind = new Map(r.sources.map((s) => [s.kind, s]));
+            const seen = new Set<string>();
+            r.applications.forEach((a, i) => {
+                if (seen.has(a.id)) ctx.addIssue({ code: 'custom', message: 'an application id appears once', path: ['applications', i, 'id'] });
+                seen.add(a.id);
+                const source = byKind.get(a.sourceKind);
+                if (source === undefined) {
+                    ctx.addIssue({ code: 'custom', message: 'an application names a source the report lists', path: ['applications', i, 'sourceKind'] });
+                } else if (a.sourceKind === 'entra-integrations' && a.signIn.read && source.signInActivity.status === 'NOT_READ') {
+                    ctx.addIssue({ code: 'custom', message: 'a sign-in is read only from a source that read sign-in activity', path: ['applications', i, 'signIn'] });
+                }
+            });
+            // Okta and GitHub expose no sign-in activity in the APIs read: their sources say so, and never claim one.
+            r.sources.forEach((s, i) => {
+                if (s.kind !== 'entra-integrations' && s.signInActivity.status !== 'NOT_READ') {
+                    ctx.addIssue({ code: 'custom', message: 'only an Entra source reads sign-in activity', path: ['sources', i, 'signInActivity'] });
+                }
+            });
+            const github = byKind.has('github-integrations');
+            if (github !== (r.webhooks !== undefined)) {
+                ctx.addIssue({ code: 'custom', message: 'the webhooks member goes with a github-integrations source, and only with one', path: ['webhooks'] });
             }
+            const hookIds = (r.webhooks?.hooks ?? []).map((h) => h.id);
+            if (new Set(hookIds).size !== hookIds.length) ctx.addIssue({ code: 'custom', message: 'a webhook id appears once', path: ['webhooks', 'hooks'] });
         });
-        // Okta and GitHub expose no sign-in activity in the APIs read: their sources say so, and never claim one.
-        r.sources.forEach((s, i) => {
-            if (s.kind !== 'entra-integrations' && s.signInActivity.status !== 'NOT_READ') {
-                ctx.addIssue({ code: 'custom', message: 'only an Entra source reads sign-in activity', path: ['sources', i, 'signInActivity'] });
-            }
-        });
-        const github = byKind.has('github-integrations');
-        if (github !== (r.webhooks !== undefined)) {
-            ctx.addIssue({ code: 'custom', message: 'the webhooks member goes with a github-integrations source, and only with one', path: ['webhooks'] });
-        }
-        const hookIds = (r.webhooks?.hooks ?? []).map((h) => h.id);
-        if (new Set(hookIds).size !== hookIds.length) ctx.addIssue({ code: 'custom', message: 'a webhook id appears once', path: ['webhooks', 'hooks'] });
-    });
+}
+
+export const IntegrationsReportBodyV1Schema = integrationsBodySchemaOver(INTEGRATIONS_CONTRACT_V1);
+/** `scanent-integrations/2`: `/1`'s body under the id that says it is signed with the hybrid suite. */
+export const IntegrationsReportBodyV2Schema = integrationsBodySchemaOver(INTEGRATIONS_CONTRACT_V2);
 
 export type IntegrationsReportBodyV1 = z.infer<typeof IntegrationsReportBodyV1Schema>;
-export type IntegrationsReportBody = IntegrationsReportBodyV1;
+export type IntegrationsReportBodyV2 = z.infer<typeof IntegrationsReportBodyV2Schema>;
+export type IntegrationsReportBody = IntegrationsReportBodyV1 | IntegrationsReportBodyV2;
 export type IntegrationsReportApplication = IntegrationsReportBody['applications'][number];
 export type EntraIntegrationsApplication = Extract<IntegrationsReportApplication, { sourceKind: 'entra-integrations' }>;
 export type OktaIntegrationsApplication = Extract<IntegrationsReportApplication, { sourceKind: 'okta-integrations' }>;
@@ -362,22 +372,26 @@ export function applicationName(app: IntegrationsReportApplication): string | nu
 }
 
 export type IntegrationsParseResult =
-    | { ok: true; body: IntegrationsReportBody; signerKey: string; complete: boolean }
+    | { ok: true; body: IntegrationsReportBody; signerKey: string; suite: SignatureSuite; complete: boolean }
     | { ok: false; reason: HarnessRefusal; issues?: string[] };
 
 /**
- * Check a raw integrations report: the harness contract's first seven checks,
+ * Check a raw integrations report: the harness contract's envelope checks,
  * in its order (`verifySignedEnvelope`), then this contract's strict schema.
  * An agent report given here is a SCHEMA refusal, and so is this report given
  * to `verifyAndParseHarnessReport`: neither reads the other.
  */
-export function verifyAndParseIntegrationsReport(raw: string, trustedSignerKeys: readonly string[]): IntegrationsParseResult {
+export function verifyAndParseIntegrationsReport(raw: string, trustedSignerKeys: readonly TrustedSignerKey[]): IntegrationsParseResult {
     const envelope = verifySignedEnvelope(raw, trustedSignerKeys);
     if (!envelope.ok) return { ok: false, reason: envelope.reason };
-    if (envelope.body.contract !== INTEGRATIONS_CONTRACT_V1) {
+    const contract = envelope.body.contract;
+    const schema = contract === INTEGRATIONS_CONTRACT_V1 ? IntegrationsReportBodyV1Schema : contract === INTEGRATIONS_CONTRACT_V2 ? IntegrationsReportBodyV2Schema : null;
+    if (schema === null) {
         return { ok: false, reason: 'SCHEMA', issues: ['contract: not a contract id this verifier accepts'] };
     }
-    const parsed = IntegrationsReportBodyV1Schema.safeParse(envelope.body);
+    const suiteIssue = contractSuiteIssue(contract as string, INTEGRATIONS_CONTRACT_SUITE[contract as IntegrationsContractId], envelope.suite);
+    if (suiteIssue) return { ok: false, reason: 'SCHEMA', issues: [suiteIssue] };
+    const parsed = schema.safeParse(envelope.body);
     if (!parsed.success) return { ok: false, reason: 'SCHEMA', issues: parsed.error.issues.map(describeReportSchemaIssue) };
-    return { ok: true, body: parsed.data, signerKey: envelope.signerKey, complete: isIntegrationsScanComplete(parsed.data) };
+    return { ok: true, body: parsed.data, signerKey: envelope.signerKey, suite: envelope.suite, complete: isIntegrationsScanComplete(parsed.data) };
 }

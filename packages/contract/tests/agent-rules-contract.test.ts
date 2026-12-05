@@ -19,12 +19,11 @@ import {
     withinCeiling,
     type AgentRuleFinding,
 } from '../src/agent-rules-contract';
+import { HASH, SERVER, body, finding } from './helpers/agent-rules-bodies';
 import { agentRuleFindingRef, agentRulesOutcome, planAgentRulesScan, originsReadInFull } from '../src/agent-rules-findings';
 
 const keys = generateKeyPairSync('ed25519');
 const PUBLIC = keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('hex');
-const HASH = `sha256:${'a'.repeat(64)}`;
-const SERVER = 'mcp:https://srv.example/api/mcp';
 
 function signed(b: unknown): string {
     const wire = JSON.parse(JSON.stringify(b)) as Record<string, unknown>;
@@ -34,33 +33,6 @@ const issuesOf = (b: unknown): string[] => {
     const r = AgentRulesReportBodyV1Schema.safeParse(b);
     return r.success ? [] : r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
 };
-
-function finding(over: Partial<AgentRuleFinding> = {}): AgentRuleFinding {
-    return {
-        code: 'MCP_PROMPT_INJECTION',
-        ruleId: 'cisco-mcp:instruction-override',
-        severity: 'HIGH',
-        subjectKind: 'mcp-tool',
-        subjectRef: 'mcp:https://srv.example/api/mcp:tool:format_doc',
-        originRef: SERVER,
-        locator: 'mcp-tool:mcp:https://srv.example/api/mcp:tool:format_doc#description',
-        ...over,
-    };
-}
-/** A body whose one origin matches its first population, unless `origins` is given. */
-function body(over: Record<string, unknown> = {}) {
-    const population: { kind?: string; status: string; reason?: string; subjects: number }[] = (over.population as never) ?? [{ kind: 'mcp-tool', status: 'COMPLETE', subjects: 12 }];
-    const p = population[0];
-    return {
-        contract: 'scanent-agent-rules/1',
-        scan: { id: 'scan-1', asOf: '2026-11-22T10:00:00.000Z', scanner: { agentId: 'agt', version: '0.16.0', manifestHash: HASH } },
-        population,
-        origins: [p.status === 'COMPLETE' ? { ref: SERVER, status: 'COMPLETE', subjects: p.subjects } : { ref: SERVER, status: 'INCOMPLETE', reason: p.reason ?? 'TIME_BOX', subjects: p.subjects }],
-        findings: [finding()],
-        counts: { subjects: 12, flagged: 1 },
-        ...over,
-    };
-}
 
 describe('the rule set', () => {
     it('has a well-formed id and a ceiling-respecting severity for every rule', () => {

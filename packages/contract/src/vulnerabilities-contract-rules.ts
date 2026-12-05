@@ -16,6 +16,8 @@
  * applies. See docs/design/vulnerability-scanner.md.
  */
 
+import type { SignatureSuite } from './harness-contract-rules';
+
 /**
  * The vulnerability scanner's first contract: what a static, model-assisted
  * review of a client's code found, where it rests in the code, and what was
@@ -25,9 +27,22 @@
  */
 export const VULNERABILITIES_CONTRACT_V1 = 'scanent-vulnerabilities/1';
 
+/**
+ * `/1`, signed with the hybrid suite `ed25519+ml-dsa-65`, and nothing else
+ * (docs/design/hybrid-signatures.md). The body is `/1`'s, member for member;
+ * the id says how it is signed, so each id is refused under the other suite.
+ */
+export const VULNERABILITIES_CONTRACT_V2 = 'scanent-vulnerabilities/2';
+
 /** Every id the vulnerabilities verifier accepts. */
-export const VULNERABILITIES_CONTRACT_IDS = [VULNERABILITIES_CONTRACT_V1] as const;
+export const VULNERABILITIES_CONTRACT_IDS = [VULNERABILITIES_CONTRACT_V1, VULNERABILITIES_CONTRACT_V2] as const;
 export type VulnerabilitiesContractId = (typeof VULNERABILITIES_CONTRACT_IDS)[number];
+
+/** The suite each id is signed with. */
+export const VULNERABILITIES_CONTRACT_SUITE: Readonly<Record<VulnerabilitiesContractId, SignatureSuite>> = Object.freeze({
+    [VULNERABILITIES_CONTRACT_V1]: 'ed25519',
+    [VULNERABILITIES_CONTRACT_V2]: 'ed25519+ml-dsa-65',
+});
 
 /**
  * The attack classes a review hunts by, in the order Cloudflare's

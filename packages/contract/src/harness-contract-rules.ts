@@ -46,8 +46,40 @@ export const HARNESS_CONTRACT_V3 = 'inflect-agent-harness/3';
  */
 export const HARNESS_CONTRACT_V4 = 'inflect-agent-harness/4';
 
+/**
+ * `/4`, signed with the hybrid suite `ed25519+ml-dsa-65`, and nothing else
+ * (post-quantum, docs/design/hybrid-signatures.md). The body is `/4`'s, member
+ * for member; the id says how it is signed, so a stored report attests its own
+ * suite. A `/5` body signed with Ed25519 alone, and a `/2`-`/4` body signed with
+ * the hybrid, are each refused. What the reference scanner speaks when it holds
+ * both keys.
+ */
+export const HARNESS_CONTRACT_V5 = 'inflect-agent-harness/5';
+
 /** Every id the verifier accepts. `/1` is retired and is not among them. */
-export const HARNESS_CONTRACT_IDS = [HARNESS_CONTRACT_V2, HARNESS_CONTRACT_V3, HARNESS_CONTRACT_V4] as const;
+export const HARNESS_CONTRACT_IDS = [
+    HARNESS_CONTRACT_V2,
+    HARNESS_CONTRACT_V3,
+    HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V5,
+] as const;
+
+/**
+ * The signature suites a report is signed with: Ed25519 alone, or the hybrid,
+ * both an Ed25519 and an ML-DSA-65 signature over the same message, each of
+ * which must verify. Every contract id names exactly one (`*_CONTRACT_SUITE`).
+ */
+export const SIGNATURE_SUITES = ['ed25519', 'ed25519+ml-dsa-65'] as const;
+export type SignatureSuite = (typeof SIGNATURE_SUITES)[number];
+
+/** The suite each harness id is signed with. */
+export const HARNESS_CONTRACT_SUITE: Readonly<Record<(typeof HARNESS_CONTRACT_IDS)[number], SignatureSuite>> =
+    Object.freeze({
+        [HARNESS_CONTRACT_V2]: 'ed25519',
+        [HARNESS_CONTRACT_V3]: 'ed25519',
+        [HARNESS_CONTRACT_V4]: 'ed25519',
+        [HARNESS_CONTRACT_V5]: 'ed25519+ml-dsa-65',
+    });
 
 /**
  * The payment protocols a `/4` capability can name. A closed list on the wire,

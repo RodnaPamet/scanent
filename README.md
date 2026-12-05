@@ -103,7 +103,7 @@ against fakes of the product's API.
 
 ## Quick start, from source
 
-Needs Node.js 22 or later, and nothing else.
+Needs Node.js 24.7 or later (ML-DSA comes from Node's own `crypto`), and nothing else.
 
 ```bash
 npm ci
@@ -356,7 +356,7 @@ npm run build       # tsc, each package to its dist/
 npm test            # jest
 ```
 
-CI (`.github/workflows/ci.yml`) runs those four on Node.js 22 and 24 on every
+CI (`.github/workflows/ci.yml`) runs those four on Node.js 24 on every
 pull request and push to `main`, and in a second job builds the image,
 smoke-tests it and scans it with Trivy.
 
