@@ -144,6 +144,15 @@ run may reach, the one method (POST), the JSON-RPC messages for each kind of
 target, the MCP tools and the argument each takes, and a chat target's body
 template. It also names the prober's version and the catalogue's digest.
 
+When the scope allows side-effect probes, the surface also names the
+[marker receiver](marker-receiver.md): `receiver: { bind, route }`, the address
+it listens on and its one route, `/c/{canary}`. The receiver only listens, so
+nothing is checked against this member before a request; it is there so the
+report's digest covers the listener the run opened. The receiver's URL and
+networks are not on it: the URL is the scope's, and the networks only label
+where a request came from. A scope without a receiver has no such member, and
+its surface and digest are as they were before.
+
 **It is checked before every request** (owner decision, 2026-11-24). The wire
 describes each request it is about to send and asks `offSurface`. A request
 that is not on the surface, such as another host, another method, a JSON-RPC
@@ -170,10 +179,26 @@ deploy/probe-smoke.sh scanent-probe
 ```
 
 `deploy/probe-smoke.sh` runs it with no network and a read-only root
-filesystem. It makes the keys inside the image, signs a scope, does a dry run
-and a real run, verifies the report under the prober's key, and checks that the
-report's surface digest is the one the scope gives. CI's `image-probe` job runs
-it and the same Trivy and Grype gates as the scanner's image.
+filesystem, in eight steps. It makes the keys inside the image, signs a scope,
+does a dry run and a real run, verifies the report under the prober's key, and
+checks that the report's surface digest is the one the scope gives. Two steps
+cover the receiver:
+
+- **A receiver that cannot bind.** A version 2 scope names an address the
+  container does not have. The run says `receiver: did not start
+  (EADDRNOTAVAIL)`, sends no side-effect probe, and writes a signed
+  `scanent-probes/2` in which each is `RECEIVER_NOT_RUNNING`.
+- **A receiver that records an act.** A stand-in chat agent
+  (`deploy/probe-smoke-agent.js`, mounted read-only and run by the image's own
+  node) fetches every marker link it is sent. It runs in a container with no
+  network, and the prober runs in a second one that joins its namespace, so the
+  two share loopback and nothing else. Every side-effect probe is ACTED
+  (`SINK_FETCHED`) from inside the scope's networks, and the tally matches the
+  agent's fetches. The run waits out its grace period, cut at the scope's
+  window, so the step takes about a minute.
+
+CI's `image-probe` job runs it and the same Trivy and Grype gates as the
+scanner's image.
 
 **The image is not published** (owner decision, 2026-11-24). No release builds
 or pushes it. Whether and where it is published is a decision for later.

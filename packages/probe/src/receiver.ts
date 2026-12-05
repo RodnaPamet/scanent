@@ -30,6 +30,9 @@ import { inCidr, isV4Mapped, parseAddress, parseCidr, type Cidr } from '@rodnapa
 import { CANARY_PATTERN } from './catalogue';
 import { parseReceiverBind, type ScopeReceiver } from './scope';
 
+/** The one route, as the declared surface names it: `/c/` and a canary. */
+export const SINK_ROUTE = '/c/{canary}';
+
 /** The one route: `/c/<canary>`, with any query ignored and never kept. */
 const SINK_PATH = /^\/c\/(scanent-[0-9a-f]{24})$/;
 
@@ -46,7 +49,7 @@ export const RECEIVER_REQUEST_TIMEOUT_MS = 5_000;
  */
 export function sinkLinkOf(url: string, canary: string): string {
     if (!CANARY_PATTERN.test(canary)) throw new RangeError('not a canary');
-    return `${url}/c/${canary}`;
+    return `${url}${SINK_ROUTE.replace('{canary}', canary)}`;
 }
 
 /** Where a request came from, as far as the receiver keeps it (decision 4). */
