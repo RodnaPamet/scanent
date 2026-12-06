@@ -7,6 +7,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    ignore:
+      # pdfkit 0.21 depends on fontkit 3, which (with six packages under it)
+      # is published only as an ES module, which Jest cannot require. Held at
+      # 0.20 patches by owner decision (2026-12-06); #72 lists what taking it
+      # needs. Remove this entry in the pull request that does.
+      - dependency-name: pdfkit
+        update-types: [version-update:semver-minor, version-update:semver-major]
     groups:
       production:
         dependency-type: production
