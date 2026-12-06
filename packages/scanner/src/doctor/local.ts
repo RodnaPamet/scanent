@@ -226,7 +226,7 @@ export function checkOutputDir(dir: string | null, fs: DoctorFs, uid: number | n
     } catch (err) {
         if (errnoOf(err) !== 'ENOENT') return fail('output.dir', 'CONFIG', `${dir} could not be read (${errnoOf(err)})`, fix);
         const parent = dirname(dir);
-        let parentOk = false;
+        let parentOk: boolean;
         try {
             const p = fs.lstat(parent);
             parentOk = p.isDirectory() && !p.isSymbolicLink() && writable(parent);

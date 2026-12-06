@@ -168,7 +168,7 @@ export function writeInit(plan: InitPlan, dir: string, opts: { readonly force?: 
     let signingKey: WrittenInit['signingKey'] = null;
     if (exists(keyPath)) {
         // Kept, always. Its public half is shown when the file is a key this scanner can use.
-        let publicKeyHex: string | null = null;
+        let publicKeyHex: string | null;
         try {
             publicKeyHex = rawPublicKeyHex(loadSigningKey(readFileSync(keyPath, 'utf8')).publicKey);
         } catch {

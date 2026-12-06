@@ -183,7 +183,7 @@ export function verifyReceiptSignature(
         return { valid: false, reason: 'malformed_signature', signingKeyId };
     }
 
-    let ok = false;
+    let ok: boolean;
     try {
         ok = cryptoVerify(null, receiptSignedMessage(receipt.action_record), trustedKey, sig);
     } catch {

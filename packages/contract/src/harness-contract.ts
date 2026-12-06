@@ -825,7 +825,7 @@ export function verifySignedEnvelope(raw: string, trustedSignerKeys: readonly st
     const sigBytes = decodeSignature(sig);
     if (!key || !sigBytes) return { ok: false, reason: 'MALFORMED_SIGNATURE' };
 
-    let valid = false;
+    let valid: boolean;
     try {
         valid = cryptoVerify(null, harnessSignedMessage(body), key, sigBytes);
     } catch {
