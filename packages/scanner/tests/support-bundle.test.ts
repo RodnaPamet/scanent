@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { HARNESS_CONTRACT_IDS } from '@rodnapamet/scanent-contract/harness-contract-rules';
+import { HARNESS_CONTRACT_IDS, HARNESS_CONTRACT_V4 } from '@rodnapamet/scanent-contract/harness-contract-rules';
 import { RESULTS_SCHEMA } from '@scanent/report/results/types';
 
 import { HELP, main } from '../src/cli';
@@ -231,7 +231,8 @@ describe('the last run', () => {
         expect(lastRun?.scan).toMatch(/^scan-[0-9a-f]{8}-20261112T090000Z$/);
         expect(lastRun?.asOf).toBe(new Date(NOW).toISOString());
         expect(lastRun?.scanner).toEqual({ version: SCANNER_VERSION, manifestHash: scannerManifestHash() });
-        expect(lastRun?.contract).toBe(HARNESS_CONTRACT_IDS[HARNESS_CONTRACT_IDS.length - 1]);
+        // A scanner with one signing key writes `/4`; `/5` is the same body signed with both.
+        expect(lastRun?.contract).toBe(HARNESS_CONTRACT_V4);
         expect(lastRun?.sources.map((s) => s.kind).sort()).toEqual(['cicd', 'code', 'entra-sp', 'gcp-sa', 'inflect-register', 'mcp', 'okta-app', 'runtime', 'vault']);
         for (const s of lastRun?.sources ?? []) {
             expect(['COMPLETE', 'INCOMPLETE']).toContain(s.status);

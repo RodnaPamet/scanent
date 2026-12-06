@@ -64,7 +64,7 @@
  *
  * PURE apart from `node:crypto`: no database, no clock, no network.
  */
-import { createHash, verify as cryptoVerify } from 'crypto';
+import { createHash, createPublicKey, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from 'crypto';
 import { z } from 'zod';
 
 import { canonicalJson } from './canonical-json';
@@ -75,6 +75,8 @@ import {
     HARNESS_CONTRACT_V2,
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_SUITE,
     isScanComplete,
     looksLikeSecret,
     PAYMENT_CLIENT_LIBRARIES,
@@ -83,6 +85,7 @@ import {
     SOURCE_KINDS_V2,
     SOURCE_KINDS_V3,
     type HarnessContractId,
+    type SignatureSuite,
 } from './harness-contract-rules';
 import {
     ALL_HARNESS_CRITERIA,
@@ -167,14 +170,18 @@ export {
     HARNESS_CONTRACT_V2,
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_SUITE,
     isScanComplete,
     looksLikeSecret,
     PAYMENT_CLIENT_LIBRARIES,
     PAYMENT_PROTOCOLS,
+    SIGNATURE_SUITES,
     SOURCE_KINDS,
     SOURCE_KINDS_V2,
     SOURCE_KINDS_V3,
     type HarnessContractId,
+    type SignatureSuite,
     type PaymentClientLibrary,
     type PaymentProtocol,
 } from './harness-contract-rules';
@@ -608,6 +615,21 @@ export const HarnessReportBodyV4Schema = z
         checkUnboundCredentials(r, ctx);
     });
 
+/**
+ * `inflect-agent-harness/5`: `/4`'s body, member for member, under its own id.
+ * The id is what says the report is signed with the hybrid suite.
+ */
+export const HarnessReportBodyV5Schema = z
+    .object({
+        ...bodyMembersOver(HARNESS_CONTRACT_V5, SOURCE_KINDS_V3, INCOMPLETE_REASONS_V2, AgentSchemaV4),
+        unboundCredentials: z.array(unboundCredentialSchemaOver(SOURCE_KINDS_V3)).max(MAX_UNBOUND_CREDENTIALS),
+    })
+    .strict()
+    .superRefine((r, ctx) => {
+        checkReportInvariants(r, ctx);
+        checkUnboundCredentials(r, ctx);
+    });
+
 export const HarnessSignatureSchema = z
     .object({
         alg: z.literal('ed25519'),
@@ -618,15 +640,152 @@ export const HarnessSignatureSchema = z
     })
     .strict();
 
+// ─── The hybrid suite: Ed25519 and ML-DSA-65 over the same message ───
+
+/** ML-DSA-65 sizes (FIPS 204, table 2), in bytes. */
+export const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+export const ML_DSA_65_SIGNATURE_BYTES = 3309;
+const ED25519_SIGNATURE_BYTES = 64;
+/** A hybrid signature: the Ed25519 signature, then the ML-DSA-65 one. */
+export const HYBRID_SIGNATURE_BYTES = ED25519_SIGNATURE_BYTES + ML_DSA_65_SIGNATURE_BYTES;
+
+/** DER prefix of a SubjectPublicKeyInfo wrapping a raw ML-DSA-65 public key (OID 2.16.840.1.101.3.4.3.18). */
+const ML_DSA_65_SPKI_PREFIX = Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex');
+const LOWER_HEX = /^[0-9a-f]+$/;
+
+/**
+ * The hybrid signature. Strict like the Ed25519 one, and with no choice of
+ * spelling where it adds nothing: the ML-DSA-65 key and the signature are
+ * lowercase hex of exactly their length. `signerKey` is the Ed25519 half,
+ * spelled as in an Ed25519 signature, so a key's fingerprint is the same under
+ * either suite.
+ */
+export const HybridSignatureSchema = z
+    .object({
+        alg: z.literal('ed25519+ml-dsa-65'),
+        /** The scanner's raw 32-byte Ed25519 public key, hex or base64. */
+        signerKey: z.string().min(1).max(MAX_ID_CHARS),
+        /** The scanner's raw ML-DSA-65 public key, lowercase hex. */
+        signerKeyMlDsa: z.string().length(ML_DSA_65_PUBLIC_KEY_BYTES * 2).regex(LOWER_HEX),
+        /** The Ed25519 signature then the ML-DSA-65 signature over `harnessSignedMessage(body)`, lowercase hex. */
+        sig: z.string().length(HYBRID_SIGNATURE_BYTES * 2).regex(LOWER_HEX),
+    })
+    .strict();
+
+/** Either signature a report can carry; `alg` says which. */
+const EnvelopeSignatureSchema = z.discriminatedUnion('alg', [HarnessSignatureSchema, HybridSignatureSchema]);
+
+/** A raw ML-DSA-65 public key (lowercase hex) as a KeyObject, or null. */
+export function mlDsa65PublicKeyFromHex(material: string): KeyObject | null {
+    const t = material.trim();
+    if (t.length !== ML_DSA_65_PUBLIC_KEY_BYTES * 2 || !LOWER_HEX.test(t)) return null;
+    try {
+        const key = createPublicKey({
+            key: Buffer.concat([ML_DSA_65_SPKI_PREFIX, Buffer.from(t, 'hex')]),
+            format: 'der',
+            type: 'spki',
+        });
+        return key.asymmetricKeyType === 'ml-dsa-65' ? key : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The raw public key of an Ed25519 or ML-DSA-65 key, lowercase hex: what a register is given. */
+export function rawPublicKeyHexOf(key: KeyObject): string {
+    const spki = key.export({ type: 'spki', format: 'der' });
+    if (key.asymmetricKeyType === 'ml-dsa-65') {
+        if (!spki.subarray(0, ML_DSA_65_SPKI_PREFIX.length).equals(ML_DSA_65_SPKI_PREFIX)) {
+            throw new Error('Unexpected ML-DSA-65 public key encoding');
+        }
+        return spki.subarray(ML_DSA_65_SPKI_PREFIX.length).toString('hex');
+    }
+    if (key.asymmetricKeyType === 'ed25519') return spki.subarray(spki.length - 32).toString('hex');
+    throw new Error(`Not an Ed25519 or ML-DSA-65 key: ${key.asymmetricKeyType ?? 'unknown'}`);
+}
+
+/**
+ * The keys a report is signed with. With `mlDsa65`, the report is signed with
+ * the hybrid suite and must name an id whose suite is the hybrid.
+ */
+export interface ReportSigningKeys {
+    readonly ed25519: KeyObject;
+    readonly mlDsa65?: KeyObject;
+}
+
+/** The suite a set of signing keys signs with. */
+export function suiteOfSigningKeys(keys: ReportSigningKeys): SignatureSuite {
+    return keys.mlDsa65 ? 'ed25519+ml-dsa-65' : 'ed25519';
+}
+
+/**
+ * Sign a body (the report without its `signature` member) with the keys given:
+ * Ed25519 alone, or the hybrid when an ML-DSA-65 key is present. Every signer in
+ * this repository goes through here, so the two suites are built in one place.
+ */
+export function signReportEnvelope(body: unknown, keys: ReportSigningKeys): HarnessSignature | HybridSignature {
+    if (keys.ed25519.type !== 'private' || keys.ed25519.asymmetricKeyType !== 'ed25519') {
+        throw new Error('The report signing key must be a private Ed25519 key');
+    }
+    const message = harnessSignedMessage(body);
+    const edPublic = createPublicKey(keys.ed25519);
+    const edSig = cryptoSign(null, message, keys.ed25519);
+    if (!keys.mlDsa65) {
+        return { alg: 'ed25519', signerKey: rawPublicKeyHexOf(edPublic), sig: edSig.toString('hex') };
+    }
+    if (keys.mlDsa65.type !== 'private' || keys.mlDsa65.asymmetricKeyType !== 'ml-dsa-65') {
+        throw new Error('The second report signing key must be a private ML-DSA-65 key');
+    }
+    const mlSig = cryptoSign(null, message, keys.mlDsa65);
+    if (edSig.length !== ED25519_SIGNATURE_BYTES || mlSig.length !== ML_DSA_65_SIGNATURE_BYTES) {
+        throw new Error('A signature had an unexpected length');
+    }
+    return {
+        alg: 'ed25519+ml-dsa-65',
+        signerKey: rawPublicKeyHexOf(edPublic),
+        signerKeyMlDsa: rawPublicKeyHexOf(createPublicKey(keys.mlDsa65)),
+        sig: Buffer.concat([edSig, mlSig]).toString('hex'),
+    };
+}
+
+/**
+ * A key a reader trusts. A string is an Ed25519 key alone, as every reader
+ * passed before the hybrid suite. A record with `mlDsa65` is a HYBRID key: it
+ * accepts only reports signed with both halves, and a report signed with its
+ * Ed25519 half alone is refused (`DOWNGRADED_SIGNATURE`), never accepted on the
+ * weaker half.
+ */
+export type TrustedSignerKey =
+    | string
+    | { readonly ed25519: string; readonly mlDsa65?: string | null };
+
+function trustedHalves(k: TrustedSignerKey): { ed25519: string; mlDsa65: string | null } {
+    return typeof k === 'string' ? { ed25519: k, mlDsa65: null } : { ed25519: k.ed25519, mlDsa65: k.mlDsa65 ?? null };
+}
+
+/**
+ * The refusal issue for a body whose id names one suite and whose signature is
+ * another, or null when they agree. Each verifier asks it once the envelope
+ * has passed and the id is known, so an old id signed with the hybrid and a
+ * hybrid id signed with Ed25519 alone are each a `SCHEMA` refusal naming the id.
+ */
+export function contractSuiteIssue(contract: string, expected: SignatureSuite, signedWith: SignatureSuite): string | null {
+    return expected === signedWith ? null : `contract: ${contract} is signed with ${expected}, not ${signedWith}`;
+}
+
+export type HybridSignature = z.infer<typeof HybridSignatureSchema>;
+
 export type HarnessReportBodyV2 = z.infer<typeof HarnessReportBodyV2Schema>;
 export type HarnessReportBodyV3 = z.infer<typeof HarnessReportBodyV3Schema>;
 export type HarnessReportBodyV4 = z.infer<typeof HarnessReportBodyV4Schema>;
+export type HarnessReportBodyV5 = z.infer<typeof HarnessReportBodyV5Schema>;
 /** A verified report, of any id the verifier accepts. */
-export type HarnessReportBody = HarnessReportBodyV2 | HarnessReportBodyV3 | HarnessReportBodyV4;
+export type HarnessReportBody = HarnessReportBodyV2 | HarnessReportBodyV3 | HarnessReportBodyV4 | HarnessReportBodyV5;
 export type HarnessReportAgentV2 = HarnessReportBodyV2['agents'][number];
 export type HarnessReportAgentV3 = HarnessReportBodyV3['agents'][number];
 export type HarnessReportAgentV4 = HarnessReportBodyV4['agents'][number];
-export type HarnessReportAgent = HarnessReportAgentV2 | HarnessReportAgentV3 | HarnessReportAgentV4;
+export type HarnessReportAgentV5 = HarnessReportBodyV5['agents'][number];
+export type HarnessReportAgent = HarnessReportAgentV2 | HarnessReportAgentV3 | HarnessReportAgentV4 | HarnessReportAgentV5;
 /** One `/4` payment capability, as reported. */
 export type HarnessPaymentCapability = NonNullable<HarnessReportAgentV4['paymentCapabilities']>[number];
 export type HarnessUnboundCredential = HarnessReportBody['unboundCredentials'][number];
@@ -641,6 +800,7 @@ const BODY_SCHEMA_BY_ID: ReadonlyMap<HarnessContractId, z.ZodType<HarnessReportB
     [HARNESS_CONTRACT_V2, HarnessReportBodyV2Schema],
     [HARNESS_CONTRACT_V3, HarnessReportBodyV3Schema],
     [HARNESS_CONTRACT_V4, HarnessReportBodyV4Schema],
+    [HARNESS_CONTRACT_V5, HarnessReportBodyV5Schema],
 ]);
 
 /** The schema for the id a body names, or null when it names none this verifier accepts. */
@@ -730,13 +890,14 @@ export const HARNESS_REFUSALS = [
     'UNSIGNED',
     'MALFORMED_SIGNATURE',
     'UNTRUSTED_SIGNER',
+    'DOWNGRADED_SIGNATURE',
     'BAD_SIGNATURE',
     'SCHEMA',
 ] as const;
 export type HarnessRefusal = (typeof HARNESS_REFUSALS)[number];
 
 export type HarnessParseResult =
-    | { ok: true; body: HarnessReportBody; signerKey: string; complete: boolean }
+    | { ok: true; body: HarnessReportBody; signerKey: string; suite: SignatureSuite; complete: boolean }
     | { ok: false; reason: HarnessRefusal; issues?: string[] };
 
 function decodeSignature(sig: string): Buffer | null {
@@ -787,9 +948,16 @@ function describeSchemaIssue(issue: z.core.$ZodIssue): string {
     return looksLikeSecret(issue.message) ? `${path}: ${issue.code}` : `${path}: ${issue.message}`;
 }
 
-/** What the first seven checks leave: a body a trusted key signed, not yet held to any schema. */
+/** What the envelope checks leave: a body a trusted key signed, not yet held to any schema. */
 export type SignedEnvelopeResult =
-    | { readonly ok: true; readonly body: Record<string, unknown>; readonly signerKey: string }
+    | {
+          readonly ok: true;
+          readonly body: Record<string, unknown>;
+          /** The Ed25519 half: a key's identity under either suite (`harnessKeyFingerprint`). */
+          readonly signerKey: string;
+          /** The suite the report was signed with. */
+          readonly suite: SignatureSuite;
+      }
     | { readonly ok: false; readonly reason: Exclude<HarnessRefusal, 'SCHEMA'> };
 
 /**
@@ -799,7 +967,7 @@ export type SignedEnvelopeResult =
  * canonical JSON of the body. Shared by every verifier, so a report of another
  * scanner is held to exactly the same order (`verifyAndParseIntegrationsReport`).
  */
-export function verifySignedEnvelope(raw: string, trustedSignerKeys: readonly string[]): SignedEnvelopeResult {
+export function verifySignedEnvelope(raw: string, trustedSignerKeys: readonly TrustedSignerKey[]): SignedEnvelopeResult {
     if (Buffer.byteLength(raw, 'utf8') > MAX_REPORT_BYTES) return { ok: false, reason: 'TOO_LARGE' };
 
     let parsed: unknown;
@@ -814,25 +982,48 @@ export function verifySignedEnvelope(raw: string, trustedSignerKeys: readonly st
 
     const { signature, ...body } = parsed as Record<string, unknown>;
     if (signature === undefined) return { ok: false, reason: 'UNSIGNED' };
-    const sigParse = HarnessSignatureSchema.safeParse(signature);
+    const sigParse = EnvelopeSignatureSchema.safeParse(signature);
     if (!sigParse.success) return { ok: false, reason: 'MALFORMED_SIGNATURE' };
-    const { signerKey, sig } = sigParse.data;
+    const envelope = sigParse.data;
+    const { signerKey } = envelope;
 
-    if (!trustedSignerKeys.some((k) => sameKeyMaterial(k, signerKey))) {
+    // Trust is decided by the Ed25519 half, which is a key's identity; the
+    // registered form of that key then decides which suite it accepts.
+    const trusted = trustedSignerKeys.map(trustedHalves).find((k) => sameKeyMaterial(k.ed25519, signerKey));
+    if (!trusted) return { ok: false, reason: 'UNTRUSTED_SIGNER' };
+    if (trusted.mlDsa65 !== null && envelope.alg !== 'ed25519+ml-dsa-65') {
+        return { ok: false, reason: 'DOWNGRADED_SIGNATURE' };
+    }
+    if (envelope.alg === 'ed25519+ml-dsa-65' && (trusted.mlDsa65 === null || trusted.mlDsa65.trim().toLowerCase() !== envelope.signerKeyMlDsa)) {
+        // A second half the reader does not hold vouches for nothing.
         return { ok: false, reason: 'UNTRUSTED_SIGNER' };
     }
-    const key = ed25519PublicKeyFromMaterial(signerKey);
-    const sigBytes = decodeSignature(sig);
-    if (!key || !sigBytes) return { ok: false, reason: 'MALFORMED_SIGNATURE' };
 
-    let valid: boolean;
-    try {
-        valid = cryptoVerify(null, harnessSignedMessage(body), key, sigBytes);
-    } catch {
-        valid = false;
+    const key = ed25519PublicKeyFromMaterial(signerKey);
+    const message = harnessSignedMessage(body);
+    if (envelope.alg === 'ed25519') {
+        const sigBytes = decodeSignature(envelope.sig);
+        if (!key || !sigBytes) return { ok: false, reason: 'MALFORMED_SIGNATURE' };
+        return verifiesUnder(message, key, sigBytes)
+            ? { ok: true, body, signerKey, suite: 'ed25519' }
+            : { ok: false, reason: 'BAD_SIGNATURE' };
     }
-    if (!valid) return { ok: false, reason: 'BAD_SIGNATURE' };
-    return { ok: true, body, signerKey };
+
+    const mlKey = mlDsa65PublicKeyFromHex(envelope.signerKeyMlDsa);
+    if (!key || !mlKey) return { ok: false, reason: 'MALFORMED_SIGNATURE' };
+    const sigBytes = Buffer.from(envelope.sig, 'hex');
+    const valid =
+        verifiesUnder(message, key, sigBytes.subarray(0, ED25519_SIGNATURE_BYTES)) &&
+        verifiesUnder(message, mlKey, sigBytes.subarray(ED25519_SIGNATURE_BYTES));
+    return valid ? { ok: true, body, signerKey, suite: 'ed25519+ml-dsa-65' } : { ok: false, reason: 'BAD_SIGNATURE' };
+}
+
+function verifiesUnder(message: Buffer, key: KeyObject, sig: Buffer): boolean {
+    try {
+        return cryptoVerify(null, message, key, sig);
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -853,11 +1044,11 @@ export function describeReportSchemaIssue(issue: z.core.$ZodIssue): string {
  */
 export function verifyAndParseHarnessReport(
     raw: string,
-    trustedSignerKeys: readonly string[],
+    trustedSignerKeys: readonly TrustedSignerKey[],
 ): HarnessParseResult {
     const envelope = verifySignedEnvelope(raw, trustedSignerKeys);
     if (!envelope.ok) return { ok: false, reason: envelope.reason };
-    const { body, signerKey } = envelope;
+    const { body, signerKey, suite } = envelope;
 
     // Which schema applies is itself body content, so it is read only now. An
     // id this verifier does not accept is a SCHEMA refusal that names the
@@ -871,9 +1062,15 @@ export function verifyAndParseHarnessReport(
             : 'contract: not a contract id this verifier accepts';
         return { ok: false, reason: 'SCHEMA', issues: [issue] };
     }
+    const suiteIssue = contractSuiteIssue(
+        body.contract as string,
+        HARNESS_CONTRACT_SUITE[body.contract as HarnessContractId],
+        suite,
+    );
+    if (suiteIssue) return { ok: false, reason: 'SCHEMA', issues: [suiteIssue] };
     const schema = bodySchema.safeParse(body);
     if (!schema.success) {
         return { ok: false, reason: 'SCHEMA', issues: schema.error.issues.map(describeSchemaIssue) };
     }
-    return { ok: true, body: schema.data, signerKey, complete: isScanComplete(schema.data) };
+    return { ok: true, body: schema.data, signerKey, suite, complete: isScanComplete(schema.data) };
 }

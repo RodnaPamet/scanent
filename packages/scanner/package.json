@@ -6,7 +6,7 @@
   "description": "scanent, the Agent Estate Scanner: reads an estate's sources read-only and produces a signed inflect-agent-harness report.",
   "author": "Inflect Ltd.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24.7"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

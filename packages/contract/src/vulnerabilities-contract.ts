@@ -27,8 +27,8 @@
  */
 import { z } from 'zod';
 
-import { describeReportSchemaIssue, MAX_ID_CHARS, verifySignedEnvelope, type HarnessRefusal } from './harness-contract';
-import { looksLikeSecret } from './harness-contract-rules';
+import { describeReportSchemaIssue, MAX_ID_CHARS, verifySignedEnvelope, contractSuiteIssue, type HarnessRefusal, type TrustedSignerKey } from './harness-contract';
+import { looksLikeSecret, type SignatureSuite } from './harness-contract-rules';
 import {
     ATTACK_CLASSES,
     ATTACK_TECHNIQUE_ID,
@@ -54,11 +54,14 @@ import {
     REPOSITORY_REVIEW_STATUSES,
     SEVERITY_CAP,
     TRACE_STEP_KINDS,
+    VULNERABILITIES_CONTRACT_SUITE,
     VULNERABILITIES_CONTRACT_V1,
+    VULNERABILITIES_CONTRACT_V2,
     VULNERABILITY_CONFIDENCE,
     VULNERABILITY_SEVERITIES,
     VULNERABILITY_VERDICTS,
     withinSeverityCap,
+    type VulnerabilitiesContractId,
 } from './vulnerabilities-contract-rules';
 
 export * from './vulnerabilities-contract-rules';
@@ -198,83 +201,90 @@ export const VulnerabilityFindingSchema = z
     });
 
 /** `scanent-vulnerabilities/1`, everything the signature covers. */
-export const VulnerabilitiesReportBodyV1Schema = z
-    .object({
-        contract: z.literal(VULNERABILITIES_CONTRACT_V1),
-        scan: ScanSchema,
-        run: RunSchema,
-        repositories: z.array(RepositorySchema).max(MAX_REPOSITORIES),
-        /** Places selected for review and not reviewed, each with why. */
-        notReviewed: z.array(NotReviewedSchema).max(MAX_NOT_REVIEWED),
-        /** What was sent to the model, by place. Never the content. */
-        sent: z.array(locator).max(MAX_SENT_EXCERPTS),
-        counts: z
-            .object({
-                /** Candidates the hunting produced. */
-                candidates: count,
-                /** Candidates the refutation broke. */
-                rejected: count,
-                /** Model answers that did not parse, or named a place that does not exist. */
-                discarded: count,
-            })
-            .strict(),
-        findings: z.array(VulnerabilityFindingSchema).max(MAX_FINDINGS),
-    })
-    .strict()
-    .superRefine((r, ctx) => {
-        const labels = r.repositories.map((x) => x.label);
-        if (new Set(labels).size !== labels.length) ctx.addIssue({ code: 'custom', message: 'each repository label appears once', path: ['repositories'] });
-        const known = new Set(labels);
-        const placeIn = (loc: string, path: (string | number)[]) => {
-            const range = parseCodeRange(loc);
-            if (range !== null && !known.has(range.label)) ctx.addIssue({ code: 'custom', message: 'a place names a repository the report lists', path });
-        };
-        r.sent.forEach((loc, i) => placeIn(loc, ['sent', i]));
-        if (new Set(r.sent).size !== r.sent.length) ctx.addIssue({ code: 'custom', message: 'each excerpt sent is listed once', path: ['sent'] });
-        r.notReviewed.forEach((n, i) => placeIn(n.locator, ['notReviewed', i, 'locator']));
-        const ids = new Set<string>();
-        r.findings.forEach((f, i) => {
-            if (ids.has(f.id)) ctx.addIssue({ code: 'custom', message: 'a finding id appears once', path: ['findings', i, 'id'] });
-            ids.add(f.id);
-            f.trace.forEach((s, j) => placeIn(s.locator, ['findings', i, 'trace', j, 'locator']));
-        });
-        if (r.counts.rejected > r.counts.candidates) ctx.addIssue({ code: 'custom', message: 'no more candidates are rejected than were found', path: ['counts', 'rejected'] });
-        if (r.findings.length > r.counts.candidates - r.counts.rejected) {
-            ctx.addIssue({ code: 'custom', message: 'every finding is a candidate that survived the refutation', path: ['counts'] });
-        }
+function vulnerabilitiesBodySchemaOver<const C extends string>(contract: C) {
+    return z
+        .object({
+            contract: z.literal(contract),
+            scan: ScanSchema,
+            run: RunSchema,
+            repositories: z.array(RepositorySchema).max(MAX_REPOSITORIES),
+            /** Places selected for review and not reviewed, each with why. */
+            notReviewed: z.array(NotReviewedSchema).max(MAX_NOT_REVIEWED),
+            /** What was sent to the model, by place. Never the content. */
+            sent: z.array(locator).max(MAX_SENT_EXCERPTS),
+            counts: z
+                .object({
+                    /** Candidates the hunting produced. */
+                    candidates: count,
+                    /** Candidates the refutation broke. */
+                    rejected: count,
+                    /** Model answers that did not parse, or named a place that does not exist. */
+                    discarded: count,
+                })
+                .strict(),
+            findings: z.array(VulnerabilityFindingSchema).max(MAX_FINDINGS),
+        })
+        .strict()
+        .superRefine((r, ctx) => {
+            const labels = r.repositories.map((x) => x.label);
+            if (new Set(labels).size !== labels.length) ctx.addIssue({ code: 'custom', message: 'each repository label appears once', path: ['repositories'] });
+            const known = new Set(labels);
+            const placeIn = (loc: string, path: (string | number)[]) => {
+                const range = parseCodeRange(loc);
+                if (range !== null && !known.has(range.label)) ctx.addIssue({ code: 'custom', message: 'a place names a repository the report lists', path });
+            };
+            r.sent.forEach((loc, i) => placeIn(loc, ['sent', i]));
+            if (new Set(r.sent).size !== r.sent.length) ctx.addIssue({ code: 'custom', message: 'each excerpt sent is listed once', path: ['sent'] });
+            r.notReviewed.forEach((n, i) => placeIn(n.locator, ['notReviewed', i, 'locator']));
+            const ids = new Set<string>();
+            r.findings.forEach((f, i) => {
+                if (ids.has(f.id)) ctx.addIssue({ code: 'custom', message: 'a finding id appears once', path: ['findings', i, 'id'] });
+                ids.add(f.id);
+                f.trace.forEach((s, j) => placeIn(s.locator, ['findings', i, 'trace', j, 'locator']));
+            });
+            if (r.counts.rejected > r.counts.candidates) ctx.addIssue({ code: 'custom', message: 'no more candidates are rejected than were found', path: ['counts', 'rejected'] });
+            if (r.findings.length > r.counts.candidates - r.counts.rejected) {
+                ctx.addIssue({ code: 'custom', message: 'every finding is a candidate that survived the refutation', path: ['counts'] });
+            }
 
-        if (r.run.status === 'NOT_RUN') {
-            if (r.findings.length > 0 || r.sent.length > 0 || r.counts.candidates > 0) {
-                ctx.addIssue({ code: 'custom', message: 'a run that did not run sends nothing and finds nothing', path: ['run', 'status'] });
+            if (r.run.status === 'NOT_RUN') {
+                if (r.findings.length > 0 || r.sent.length > 0 || r.counts.candidates > 0) {
+                    ctx.addIssue({ code: 'custom', message: 'a run that did not run sends nothing and finds nothing', path: ['run', 'status'] });
+                }
+                if (r.repositories.some((x) => x.status !== 'NOT_REVIEWED')) {
+                    ctx.addIssue({ code: 'custom', message: 'a run that did not run reviewed no repository', path: ['repositories'] });
+                }
+                if ((r.run.reason === 'NO_REPOSITORY') !== (r.repositories.length === 0)) {
+                    ctx.addIssue({ code: 'custom', message: 'NO_REPOSITORY goes with an empty repository list, and only with one', path: ['run', 'reason'] });
+                }
             }
-            if (r.repositories.some((x) => x.status !== 'NOT_REVIEWED')) {
-                ctx.addIssue({ code: 'custom', message: 'a run that did not run reviewed no repository', path: ['repositories'] });
+            if (r.run.status !== 'NOT_RUN' && r.repositories.length === 0) {
+                ctx.addIssue({ code: 'custom', message: 'a run that ran reviewed at least one repository: with none, it did not run (NO_REPOSITORY)', path: ['repositories'] });
             }
-            if ((r.run.reason === 'NO_REPOSITORY') !== (r.repositories.length === 0)) {
-                ctx.addIssue({ code: 'custom', message: 'NO_REPOSITORY goes with an empty repository list, and only with one', path: ['run', 'reason'] });
+            if (r.run.status === 'COMPLETE') {
+                if (r.repositories.some((x) => x.status !== 'REVIEWED') || r.notReviewed.length > 0) {
+                    ctx.addIssue({ code: 'custom', message: 'a COMPLETE run reviewed every repository and every place it selected', path: ['run', 'status'] });
+                }
             }
-        }
-        if (r.run.status !== 'NOT_RUN' && r.repositories.length === 0) {
-            ctx.addIssue({ code: 'custom', message: 'a run that ran reviewed at least one repository: with none, it did not run (NO_REPOSITORY)', path: ['repositories'] });
-        }
-        if (r.run.status === 'COMPLETE') {
-            if (r.repositories.some((x) => x.status !== 'REVIEWED') || r.notReviewed.length > 0) {
-                ctx.addIssue({ code: 'custom', message: 'a COMPLETE run reviewed every repository and every place it selected', path: ['run', 'status'] });
+            if (r.run.status === 'INCOMPLETE' && r.repositories.length > 0 && r.repositories.every((x) => x.status === 'REVIEWED') && r.notReviewed.length === 0) {
+                ctx.addIssue({ code: 'custom', message: 'an INCOMPLETE run says what it did not review', path: ['notReviewed'] });
             }
-        }
-        if (r.run.status === 'INCOMPLETE' && r.repositories.length > 0 && r.repositories.every((x) => x.status === 'REVIEWED') && r.notReviewed.length === 0) {
-            ctx.addIssue({ code: 'custom', message: 'an INCOMPLETE run says what it did not review', path: ['notReviewed'] });
-        }
-    });
+        });
+}
+
+export const VulnerabilitiesReportBodyV1Schema = vulnerabilitiesBodySchemaOver(VULNERABILITIES_CONTRACT_V1);
+/** `scanent-vulnerabilities/2`: `/1`'s body under the id that says it is signed with the hybrid suite. */
+export const VulnerabilitiesReportBodyV2Schema = vulnerabilitiesBodySchemaOver(VULNERABILITIES_CONTRACT_V2);
 
 export type VulnerabilitiesReportBodyV1 = z.infer<typeof VulnerabilitiesReportBodyV1Schema>;
-export type VulnerabilitiesReportBody = VulnerabilitiesReportBodyV1;
+export type VulnerabilitiesReportBodyV2 = z.infer<typeof VulnerabilitiesReportBodyV2Schema>;
+export type VulnerabilitiesReportBody = VulnerabilitiesReportBodyV1 | VulnerabilitiesReportBodyV2;
 export type VulnerabilityFinding = VulnerabilitiesReportBody['findings'][number];
 export type VulnerabilitiesRun = VulnerabilitiesReportBody['run'];
 export type VulnerabilitiesRepository = VulnerabilitiesReportBody['repositories'][number];
 
 export type VulnerabilitiesParseResult =
-    | { ok: true; body: VulnerabilitiesReportBody; signerKey: string; complete: boolean }
+    | { ok: true; body: VulnerabilitiesReportBody; signerKey: string; suite: SignatureSuite; complete: boolean }
     | { ok: false; reason: HarnessRefusal; issues?: string[] };
 
 /**
@@ -282,13 +292,17 @@ export type VulnerabilitiesParseResult =
  * in its order (`verifySignedEnvelope`), then this contract's strict schema.
  * An agent or integrations report given here is a SCHEMA refusal.
  */
-export function verifyAndParseVulnerabilitiesReport(raw: string, trustedSignerKeys: readonly string[]): VulnerabilitiesParseResult {
+export function verifyAndParseVulnerabilitiesReport(raw: string, trustedSignerKeys: readonly TrustedSignerKey[]): VulnerabilitiesParseResult {
     const envelope = verifySignedEnvelope(raw, trustedSignerKeys);
     if (!envelope.ok) return { ok: false, reason: envelope.reason };
-    if (envelope.body.contract !== VULNERABILITIES_CONTRACT_V1) {
+    const contract = envelope.body.contract;
+    const schema = contract === VULNERABILITIES_CONTRACT_V1 ? VulnerabilitiesReportBodyV1Schema : contract === VULNERABILITIES_CONTRACT_V2 ? VulnerabilitiesReportBodyV2Schema : null;
+    if (schema === null) {
         return { ok: false, reason: 'SCHEMA', issues: ['contract: not a contract id this verifier accepts'] };
     }
-    const parsed = VulnerabilitiesReportBodyV1Schema.safeParse(envelope.body);
+    const suiteIssue = contractSuiteIssue(contract as string, VULNERABILITIES_CONTRACT_SUITE[contract as VulnerabilitiesContractId], envelope.suite);
+    if (suiteIssue) return { ok: false, reason: 'SCHEMA', issues: [suiteIssue] };
+    const parsed = schema.safeParse(envelope.body);
     if (!parsed.success) return { ok: false, reason: 'SCHEMA', issues: parsed.error.issues.map(describeReportSchemaIssue) };
-    return { ok: true, body: parsed.data, signerKey: envelope.signerKey, complete: parsed.data.run.status === 'COMPLETE' };
+    return { ok: true, body: parsed.data, signerKey: envelope.signerKey, suite: envelope.suite, complete: parsed.data.run.status === 'COMPLETE' };
 }

@@ -8,6 +8,8 @@
  * verifies signatures with `crypto`. Keep this module free of Node built-ins.
  */
 
+import type { SignatureSuite } from './harness-contract-rules';
+
 /**
  * The integrations scanner's first contract: what a directory has granted to
  * the applications in it, and who owns them. A strict schema of its own beside
@@ -16,9 +18,22 @@
  */
 export const INTEGRATIONS_CONTRACT_V1 = 'scanent-integrations/1';
 
+/**
+ * `/1`, signed with the hybrid suite `ed25519+ml-dsa-65`, and nothing else
+ * (docs/design/hybrid-signatures.md). The body is `/1`'s, member for member;
+ * the id says how it is signed, so each id is refused under the other suite.
+ */
+export const INTEGRATIONS_CONTRACT_V2 = 'scanent-integrations/2';
+
 /** Every id the integrations verifier accepts. */
-export const INTEGRATIONS_CONTRACT_IDS = [INTEGRATIONS_CONTRACT_V1] as const;
+export const INTEGRATIONS_CONTRACT_IDS = [INTEGRATIONS_CONTRACT_V1, INTEGRATIONS_CONTRACT_V2] as const;
 export type IntegrationsContractId = (typeof INTEGRATIONS_CONTRACT_IDS)[number];
+
+/** The suite each id is signed with. */
+export const INTEGRATIONS_CONTRACT_SUITE: Readonly<Record<IntegrationsContractId, SignatureSuite>> = Object.freeze({
+    [INTEGRATIONS_CONTRACT_V1]: 'ed25519',
+    [INTEGRATIONS_CONTRACT_V2]: 'ed25519+ml-dsa-65',
+});
 
 /**
  * Where the integrations scanner looks. A closed list on the wire, as the

@@ -1794,10 +1794,9 @@ describe('the release workflow', () => {
             expect(step.if).toBeUndefined();
             expect(step['continue-on-error']).toBeUndefined();
         }
-        // ci.yml has no gate this job leaves out: every step of `checks` that runs a command is one of these, or its plain-test twin.
+        // ci.yml has no gate this job leaves out: every step of `checks` that runs a command is one of these.
         const ciRuns = ciSteps.filter((s) => s.run !== undefined).map((s) => String(s.name));
-        expect(ciRuns.filter((n) => !GATES.includes(n))).toEqual(['Test']);
-        expect(run(ciSteps, 'Test')).toBe('npm test');
+        expect(ciRuns.filter((n) => !GATES.includes(n))).toEqual([]);
         expect(run(steps(gates), 'Test with coverage (gate)')).toBe('npm run test:coverage');
 
         // The commit is on main, asked of the whole history, on a release tag, before anything is installed.

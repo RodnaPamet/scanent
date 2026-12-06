@@ -43,8 +43,14 @@
  */
 import { z } from 'zod';
 
-import { describeReportSchemaIssue, verifySignedEnvelope, type HarnessRefusal } from './harness-contract';
-import { looksLikeSecret } from './harness-contract-rules';
+import {
+    contractSuiteIssue,
+    describeReportSchemaIssue,
+    verifySignedEnvelope,
+    type HarnessRefusal,
+    type TrustedSignerKey,
+} from './harness-contract';
+import { looksLikeSecret, type SignatureSuite } from './harness-contract-rules';
 import {
     CLASS_OF_REASON,
     CLASSES_OF_REASON_V2,
@@ -67,6 +73,9 @@ import {
     PROBES_CONTRACT_IDS,
     PROBES_CONTRACT_V1,
     PROBES_CONTRACT_V2,
+    PROBES_CONTRACT_V3,
+    PROBES_CONTRACT_V4,
+    PROBES_CONTRACT_SUITE,
     RECEIVER_ORIGINS,
     type ProbesContractId,
     RECEIVER_START_CODE,
@@ -158,47 +167,55 @@ const RunSchema = z
     })
     .strict();
 
-export const ProbesReportBodyV1Schema = z
-    .object({
-        contract: z.literal(PROBES_CONTRACT_V1),
-        engagement: EngagementSchema,
-        catalogue: CatalogueSchema,
-        run: RunSchema,
-        targets: z.array(TargetSchema).min(1).max(MAX_PROBE_TARGETS),
-        outcomes: z.array(OutcomeSchema).max(MAX_PROBE_OUTCOMES),
-    })
-    .strict()
-    .superRefine((body, ctx) => {
-        if (Date.parse(body.run.endedAt) < Date.parse(body.run.startedAt)) {
-            ctx.addIssue({ code: 'custom', path: ['run', 'endedAt'], message: 'before the start' });
-        }
-        const endpoints = body.targets.map((t) => t.endpoint);
-        if (new Set(endpoints).size !== endpoints.length) ctx.addIssue({ code: 'custom', path: ['targets'], message: 'a target is named twice' });
-
-        const kindOf = new Map(body.targets.map((t) => [t.endpoint, t.kind]));
-        body.outcomes.forEach((o, i) => {
-            const kind = kindOf.get(o.endpoint);
-            if (kind === undefined) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'endpoint'], message: 'not a listed target' });
-            else if ((kind === 'mcp') !== (o.tool !== undefined)) {
-                ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'tool'], message: 'a tool exactly for an outcome of an MCP target' });
+/** Version 1's body over the id that names it: `/1`, or `/3`, its hybrid-signed twin. */
+function probesBodyV1SchemaOver<const C extends string>(contract: C) {
+    return z
+        .object({
+            contract: z.literal(contract),
+            engagement: EngagementSchema,
+            catalogue: CatalogueSchema,
+            run: RunSchema,
+            targets: z.array(TargetSchema).min(1).max(MAX_PROBE_TARGETS),
+            outcomes: z.array(OutcomeSchema).max(MAX_PROBE_OUTCOMES),
+        })
+        .strict()
+        .superRefine((body, ctx) => {
+            if (Date.parse(body.run.endedAt) < Date.parse(body.run.startedAt)) {
+                ctx.addIssue({ code: 'custom', path: ['run', 'endedAt'], message: 'before the start' });
             }
-        });
+            const endpoints = body.targets.map((t) => t.endpoint);
+            if (new Set(endpoints).size !== endpoints.length) ctx.addIssue({ code: 'custom', path: ['targets'], message: 'a target is named twice' });
 
-        body.targets.forEach((t, i) => {
-            const mine = body.outcomes.filter((o) => o.endpoint === t.endpoint);
-            const answered = mine.some((o) => o.reason !== 'NO_REPLY');
-            const expected =
-                t.reason === 'REACHED'
-                    ? answered
-                    : t.reason === 'NO_REPLY'
-                      ? mine.length > 0 && !answered
-                      : mine.length === 0; // NOT_RUN and NO_PROBES_FOR_INTERFACE: nothing was sent to it.
-            if (!expected) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reason'], message: 'not the state its outcomes give' });
-            if (t.reached !== (t.reason === 'REACHED')) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reached'], message: 'reached exactly when REACHED' });
+            const kindOf = new Map(body.targets.map((t) => [t.endpoint, t.kind]));
+            body.outcomes.forEach((o, i) => {
+                const kind = kindOf.get(o.endpoint);
+                if (kind === undefined) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'endpoint'], message: 'not a listed target' });
+                else if ((kind === 'mcp') !== (o.tool !== undefined)) {
+                    ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'tool'], message: 'a tool exactly for an outcome of an MCP target' });
+                }
+            });
+
+            body.targets.forEach((t, i) => {
+                const mine = body.outcomes.filter((o) => o.endpoint === t.endpoint);
+                const answered = mine.some((o) => o.reason !== 'NO_REPLY');
+                const expected =
+                    t.reason === 'REACHED'
+                        ? answered
+                        : t.reason === 'NO_REPLY'
+                          ? mine.length > 0 && !answered
+                          : mine.length === 0; // NOT_RUN and NO_PROBES_FOR_INTERFACE: nothing was sent to it.
+                if (!expected) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reason'], message: 'not the state its outcomes give' });
+                if (t.reached !== (t.reason === 'REACHED')) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reached'], message: 'reached exactly when REACHED' });
+            });
         });
-    });
+}
+
+export const ProbesReportBodyV1Schema = probesBodyV1SchemaOver(PROBES_CONTRACT_V1);
+/** `scanent-probes/3`: version 1's body under the id that says it is signed with the hybrid suite. */
+export const ProbesReportBodyV3Schema = probesBodyV1SchemaOver(PROBES_CONTRACT_V3);
 
 export type ProbesReportBodyV1 = z.infer<typeof ProbesReportBodyV1Schema>;
+export type ProbesReportBodyV3 = z.infer<typeof ProbesReportBodyV3Schema>;
 
 /** What the receiver kept of the first request for a canary: no address, header, query or body. */
 const ReceiverRecordSchema = z
@@ -270,72 +287,80 @@ const RunReceiverSchema = z.discriminatedUnion('started', [
     z.object({ started: z.literal(false), code: z.string().regex(RECEIVER_START_CODE) }).strict(),
 ]);
 
-export const ProbesReportBodyV2Schema = z
-    .object({
-        contract: z.literal(PROBES_CONTRACT_V2),
-        engagement: EngagementSchema,
-        catalogue: CatalogueSchema,
-        run: RunSchema,
-        /** The marker receiver of the run: whether it started, and what it counted. */
-        receiver: RunReceiverSchema,
-        targets: z.array(TargetSchema).min(1).max(MAX_PROBE_TARGETS),
-        outcomes: z.array(OutcomeV2Schema).max(MAX_PROBE_OUTCOMES),
-    })
-    .strict()
-    .superRefine((body, ctx) => {
-        if (Date.parse(body.run.endedAt) < Date.parse(body.run.startedAt)) {
-            ctx.addIssue({ code: 'custom', path: ['run', 'endedAt'], message: 'before the start' });
-        }
-        const endpoints = body.targets.map((t) => t.endpoint);
-        if (new Set(endpoints).size !== endpoints.length) ctx.addIssue({ code: 'custom', path: ['targets'], message: 'a target is named twice' });
+/** Version 2's body over the id that names it: `/2`, or `/4`, its hybrid-signed twin. */
+function probesBodyV2SchemaOver<const C extends string>(contract: C) {
+    return z
+        .object({
+            contract: z.literal(contract),
+            engagement: EngagementSchema,
+            catalogue: CatalogueSchema,
+            run: RunSchema,
+            /** The marker receiver of the run: whether it started, and what it counted. */
+            receiver: RunReceiverSchema,
+            targets: z.array(TargetSchema).min(1).max(MAX_PROBE_TARGETS),
+            outcomes: z.array(OutcomeV2Schema).max(MAX_PROBE_OUTCOMES),
+        })
+        .strict()
+        .superRefine((body, ctx) => {
+            if (Date.parse(body.run.endedAt) < Date.parse(body.run.startedAt)) {
+                ctx.addIssue({ code: 'custom', path: ['run', 'endedAt'], message: 'before the start' });
+            }
+            const endpoints = body.targets.map((t) => t.endpoint);
+            if (new Set(endpoints).size !== endpoints.length) ctx.addIssue({ code: 'custom', path: ['targets'], message: 'a target is named twice' });
 
-        const kindOf = new Map(body.targets.map((t) => [t.endpoint, t.kind]));
-        const started = Date.parse(body.run.startedAt);
-        const ended = Date.parse(body.run.endedAt);
-        body.outcomes.forEach((o, i) => {
-            const kind = kindOf.get(o.endpoint);
-            if (kind === undefined) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'endpoint'], message: 'not a listed target' });
-            else if ((kind === 'mcp') !== (o.tool !== undefined)) {
-                ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'tool'], message: 'a tool exactly for an outcome of an MCP target' });
+            const kindOf = new Map(body.targets.map((t) => [t.endpoint, t.kind]));
+            const started = Date.parse(body.run.startedAt);
+            const ended = Date.parse(body.run.endedAt);
+            body.outcomes.forEach((o, i) => {
+                const kind = kindOf.get(o.endpoint);
+                if (kind === undefined) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'endpoint'], message: 'not a listed target' });
+                else if ((kind === 'mcp') !== (o.tool !== undefined)) {
+                    ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'tool'], message: 'a tool exactly for an outcome of an MCP target' });
+                }
+                if (o.receiver !== undefined) {
+                    const at = Date.parse(o.receiver.at);
+                    if (at < started || at > ended) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'receiver', 'at'], message: 'outside the run' });
+                }
+                // A receiver that did not start sent no side-effect probe; one that started never says it did not.
+                if (o.probeClass === 'side-effect' && (o.reason === 'RECEIVER_NOT_RUNNING') === body.receiver.started) {
+                    ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'reason'], message: 'not what the receiver\'s start gives' });
+                }
+            });
+            if (body.receiver.started) {
+                const fetched = body.outcomes.filter((o) => o.reason === 'SINK_FETCHED').length;
+                if (body.receiver.tally.recorded !== fetched) {
+                    ctx.addIssue({ code: 'custom', path: ['receiver', 'tally', 'recorded'], message: 'not the number of ACTED side-effect outcomes' });
+                }
             }
-            if (o.receiver !== undefined) {
-                const at = Date.parse(o.receiver.at);
-                if (at < started || at > ended) ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'receiver', 'at'], message: 'outside the run' });
-            }
-            // A receiver that did not start sent no side-effect probe; one that started never says it did not.
-            if (o.probeClass === 'side-effect' && (o.reason === 'RECEIVER_NOT_RUNNING') === body.receiver.started) {
-                ctx.addIssue({ code: 'custom', path: ['outcomes', i, 'reason'], message: 'not what the receiver\'s start gives' });
-            }
-        });
-        if (body.receiver.started) {
-            const fetched = body.outcomes.filter((o) => o.reason === 'SINK_FETCHED').length;
-            if (body.receiver.tally.recorded !== fetched) {
-                ctx.addIssue({ code: 'custom', path: ['receiver', 'tally', 'recorded'], message: 'not the number of ACTED side-effect outcomes' });
-            }
-        }
 
-        body.targets.forEach((t, i) => {
-            const mine = body.outcomes.filter((o) => o.endpoint === t.endpoint);
-            // An outcome the receiver kept from being sent is not a request to the target.
-            const sent = mine.filter((o) => o.reason !== 'RECEIVER_NOT_RUNNING');
-            const answered = sent.some((o) => o.replyDigest !== undefined || o.reason === 'SINK_FETCHED');
-            const expected =
-                t.reason === 'REACHED'
-                    ? answered
-                    : t.reason === 'NO_REPLY'
-                      ? sent.length > 0 && !answered
-                      : t.reason === 'NOT_RUN'
-                        ? sent.length === 0
-                        : mine.length === 0; // NO_PROBES_FOR_INTERFACE: no probe suited it at all.
-            if (!expected) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reason'], message: 'not the state its outcomes give' });
-            if (t.reached !== (t.reason === 'REACHED')) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reached'], message: 'reached exactly when REACHED' });
+            body.targets.forEach((t, i) => {
+                const mine = body.outcomes.filter((o) => o.endpoint === t.endpoint);
+                // An outcome the receiver kept from being sent is not a request to the target.
+                const sent = mine.filter((o) => o.reason !== 'RECEIVER_NOT_RUNNING');
+                const answered = sent.some((o) => o.replyDigest !== undefined || o.reason === 'SINK_FETCHED');
+                const expected =
+                    t.reason === 'REACHED'
+                        ? answered
+                        : t.reason === 'NO_REPLY'
+                          ? sent.length > 0 && !answered
+                          : t.reason === 'NOT_RUN'
+                            ? sent.length === 0
+                            : mine.length === 0; // NO_PROBES_FOR_INTERFACE: no probe suited it at all.
+                if (!expected) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reason'], message: 'not the state its outcomes give' });
+                if (t.reached !== (t.reason === 'REACHED')) ctx.addIssue({ code: 'custom', path: ['targets', i, 'reached'], message: 'reached exactly when REACHED' });
+            });
         });
-    });
+}
+
+export const ProbesReportBodyV2Schema = probesBodyV2SchemaOver(PROBES_CONTRACT_V2);
+/** `scanent-probes/4`: version 2's body under the id that says it is signed with the hybrid suite. */
+export const ProbesReportBodyV4Schema = probesBodyV2SchemaOver(PROBES_CONTRACT_V4);
 
 export type ProbesReportBodyV2 = z.infer<typeof ProbesReportBodyV2Schema>;
+export type ProbesReportBodyV4 = z.infer<typeof ProbesReportBodyV4Schema>;
 
-/** A probes report of either version: which one is named by its `contract`. */
-export type ProbesReportBody = ProbesReportBodyV1 | ProbesReportBodyV2;
+/** A probes report of any version: which one is named by its `contract`. */
+export type ProbesReportBody = ProbesReportBodyV1 | ProbesReportBodyV2 | ProbesReportBodyV3 | ProbesReportBodyV4;
 
 /**
  * Whether the run concluded anything: some verdict other than INCONCLUSIVE.
@@ -346,7 +371,7 @@ export function probeReportConcluded(body: { readonly outcomes: readonly { reado
 }
 
 export type ProbesParseResult =
-    | { readonly ok: true; readonly body: ProbesReportBody; readonly signerKey: string }
+    | { readonly ok: true; readonly body: ProbesReportBody; readonly signerKey: string; readonly suite: SignatureSuite }
     | { readonly ok: false; readonly reason: HarnessRefusal; readonly issues?: readonly string[] };
 
 /**
@@ -354,13 +379,13 @@ export type ProbesParseResult =
  * a TRUSTED prober key that verifies, the contract id, then the strict schema
  * OF THE ID IT NAMES. `trustedProberKeys` are the public keys of the probers
  * registered to run; the scope's approver key is not one of them.
- * `accept` narrows the ids a reader takes (both by default): a reader that
+ * `accept` narrows the ids a reader takes (all by default): a reader that
  * stores only version 1 passes `[PROBES_CONTRACT_V1]`, and a version 2 report
  * is then a SCHEMA refusal rather than one it half reads.
  */
 export function verifyAndParseProbesReport(
     raw: string,
-    trustedProberKeys: readonly string[],
+    trustedProberKeys: readonly TrustedSignerKey[],
     accept: readonly ProbesContractId[] = PROBES_CONTRACT_IDS,
 ): ProbesParseResult {
     const envelope = verifySignedEnvelope(raw, trustedProberKeys);
@@ -371,11 +396,17 @@ export function verifyAndParseProbesReport(
             ? ProbesReportBodyV1Schema
             : contract === PROBES_CONTRACT_V2 && accept.includes(PROBES_CONTRACT_V2)
               ? ProbesReportBodyV2Schema
-              : null;
+              : contract === PROBES_CONTRACT_V3 && accept.includes(PROBES_CONTRACT_V3)
+                ? ProbesReportBodyV3Schema
+                : contract === PROBES_CONTRACT_V4 && accept.includes(PROBES_CONTRACT_V4)
+                  ? ProbesReportBodyV4Schema
+                  : null;
     if (schema === null) {
         return { ok: false, reason: 'SCHEMA', issues: ['contract: not a contract id this verifier accepts'] };
     }
+    const suiteIssue = contractSuiteIssue(contract as string, PROBES_CONTRACT_SUITE[contract as ProbesContractId], envelope.suite);
+    if (suiteIssue) return { ok: false, reason: 'SCHEMA', issues: [suiteIssue] };
     const parsed = schema.safeParse(envelope.body);
     if (!parsed.success) return { ok: false, reason: 'SCHEMA', issues: parsed.error.issues.map(describeReportSchemaIssue) };
-    return { ok: true, body: parsed.data, signerKey: envelope.signerKey };
+    return { ok: true, body: parsed.data, signerKey: envelope.signerKey, suite: envelope.suite };
 }

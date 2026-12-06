@@ -49,9 +49,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 22 is the floor every package.json's `engines` declares; 24 is the
-        # version the image runs.
-        node-version: [22, 24]
+        # 24 is both the floor every package.json's `engines` declares (24.7,
+        # for ML-DSA in Node's own crypto) and the version the image runs.
+        node-version: [24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,25 +103,18 @@ jobs:
       - name: Build
         run: npm run build
 
-      # One Node version runs the suite under coverage, with the gate in
-      # jest.config.js (80% of statements, branches, functions and lines over
-      # every source file); the other runs it plain. Each test runs on both.
-      - name: Test
-        if: matrix.node-version != 24
-        run: npm test
-
+      # The suite runs under coverage, with the gate in jest.config.js (80% of
+      # statements, branches, functions and lines over every source file).
       - name: Test with coverage (gate)
-        if: matrix.node-version == 24
         run: npm run test:coverage
 
       # Two builds, in two directories, under two time zones and two clocks,
       # give the same compiled files, byte for byte.
       - name: Reproducible build
-        if: matrix.node-version == 24
         run: node scripts/check-reproducible-build.js
 
       - name: Upload the coverage report
-        if: matrix.node-version == 24 && !cancelled()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov

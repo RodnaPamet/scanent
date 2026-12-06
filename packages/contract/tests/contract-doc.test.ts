@@ -16,6 +16,7 @@ import {
     HARNESS_CONTRACT_V2,
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V5,
     PAYMENT_CLIENT_LIBRARIES,
     PAYMENT_PROTOCOLS,
     SOURCE_KINDS,
@@ -56,7 +57,7 @@ const codesIn = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map
 describe('docs/contract.md', () => {
     it('lists every contract id, and which are accepted', () => {
         const table = rows('ids');
-        expect(table.map((r) => code(r[0]))).toEqual([HARNESS_CONTRACT_V1, HARNESS_CONTRACT_V2, HARNESS_CONTRACT_V3, HARNESS_CONTRACT_V4]);
+        expect(table.map((r) => code(r[0]))).toEqual([HARNESS_CONTRACT_V1, HARNESS_CONTRACT_V2, HARNESS_CONTRACT_V3, HARNESS_CONTRACT_V4, HARNESS_CONTRACT_V5]);
         const accepted = table.filter((r) => r[1].startsWith('Accepted')).map((r) => code(r[0]));
         expect(accepted).toEqual([...HARNESS_CONTRACT_IDS]);
         expect(table.find((r) => code(r[0]) === HARNESS_CONTRACT_V1)?.[1]).toContain('Retired');

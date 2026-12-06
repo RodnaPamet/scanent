@@ -18,8 +18,8 @@ updates:
       # stops below 7 (npm ERESOLVE). Held until a ts-jest release accepts it.
       - dependency-name: typescript
         update-types: [version-update:semver-major]
-      # The types track the oldest Node scanent supports (engines: >=22), so
-      # code cannot call an API that Node 22 lacks. Move with the engines floor.
+      # The types track the oldest Node scanent supports (engines: >=24.7), so
+      # code cannot call an API that Node 24 lacks. Move with the engines floor.
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
     groups:

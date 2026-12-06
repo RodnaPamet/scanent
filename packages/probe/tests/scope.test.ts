@@ -67,6 +67,7 @@ describe('the refusals, in order', () => {
             'UNSIGNED',
             'MALFORMED_SIGNATURE',
             'UNTRUSTED_SIGNER',
+            'DOWNGRADED_SIGNATURE',
             'BAD_SIGNATURE',
             'SCHEMA',
             'SIGNER_IS_PROBER',

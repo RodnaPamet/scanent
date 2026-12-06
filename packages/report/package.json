@@ -6,7 +6,7 @@
   "description": "Local results for scanent: scores a signed scan against the harness ladder without a tenant, from the report and an optional operator inventory. Pure functions only.",
   "author": "Inflect Ltd.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24.7"
   },
   "files": [
     "dist"
