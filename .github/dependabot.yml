@@ -14,6 +14,14 @@ updates:
       # needs. Remove this entry in the pull request that does.
       - dependency-name: pdfkit
         update-types: [version-update:semver-minor, version-update:semver-major]
+      # TypeScript 7 cannot be installed beside ts-jest 29, whose peer range
+      # stops below 7 (npm ERESOLVE). Held until a ts-jest release accepts it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # The types track the oldest Node scanent supports (engines: >=22), so
+      # code cannot call an API that Node 22 lacks. Move with the engines floor.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       production:
         dependency-type: production
@@ -26,6 +34,11 @@ updates:
     directory: /deploy
     schedule:
       interval: weekly
+    ignore:
+      # The build stage must be on the runtime image's Node major (distroless
+      # nodejs24; image.test.ts holds it). A major moves both by hand, together.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
