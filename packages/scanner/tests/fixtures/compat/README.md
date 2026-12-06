@@ -61,5 +61,13 @@ the scanner reads or writes changed from 0.18.1: its run has the same nine
 files, and only the version and the manifest hash in them moved. The release
 is the contract package's, which gains `scanent-probes/2`.
 
+`0.20.0` was made from the commit that raises the version to 0.20.0, with an
+Ed25519 key alone, the key `scanent keygen` makes by default. Its run has the
+same nine files as 0.19.0's, and only the version and the manifest hash in them
+moved: with that key, 0.20.0 writes what 0.19.0 wrote. The release adds the
+hybrid ids, signed with Ed25519 and ML-DSA-65 when the key file also holds an
+ML-DSA-65 key; no fixture holds one, because the test verifies each run with
+the one key in `public-key.txt`.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

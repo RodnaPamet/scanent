@@ -269,7 +269,7 @@ Stated plainly. None of these is closed by the code.
   (`.github/workflows/auto-release.yml`) made all three tags.
 - The long-test workflow has run twice on GitHub, by hand.
 - CI first ran on GitHub in its present form on 2026-11-12, which is one day
-  of history: lint, type-check, build and the tests on Node 22 and Node 24, `npm audit`, the licence
+  of history: lint, type-check, build and the tests (on Node 22 and Node 24 until 0.20.0, on Node 24 since), `npm audit`, the licence
   allowlist, the Trivy and Grype scans, the cluster test, the rootless Podman
   job, CodeQL and Scorecard. Under rootless Podman the smoke test runs
   without its last step, the egress overlay. CodeQL's and Scorecard's

@@ -25,7 +25,7 @@ repository's **Settings**.
 - [ ] **Dependabot alerts** and **security updates** are enabled.
       `.github/dependabot.yml` already proposes version updates.
 - [ ] **Branch protection on `main`**: pull requests required, the CI jobs
-      required (`checks` on both Node versions, `image`, `image-probe`,
+      required (`checks` on Node 24, `image`, `image-probe`,
       `chart`, `chart-install`, CodeQL), no force push, no deletion.
       `image-probe` ("Image (prober, not published)") is required by owner
       decision of 2026-11-24: a change that breaks the prober's image does
