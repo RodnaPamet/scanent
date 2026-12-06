@@ -1663,6 +1663,11 @@ any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
 
+**Node 24.7 is the floor, from 0.20.0.** The image runs Node 24 and is not
+affected. Running the packages on Node 22 is no longer supported: every
+package's `engines` says `>=24.7`, CI no longer runs Node 22, and ML-DSA-65
+comes from Node's own `crypto`, which has it from 24.7.
+
 **Reports are written under `inflect-agent-harness/4`.** A consumer that
 accepts only `/2` and `/3` refuses them as `SCHEMA`. The reference verifier in
 `@rodnapamet/scanent-contract` accepts all three. A `/3` verifier refuses `/4`

@@ -296,7 +296,7 @@ On 2026-11-13 every job below passed on `main` at commit `8388ff0`:
 
 | Job | What it does |
 |---|---|
-| Lint, type-check, build, test, on Node 22 and on Node 24 | Lint, type-check, build and the unit and property tests on both versions. On Node 24 the tests run under an 80% coverage gate, followed by the reproducible-build check. `npm audit` of production dependencies (moderate and above) and the licence allowlist are steps of the same job |
+| Lint, type-check, build, test, on Node 24 | Lint, type-check, build and the unit and property tests (Node 22 was dropped in 0.20.0: ML-DSA-65 needs Node 24.7). The tests run under an 80% coverage gate, followed by the reproducible-build check. `npm audit` of production dependencies (moderate and above) and the licence allowlist are steps of the same job |
 | Image | Builds the image; runs the 11-step smoke test (`deploy/smoke.sh`) against it under Docker; scans it with Trivy and with Grype |
 | Image, under rootless Podman | Builds and runs the smoke test as a non-root user, without the egress-overlay step |
 | Helm chart | Lints and renders the chart with each of its value sets |
@@ -342,8 +342,8 @@ and the [threat model](../threat-model.md).
   `0.15.0`, holds what the code tagged `v0.15.0` wrote (commit `dedb214`).
   A fourth, `0.17.0`, holds what the code of 0.17.0 wrote, made from the
   commit that raises the version, a fifth, `0.18.0`, the same for 0.18.0, a
-  sixth, `0.18.1`, the same for 0.18.1, and a seventh, `0.19.0`, the same for
-  0.19.0.
+  sixth, `0.18.1`, the same for 0.18.1, a seventh, `0.19.0`, the same for
+  0.19.0, and an eighth, `0.20.0`, the same for 0.20.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).

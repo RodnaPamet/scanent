@@ -1,6 +1,6 @@
 # Hybrid signatures: Ed25519 and ML-DSA-65
 
-> **Status: designed and decided (2026-12-05); steps 1 (the contract) and 2 (signing) built.**
+> **Status: designed and decided (2026-12-05); steps 1 (the contract) and 2 (signing) built; step 3's release is version 0.20.0.**
 > A consumer's post-quantum plan (its step 4) asks that the reports a scanner
 > and a prober sign stay trustworthy after a large quantum computer exists.
 > The owner took three decisions on 2026-12-05, each as recommended; they are
