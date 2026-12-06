@@ -92,14 +92,14 @@ async function post(opts: PostOptions, report: IngestReport): Promise<{ ok: bool
         redirect: 'error',
         signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
     });
-    let text = '';
+    let text: string;
     try {
         text = (await res.text()).slice(0, 64 * 1024);
     } catch {
         text = '';
     }
     if (res.status === 201) {
-        let body: Record<string, unknown> = {};
+        let body: Record<string, unknown>;
         try {
             body = (JSON.parse(text) ?? {}) as Record<string, unknown>;
         } catch {
