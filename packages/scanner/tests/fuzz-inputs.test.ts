@@ -254,7 +254,7 @@ describe('3. the configuration', () => {
                     } catch (err) {
                         // What the command line's own wrapper turns into an exit code: a refused configuration, and nothing else.
                         if (!(err instanceof ConfigError)) throw err;
-                        if (exitCodeForError(err) !== EXIT.CONFIG) throw new Error('a refused configuration is not a configuration error');
+                        if (exitCodeForError(err) !== EXIT.CONFIG) throw new Error('a refused configuration is not a configuration error', { cause: err });
                         repeatsNothing(err.message);
                         return;
                     }

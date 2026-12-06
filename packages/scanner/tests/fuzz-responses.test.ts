@@ -187,7 +187,7 @@ describe.each(ROWS)('$name over hostile answers', ({ name, source }) => {
                 } catch (err) {
                     if (!(err instanceof ReportRefusedLocally)) throw err;
                     const problems = readOnlyProblems(recorder.requests, hosts);
-                    if (problems.length > 0) throw new Error(problems.join('; '));
+                    if (problems.length > 0) throw new Error(problems.join('; '), { cause: err });
                     return;
                 }
                 const problems = readOnlyProblems(recorder.requests, hosts);

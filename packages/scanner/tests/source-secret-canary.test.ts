@@ -65,7 +65,7 @@ const worldFor = () => createEstateWorld({ fakes: { langsmith: { [LANGSMITH_US]:
 
 /** One request's identity across runs: sources are read in parallel, so an index would not be stable. */
 function signatureOf(url: string, init: RequestInit, counts: Map<string, number>): string {
-    let rpc = '';
+    let rpc: string;
     try {
         rpc = String((JSON.parse(String(init.body ?? '')) as { method?: unknown }).method ?? '');
     } catch {
