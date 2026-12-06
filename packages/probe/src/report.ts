@@ -12,13 +12,17 @@
  * verdicts came from. It is signed by the PROBER, the one key the scope names
  * to run it, and checked against the contract's own schema before it is
  * signed, so a report every reader would refuse is never made.
+ *
+ * A prober key with an ML-DSA-65 half signs the same body under its hybrid
+ * id, `scanent-probes/3` for version 1 and `/4` for version 2
+ * (docs/design/hybrid-signatures.md).
  */
-import { sign, type KeyObject } from 'node:crypto';
-
-import { MAX_REPORT_BYTES, describeReportSchemaIssue, harnessKeyFingerprint, harnessSignedMessage } from '@rodnapamet/scanent-contract/harness-contract';
+import { MAX_REPORT_BYTES, describeReportSchemaIssue, harnessKeyFingerprint, signReportEnvelope } from '@rodnapamet/scanent-contract/harness-contract';
 import {
     PROBES_CONTRACT_V1,
     PROBES_CONTRACT_V2,
+    PROBES_CONTRACT_V3,
+    PROBES_CONTRACT_V4,
     ProbesReportBodyV1Schema,
     ProbesReportBodyV2Schema,
     type ProbesReportBody,
@@ -29,7 +33,7 @@ import { catalogueDigestOf } from './catalogue-digest';
 import { probeSurface, surfaceDigest } from './surface';
 import type { ProbeRun } from './runner';
 import type { ScopeVerifyResult } from './scope';
-import { rawPublicKeyHex } from './scope-sign';
+import { rawPublicKeyHex, type ProbeSigningKeys } from './scope-sign';
 
 /** A report that was not made, and why: paths and rules, never values. */
 export class ProbeReportRefused extends Error {
@@ -100,7 +104,7 @@ function checked(body: { contract: string }): ProbesReportBody {
  */
 export function signProbeReport(
     body: ProbesReportBody,
-    keys: { privateKey: KeyObject; publicKey: KeyObject },
+    keys: ProbeSigningKeys,
     scope: Extract<ScopeVerifyResult, { ok: true }>,
 ): string {
     const signerKey = rawPublicKeyHex(keys.publicKey);
@@ -109,7 +113,8 @@ export function signProbeReport(
     }
     // Sign what the wire carries, as every report of this repository is signed.
     const wireBody = JSON.parse(JSON.stringify(checked(body))) as Record<string, unknown>;
-    const signature = { alg: 'ed25519' as const, signerKey, sig: sign(null, harnessSignedMessage(wireBody), keys.privateKey).toString('hex') };
+    if (keys.mlDsa65) wireBody.contract = wireBody.contract === PROBES_CONTRACT_V2 ? PROBES_CONTRACT_V4 : PROBES_CONTRACT_V3;
+    const signature = signReportEnvelope(wireBody, { ed25519: keys.privateKey, mlDsa65: keys.mlDsa65 });
     const raw = JSON.stringify({ ...wireBody, signature });
     if (Buffer.byteLength(raw, 'utf8') > MAX_REPORT_BYTES) throw new ProbeReportRefused(['(report): too large']);
     return raw;

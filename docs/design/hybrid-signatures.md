@@ -1,6 +1,6 @@
 # Hybrid signatures: Ed25519 and ML-DSA-65
 
-> **Status: designed and decided (2026-12-05); step 1 (the contract) built.**
+> **Status: designed and decided (2026-12-05); steps 1 (the contract) and 2 (signing) built.**
 > A consumer's post-quantum plan (its step 4) asks that the reports a scanner
 > and a prober sign stay trustworthy after a large quantum computer exists.
 > The owner took three decisions on 2026-12-05, each as recommended; they are
@@ -80,9 +80,14 @@ give the quantum attacker the weaker path back.
 1. **The contract** (`@rodnapamet/scanent-contract`). The envelope, the ids,
    the verifier, `signReportEnvelope` and the Node floor. The package can
    verify hybrid reports and sign them; nothing in scanent writes one yet.
-2. **Signing.** The scanner and the prober generate and load an ML-DSA-65 key
-   beside the Ed25519 one, and with both write the hybrid ids; the engagement
-   scope's `/3` and `/4`; the command lines print and accept both halves.
+2. **Signing.** The ML-DSA-65 key is a second PKCS#8 block in the signing key
+   file (`scanent keygen --ml-dsa`, or `--add-ml-dsa` for an existing file),
+   so no new variable, configuration member or deployment value is needed. A
+   file holding both keys signs every report and scope under its hybrid id; a
+   file holding one signs as before, which is also `keygen`'s default, because
+   a reader on an earlier contract cannot read a hybrid id at all.
+   `public-key --ml-dsa` prints the second half; `--trusted-key` and
+   `diff --trust-key` take `<Ed25519>:<ML-DSA-65 hex>`.
 3. **The release.** One version for the contract and the images.
 
 A consumer then registers the ML-DSA-65 half of each key it trusts.

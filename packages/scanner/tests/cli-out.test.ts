@@ -315,7 +315,7 @@ describe('diff and help', () => {
     it('diff needs no configuration, and its usage is its own', async () => {
         expect(await main(['diff'], {})).toBe(2);
         expect(err.join('')).toBe(`${DIFF_USAGE}\n`);
-        expect(DIFF_USAGE).toBe('usage: scanent diff <old> <new> [--format text|json] [--trust-key <hex>] [--allow-different-scanner]');
+        expect(DIFF_USAGE).toBe('usage: scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]');
     });
 
     it.each(['help', '--help', '-h'])('%s prints the commands to stdout and exits 0', async (word) => {
@@ -326,7 +326,7 @@ describe('diff and help', () => {
             'scanent scan       --config <file> [--out <dir>] [--dry-run]',
             'scanent schedule   --config <file> [--out <dir>]',
             'scanent public-key --config <file>',
-            'scanent diff <old> <new> [--format text|json] [--trust-key <hex>] [--allow-different-scanner]',
+            'scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]',
             'scanent help',
         ]) {
             expect(HELP).toContain(line);

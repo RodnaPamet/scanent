@@ -13,9 +13,9 @@
  * Sources are read in parallel, each in its own time box and byte budget, so
  * one slow inventory cannot starve another of its deadline.
  */
-import { createPrivateKey, createPublicKey, randomBytes, type KeyObject } from 'crypto';
+import { createPublicKey, randomBytes } from 'crypto';
 
-import type { HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
+import { parseReportSigningKeys, type HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
 import type { IntegrationsReportBody } from '@rodnapamet/scanent-contract/integrations-contract';
 
 import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-findings';
@@ -28,7 +28,7 @@ import { buildIntegrationsReportBody, signIntegrationsReport } from './integrati
 import type { IntegrationsSource, IntegrationsSourceRead } from './integrations-source';
 import type { ScannerLog } from './log';
 import { postAgentRulesReport, postIntegrationsReport, postReport, type AgentRulesPostResult, type IntegrationsPostResult, type PostResult } from './post';
-import { buildReportBody, signReport } from './report';
+import { buildReportBody, signReport, type ScannerSigningKeys } from './report';
 import { isAgentSourceKind } from './scanners';
 import type { SourceNote } from '@scanent/report/results/types';
 import type { AgentRulesReportBody } from '@rodnapamet/scanent-contract/agent-rules-contract';
@@ -73,11 +73,14 @@ export interface ScanDeps {
     readonly nodeVersion?: string;
 }
 
-/** The Ed25519 signing key, from PKCS#8 PEM. Anything else is refused. */
-export function loadSigningKey(pem: string): { privateKey: KeyObject; publicKey: KeyObject } {
-    const privateKey = createPrivateKey(pem);
-    if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('the signing key must be Ed25519');
-    return { privateKey, publicKey: createPublicKey(privateKey) };
+/**
+ * The signing keys, from PKCS#8 PEM: one Ed25519 key, and an ML-DSA-65 key
+ * beside it in the same file when reports are to carry the hybrid signature.
+ * Anything else is refused (`parseReportSigningKeys`).
+ */
+export function loadSigningKey(pem: string): ScannerSigningKeys {
+    const keys = parseReportSigningKeys(pem);
+    return { privateKey: keys.ed25519, publicKey: createPublicKey(keys.ed25519), ...(keys.mlDsa65 ? { mlDsa65: keys.mlDsa65 } : {}) };
 }
 
 /** What to do about a signing key that is not set. Names the variable and both ways to supply it, and no value. */

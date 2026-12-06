@@ -196,10 +196,17 @@ export function checkSigningKey(config: ScannerConfig, resolved: Env, unresolved
         return fail('signing-key', 'CREDENTIAL', `${name} is not set`, `Create a key with 'scanent keygen --out <file>' and set ${name}_FILE to its path.`);
     }
     try {
-        const publicKeyHex = rawPublicKeyHex(loadSigningKey(pem).publicKey);
-        return pass('signing-key', `ed25519 ${publicKeyHex}, fingerprint ${publicKeyFingerprint(publicKeyHex)}`);
+        const keys = loadSigningKey(pem);
+        const publicKeyHex = rawPublicKeyHex(keys.publicKey);
+        const suite = keys.mlDsa65 ? 'ed25519+ml-dsa-65 (reports carry both signatures)' : 'ed25519';
+        return pass('signing-key', `${suite} ${publicKeyHex}, fingerprint ${publicKeyFingerprint(publicKeyHex)}`);
     } catch {
-        return fail('signing-key', 'CONFIG', `${name} is not an Ed25519 private key in PKCS#8 PEM`, `Create a key with 'scanent keygen --out <file>'.`);
+        return fail(
+            'signing-key',
+            'CONFIG',
+            `${name} is not an Ed25519 private key in PKCS#8 PEM, with at most one ML-DSA-65 key beside it`,
+            `Create a key with 'scanent keygen --out <file>'.`,
+        );
     }
 }
 

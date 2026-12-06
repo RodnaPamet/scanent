@@ -281,11 +281,17 @@ describe('signing', () => {
         expect(() => signScope(JSON.parse(signed()), approver)).toThrow(ScopeSignRefused);
     });
 
-    it('loads only an Ed25519 private key, and quotes nothing of the file', () => {
+    it('loads only an Ed25519 private key, with at most one ML-DSA-65 key beside it, and quotes nothing of the file', () => {
         expect(loadScopeSigningKey(approver.pem).publicKey.asymmetricKeyType).toBe('ed25519');
-        expect(() => loadScopeSigningKey('not a pem')).toThrow('key: not a private key in PEM');
+        expect(loadScopeSigningKey(approver.pem).mlDsa65).toBeUndefined();
+        expect(() => loadScopeSigningKey('not a pem')).toThrow('key: the signing key is not a private key in PEM');
         const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-        expect(() => loadScopeSigningKey(rsa)).toThrow('key: not Ed25519');
+        expect(() => loadScopeSigningKey(rsa)).toThrow('key: the signing key must be Ed25519, with an optional ML-DSA-65 key beside it');
+        const ml = generateKeyPairSync('ml-dsa-65').privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+        expect(loadScopeSigningKey(approver.pem + ml).mlDsa65?.asymmetricKeyType).toBe('ml-dsa-65');
+        expect(() => loadScopeSigningKey(ml)).toThrow('key: the signing key file holds no Ed25519 key');
+        expect(() => loadScopeSigningKey(approver.pem + ml + ml)).toThrow('key: the signing key file holds two ML-DSA-65 keys');
+        expect(() => loadScopeSigningKey(approver.pem + approver.pem)).toThrow('key: the signing key file holds two Ed25519 keys');
     });
 
     it('names its contract', () => {

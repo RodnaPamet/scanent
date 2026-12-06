@@ -115,7 +115,11 @@ sends them, and writes the signed report
 ## Who signs it
 
 The scope is signed by an **approver key**: an Ed25519 key the estate made for
-this purpose and registered with the prober in advance. It is never the
+this purpose and registered with the prober in advance. With
+`scanent keygen --out <file> --ml-dsa`, the key file also holds an ML-DSA-65
+key, and `scope sign` signs with both: a version 1 scope as
+`scanent-engagement-scope/3` and a version 2 scope as `/4`, member for member
+([the hybrid signature](contract.md#the-hybrid-signature)). It is never the
 prober's own key. The party that runs the probes does not authorise them. The
 approver makes a key with `scanent keygen`, and the public key that command
 prints is what the estate registers:
@@ -137,6 +141,12 @@ scanent-probe scope verify --scope scope.signed.json \
   [--target <endpoint>] [--class <class>]
 ```
 
+A `--trusted-key` is the approver's Ed25519 public key, or
+`<Ed25519>:<ML-DSA-65 hex>` for a key registered with both halves (the second
+is what `scanent public-key --ml-dsa` prints). A key given with both accepts
+only a scope signed with both. A prober whose own key file holds an ML-DSA-65
+key signs its report as `scanent-probes/3` (version 1) or `/4` (version 2).
+
 The checks run in this order. The first one that fails is the refusal:
 
 | Refusal | Meaning |
@@ -144,7 +154,8 @@ The checks run in this order. The first one that fails is the refusal:
 | `NO_SCOPE` | No scope file, or it cannot be read |
 | `TOO_LARGE`, `NOT_JSON`, `NOT_AN_OBJECT` | Not a scope file at all |
 | `UNSIGNED`, `MALFORMED_SIGNATURE` | No signature, or one that cannot be read |
-| `UNTRUSTED_SIGNER` | Signed by a key the estate did not register |
+| `UNTRUSTED_SIGNER` | Signed by a key the estate did not register, or with an ML-DSA-65 half the prober was not given |
+| `DOWNGRADED_SIGNATURE` | The prober was given the key with both halves, and the scope is signed with Ed25519 alone |
 | `BAD_SIGNATURE` | Changed after it was signed |
 | `SCHEMA` | Breaks a rule in the table above. The refusal names the member and the rule, never the value |
 | `SIGNER_IS_PROBER` | Signed by the prober's own key, or by the prober the scope names, even if that key was registered by mistake |

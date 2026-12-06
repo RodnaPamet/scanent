@@ -58,7 +58,7 @@
  *     the contract refuses a report that says both. The ingest, not the
  *     scanner, decides it is an ORPHAN_CREDENTIAL.
  */
-import { sign, type KeyObject } from 'crypto';
+import { type KeyObject } from 'crypto';
 
 import {
     HARNESS_CONTRACT_V4,
@@ -72,7 +72,7 @@ import {
     MAX_UNBOUND_CREDENTIALS,
     SOURCE_KINDS_V3,
     harnessKeyFingerprint,
-    harnessSignedMessage,
+    signReportEnvelope,
     type HarnessReportAgent,
     type HarnessReportBodyV4,
     type HarnessUnboundCredential,
@@ -299,7 +299,7 @@ export function publicKeyFingerprint(publicKeyHex: string): string {
  * never signed. A refusal names paths only: a message that quoted a value
  * could quote a secret.
  */
-export function signReport(body: HarnessReportBodyV4, keys: { privateKey: KeyObject; publicKey: KeyObject }): string {
+export function signReport(body: HarnessReportBodyV4, keys: ScannerSigningKeys): string {
     const parsed = HarnessReportBodyV4Schema.safeParse(body);
     if (!parsed.success) {
         throw new ReportRefusedLocally(parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.code}`));
@@ -308,12 +308,41 @@ export function signReport(body: HarnessReportBodyV4, keys: { privateKey: KeyObj
 }
 
 /**
+ * The scanner's signing keys: the Ed25519 key, and the ML-DSA-65 key when the
+ * key file holds one. With it, every report is signed with the hybrid suite
+ * under its kind's hybrid id (docs/design/hybrid-signatures.md).
+ */
+export interface ScannerSigningKeys {
+    readonly privateKey: KeyObject;
+    readonly publicKey: KeyObject;
+    readonly mlDsa65?: KeyObject;
+}
+
+/**
+ * The hybrid id of each id this scanner writes. A hybrid id's body is the
+ * Ed25519 id's, member for member, so the id is the one thing the keys choose.
+ */
+const HYBRID_ID_OF: ReadonlyMap<string, string> = new Map([
+    ['inflect-agent-harness/4', 'inflect-agent-harness/5'],
+    ['scanent-integrations/1', 'scanent-integrations/2'],
+    ['scanent-agent-rules/1', 'scanent-agent-rules/2'],
+]);
+
+/** The id a body is signed under with these keys: its own, or its hybrid twin. */
+export function contractIdForKeys(contract: string, keys: ScannerSigningKeys): string {
+    if (!keys.mlDsa65) return contract;
+    const hybrid = HYBRID_ID_OF.get(contract);
+    if (hybrid === undefined) throw new ReportRefusedLocally([`contract: ${contract} has no hybrid id`]);
+    return hybrid;
+}
+
+/**
  * Sign a body that already passed its contract's schema, after the walk for a
  * secret's shape every contract shares: what every scanner's report is signed
  * by, so the integrations report is held to the agent report's rules (the
  * shape, the wire bytes, the byte cap) by the same code.
  */
-export function signCheckedBody(data: unknown, keys: { privateKey: KeyObject; publicKey: KeyObject }): string {
+export function signCheckedBody(data: unknown, keys: ScannerSigningKeys): string {
     const secretAt = firstSecretShapedMember(data);
     if (secretAt !== null) throw new ReportRefusedLocally([`${secretAt}: secret-shaped`]);
 
@@ -322,11 +351,8 @@ export function signCheckedBody(data: unknown, keys: { privateKey: KeyObject; pu
     // the two can differ. Round-tripping first makes the signed message the one
     // the verifier recomputes from the bytes it receives.
     const wireBody = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
-    const signature = {
-        alg: 'ed25519' as const,
-        signerKey: rawPublicKeyHex(keys.publicKey),
-        sig: sign(null, harnessSignedMessage(wireBody), keys.privateKey).toString('hex'),
-    };
+    if (typeof wireBody.contract === 'string') wireBody.contract = contractIdForKeys(wireBody.contract, keys);
+    const signature = signReportEnvelope(wireBody, { ed25519: keys.privateKey, mlDsa65: keys.mlDsa65 });
     const raw = JSON.stringify({ ...wireBody, signature });
     // The size is the first thing the contract's verifier checks, and the one
     // check that was not made here: a report over it was signed, written and

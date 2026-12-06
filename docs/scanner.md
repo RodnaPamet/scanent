@@ -1343,13 +1343,30 @@ secret-shaped string (named by path, never repeated).
 ### `keygen`
 
 ```
-scanent keygen --out <file>
+scanent keygen --out <file> [--ml-dsa]
+scanent keygen --add-ml-dsa <file>
 ```
 
 Creates an Ed25519 signing key in a new file, mode 0600, and prints its raw
 public key in hex on stdout (what `public-key` prints). The private key goes
 to the file and nowhere else. An existing file is refused with exit 2; there
 is no overwrite. `init` calls the same function.
+
+**The hybrid signature.** With `--ml-dsa`, the file also holds an ML-DSA-65
+key (FIPS 204), as a second PKCS#8 block, and every report signed with it
+carries both signatures under its hybrid id: `inflect-agent-harness/5`,
+`scanent-integrations/2`, `scanent-agent-rules/2`
+([the hybrid signature](contract.md#the-hybrid-signature)). `--add-ml-dsa`
+adds that key to an existing file and changes nothing already in it, so the
+Ed25519 key, and with it the key's fingerprint, stays the same; a file that
+already holds one is refused. Both print the ML-DSA-65 public key on stderr,
+and `public-key --ml-dsa` prints it on stdout.
+
+A reader that holds the key with its Ed25519 half alone refuses a hybrid
+report (`UNTRUSTED_SIGNER`), and one that holds both halves refuses an
+Ed25519 report (`DOWNGRADED_SIGNATURE`). So register the ML-DSA-65 half with
+the tenant as close as you can to the change, and expect the one scan in
+between to be refused there.
 
 `keygen`, `public-key`, `init` and `doctor` also print the key's fingerprint,
 on stderr for the first two so that stdout stays the key alone. It is the
@@ -1980,7 +1997,7 @@ CSV files and page, byte for byte.
 ### Comparing two runs
 
 ```bash
-scanent diff <old> <new> [--format text|json] [--trust-key <hex>] [--allow-different-scanner]
+scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]
 ```
 
 Each argument is a `results.json` or a signed report; which is decided by the
