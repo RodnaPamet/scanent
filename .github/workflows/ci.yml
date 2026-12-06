@@ -168,7 +168,7 @@ jobs:
       # vulnerabilities only. Exemptions only in .grype.yaml, each the twin of a
       # dated .trivyignore.yaml entry (deploy-templates.test.ts).
       - name: "Gate: Grype scan of the image (high and above)"
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.IMAGE_REF }}
           fail-build: true
@@ -218,7 +218,7 @@ jobs:
           trivyignores: ".trivyignore.yaml"
 
       - name: "Gate: Grype scan of the image (high and above)"
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.IMAGE_REF }}
           fail-build: true
