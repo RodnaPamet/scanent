@@ -31,3 +31,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Every step using github/codeql-action must run the same version, or
+      # Analyze fails ("Loaded a configuration file for version …"). Move them
+      # together: init and analyze in codeql.yml, upload-sarif in scorecard.yml.
+      codeql-action:
+        patterns: ["github/codeql-action", "github/codeql-action/*"]
