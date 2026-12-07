@@ -77,9 +77,12 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * signs every report with Ed25519 and ML-DSA-65, under the hybrid id of its
  * kind (harness `/5`, integrations `/2`, agent-rules `/2`). With an Ed25519
  * key alone it writes what 0.19.0 wrote. Nothing it requests changed; the
- * version moved, and so did the manifest hash.
+ * version moved, and so did the manifest hash. 0.20.1: nothing the scanner
+ * reads or reports changed. The image's runtime base moves to the distroless
+ * build whose libssl3t64 is 3.5.10-1~deb13u1 (nine High OpenSSL CVEs); the
+ * version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.20.0';
+export const SCANNER_VERSION = '0.20.1';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';

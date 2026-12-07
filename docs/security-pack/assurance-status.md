@@ -347,7 +347,8 @@ and the [threat model](../threat-model.md).
   A fourth, `0.17.0`, holds what the code of 0.17.0 wrote, made from the
   commit that raises the version, a fifth, `0.18.0`, the same for 0.18.0, a
   sixth, `0.18.1`, the same for 0.18.1, a seventh, `0.19.0`, the same for
-  0.19.0, and an eighth, `0.20.0`, the same for 0.20.0.
+  0.19.0, an eighth, `0.20.0`, the same for 0.20.0, and
+  a ninth, `0.20.1`, the same for 0.20.1.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).
