@@ -265,11 +265,15 @@ through `.trivyignore.yaml` and its twin `.grype.yaml`. A test
 - every Grype rule is pinned to one package at one version, and is the twin of a
   dated Trivy entry.
 
-In force now:
+In force now: none.
 
-| Vulnerability | Where | Expires | Why |
-|---|---|---|---|
-| CVE-2026-107494, CVE-2026-124709 (OpenSSL QUIC denial of service); CVE-2026-95692, CVE-2026-107496, CVE-2026-121482, CVE-2026-84786, CVE-2026-95691, CVE-2026-88823, CVE-2026-107493 (OpenSSL, High) | `libssl3t64` 3.5.9-1~deb13u1 in the distroless runtime base, in both images | 2027-01-04 | Debian fixed all nine in 3.5.10-1~deb13u1. No distroless `nodejs24-debian13` build carried that version on 2026-12-05. Node's official binary bundles its own OpenSSL and does not load the image's `libssl3`. The owner chose a dated exemption over waiting for the first two (2026-12-04), and widened it, with the same expiry, to the seven Grype's database listed on 2026-12-05. Three checks on 2026-12-05 found no patched distroless build, and the owner extended all nine from 2026-12-18 to 2027-01-04 the same day. The entries go with the base bump to 3.5.10 |
+From 2026-12-04 to 2026-12-07 nine High OpenSSL CVEs in the distroless base's
+`libssl3t64` 3.5.9-1~deb13u1 were exempted (CVE-2026-107494, CVE-2026-124709,
+CVE-2026-95692, CVE-2026-107496, CVE-2026-121482, CVE-2026-84786,
+CVE-2026-95691, CVE-2026-88823, CVE-2026-107493): Debian had fixed them in
+3.5.10-1~deb13u1, and no distroless `nodejs24-debian13` build carried it. A
+weekly check found the patched base on 2026-12-07; both images moved to it and
+the entries were removed.
 
 For libzstd1 (#51) and for 0.17.0's libc6 the owner chose to wait for the
 patched base instead. Neither left an exemption.

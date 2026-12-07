@@ -4,40 +4,5 @@
 # granted for, so a base bump that fixes it makes the rule match nothing.
 # `packages/scanner/tests/deploy-templates.test.ts` fails CI when an id here has
 # no entry in `.trivyignore.yaml`, or when that entry has expired.
-ignore:
-  - vulnerability: CVE-2026-107494
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-124709
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-95692
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-107496
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-121482
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-84786
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-95691
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-88823
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
-  - vulnerability: CVE-2026-107493
-    package:
-      name: libssl3t64
-      version: 3.5.9-1~deb13u1
+# None in force; see `.trivyignore.yaml`.
+ignore: []

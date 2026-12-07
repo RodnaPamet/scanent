@@ -81,7 +81,7 @@ RUN --mount=type=secret,id=ca,required=false \
 # nothing to remove and nothing to start besides `node`. The same Node major as
 # the build stage; only compiled JavaScript crosses between the two, so the
 # C library of each stage is its own affair.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
 
 # The base keeps `node` at /nodejs/bin, off the default path. The Compose
 # overlay and the chart start the egress proxy as `node <file>`, and so does
