@@ -69,5 +69,11 @@ hybrid ids, signed with Ed25519 and ML-DSA-65 when the key file also holds an
 ML-DSA-65 key; no fixture holds one, because the test verifies each run with
 the one key in `public-key.txt`.
 
+`0.20.1` was made from the commit that raises the version to 0.20.1, with an
+Ed25519 key alone, as 0.20.0's was. Nothing the scanner reads or writes changed
+from 0.20.0: its run has the same nine files, and only the version and the
+manifest hash in them moved. The release moves the image's runtime base to a
+distroless build with a patched `libssl3t64`.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
