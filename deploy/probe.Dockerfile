@@ -62,7 +62,7 @@ RUN mkdir -p /out/node_modules/@rodnapamet/scanent-contract /out/packages/probe 
 # ─── Stage 2: the runtime ───
 # The read-only image's distroless base: the Node binary, its C library, the CA
 # bundle and a time-zone database. No shell and no package manager.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
 
 ENV PATH=/nodejs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
