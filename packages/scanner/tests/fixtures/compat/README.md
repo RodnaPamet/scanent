@@ -75,5 +75,12 @@ from 0.20.0: its run has the same nine files, and only the version and the
 manifest hash in them moved. The release moves the image's runtime base to a
 distroless build with a patched `libssl3t64`.
 
+`0.21.0` was made from the commit that raises the version to 0.21.0, with an
+Ed25519 key alone, as 0.20.1's was. Its run has the same nine files as
+0.20.1's, and only the version and the manifest hash in them moved: the
+requests 0.21.0 adds are `doctor`'s write checks, which a scan never sends.
+Its doctor report has the same members; the offline example's `code` source
+has no write check of its own, so its checks are 0.20.1's.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

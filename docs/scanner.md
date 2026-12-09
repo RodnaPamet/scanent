@@ -1679,6 +1679,15 @@ any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
 
+**`doctor` reaches two more hosts, from 0.21.0.** Its write checks ask
+`management.azure.com` (a vault source with `vaultResourceIds`) and
+`cloudresourcemanager.googleapis.com` (every `gcp-sa` source). A scan reaches
+neither. `scanent hosts --format egress-allow` lists them, under the purpose
+`preflight` in `--format json`, so a deployment whose `EGRESS_ALLOW` must
+equal that line adds them. Behind an allowlist that does not, the two checks
+report NOT_OBSERVABLE, and nothing else changes. A `gcp-sa` project whose
+Cloud Resource Manager API is off reports NOT_OBSERVABLE too, and says so.
+
 **Node 24.7 is the floor, from 0.20.0.** The image runs Node 24 and is not
 affected. Running the packages on Node 22 is no longer supported: every
 package's `engines` says `>=24.7`, CI no longer runs Node 22, and ML-DSA-65

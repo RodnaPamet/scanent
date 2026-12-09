@@ -81,9 +81,14 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * version moved, and so did the manifest hash. 0.20.1: nothing the scanner
  * reads or reports changed. The image's runtime base moves to the distroless
  * build whose libssl3t64 is 3.5.10-1~deb13u1 (nine High OpenSSL CVEs); the
- * version names the image, so the manifest hash moved with it.
+ * version names the image, so the manifest hash moved with it. 0.21.0:
+ * `doctor` asks whether each Okta, Key Vault and Google credential can write
+ * (the Okta token user's roles, a vault's management-plane permissions, a
+ * `testIamPermissions` POST). The requests are `preflightOnly`, so a scan
+ * sends none of them, and the POST is a family of its own
+ * (`testsPermissions`). The surface gained them, so the manifest hash moved.
  */
-export const SCANNER_VERSION = '0.20.1';
+export const SCANNER_VERSION = '0.21.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';
