@@ -21,6 +21,7 @@ import {
     isDeclaredRegisterExchange,
     isDeclaredRegisterMessage,
     isDeclaredRequest,
+    isDeclaredPermissionTest,
     isDeclaredTokenExchange,
     SCANNER_SURFACE,
 } from '../../src/scanner-surface';
@@ -69,6 +70,7 @@ export type RequestClass =
     | 'REGISTER_MESSAGE'
     | 'REGISTER_EXCHANGE'
     | 'INGEST_POST'
+    | 'PERMISSION_TEST'
     | 'UNDECLARED';
 
 /** The hosts one configuration names, for the surface entries whose host is not fixed by kind. */
@@ -159,6 +161,19 @@ export function classifyRequest(req: RecordedRequest, hosts: ConfiguredHosts): R
     for (const send of surface.sends) {
         if (req.method === send.method && req.origin === hosts.inflectOrigin && matchesTemplate(send.path, req.pathname)) return 'INGEST_POST';
     }
+    for (const test of surface.testsPermissions) {
+        // `{project}:testIamPermissions` is one segment: the project is the part before the colon.
+        const m = /^\/v1\/projects\/([^/:]+):testIamPermissions$/.exec(req.pathname);
+        if (
+            req.method === test.method &&
+            req.origin === test.origin &&
+            m !== null &&
+            matchesTemplate(test.path.replace(':testIamPermissions', ''), req.pathname.replace(':testIamPermissions', '')) &&
+            isDeclaredPermissionTest(req.body ?? '')
+        ) {
+            return 'PERMISSION_TEST';
+        }
+    }
     return 'UNDECLARED';
 }
 
@@ -171,6 +186,7 @@ export const NON_GET_CLASSES: ReadonlySet<RequestClass> = new Set<RequestClass>(
     ...(sendsOtherThanGet(SCANNER_SURFACE.lists) ? (['MCP_MESSAGE'] as const) : []),
     ...(sendsOtherThanGet(SCANNER_SURFACE.readsRegister) ? (['REGISTER_MESSAGE', 'REGISTER_EXCHANGE'] as const) : []),
     ...(sendsOtherThanGet(SCANNER_SURFACE.sends) ? (['INGEST_POST'] as const) : []),
+    ...(sendsOtherThanGet(SCANNER_SURFACE.testsPermissions) ? (['PERMISSION_TEST'] as const) : []),
 ]);
 
 /**

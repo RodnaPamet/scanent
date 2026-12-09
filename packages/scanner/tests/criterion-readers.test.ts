@@ -64,6 +64,8 @@ const SOURCE_FILES: Readonly<Record<string, HarnessSourceKind>> = {
 };
 /** Readers no configuration selects: no run can have one, so the table does not list them. */
 const NOT_CONFIGURABLE = ['openshell.ts'];
+/** Not readers: a helper both Okta readers share for the doctor's write check. It reports no verdict. */
+const NOT_READERS = ['okta-roles.ts'];
 /** Readers of another scanner: they report applications, never an agent's verdict, so the table does not list them. */
 const OTHER_SCANNERS: Readonly<Record<string, string>> = {
     'entra-integrations.ts': 'entra-integrations',
@@ -116,13 +118,13 @@ const kindsWith = (pick: 'reportedBy' | 'metBy', kind: string): string[] =>
 describe('1. and 2. the table is what each source\'s code can report', () => {
     it('covers every reader file there is', () => {
         const files = fs.readdirSync(SOURCES_DIR).filter((name) => name.endsWith('.ts')).sort();
-        expect(files).toEqual([...Object.keys(SOURCE_FILES), ...NOT_CONFIGURABLE, ...Object.keys(OTHER_SCANNERS)].sort());
+        expect(files).toEqual([...Object.keys(SOURCE_FILES), ...NOT_CONFIGURABLE, ...NOT_READERS, ...Object.keys(OTHER_SCANNERS)].sort());
         // And every kind the contract has, once.
         expect(sorted(Object.values(SOURCE_FILES))).toEqual(sorted(SOURCE_KINDS));
     });
 
     it('a reader of another scanner names no criterion at all', () => {
-        for (const file of Object.keys(OTHER_SCANNERS)) {
+        for (const file of [...Object.keys(OTHER_SCANNERS), ...NOT_READERS]) {
             const { named, meetsByVariable } = staticVerdictsOf(path.join(SOURCES_DIR, file));
             expect([file, [...named], meetsByVariable]).toEqual([file, [], false]);
         }

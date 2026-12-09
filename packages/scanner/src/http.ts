@@ -126,6 +126,61 @@ export interface RegisterReadWire {
     read(target: RegisterTarget): Promise<unknown>;
 }
 
+/**
+ * Google's permission test: which of a FIXED list of write permissions the
+ * scanner's own identity holds on one project. `testIamPermissions` is a POST
+ * by protocol and changes nothing; Google requires no permission to call it,
+ * and it answers only with the subset of the asked list the caller holds.
+ *
+ * The wire has one function and no method, URL or body parameter: the origin,
+ * the path template and the list are this module's constants, so a source
+ * holding it can ask exactly this one question and nothing else. Only the
+ * doctor's preflight asks it; a scan never does.
+ */
+export interface PermissionTestWire {
+    /** The permissions of `GCP_WRITE_PERMISSIONS` the token's identity holds on `project`, sorted. Throws `SourceReadError`. */
+    gcpProjectWritePermissions(project: string, token: string): Promise<readonly string[]>;
+}
+
+/**
+ * What a SCAN holds in place of the permission test: it asks nothing and
+ * refuses. The test is a preflight question, so a scan's sources are handed a
+ * wire that cannot send it, rather than trusted not to.
+ */
+export const NO_PERMISSION_TEST: PermissionTestWire = Object.freeze({
+    gcpProjectWritePermissions(): Promise<readonly string[]> {
+        return Promise.reject(new Error('a scan does not test permissions'));
+    },
+});
+
+/** Cloud Resource Manager, where a project's permission test is answered. */
+export const GCP_RESOURCE_MANAGER_ORIGIN = 'https://cloudresourcemanager.googleapis.com';
+/** The permission test's path; `{project}` is one project id. */
+export const GCP_PERMISSION_TEST_PATH = '/v1/projects/{project}:testIamPermissions';
+/** A project id, as Google spells it. Checked before it is put in a path. */
+const GCP_PROJECT = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+
+/**
+ * The write permissions asked about: each would let the identity change the
+ * service accounts this scanner reads, mint a credential for one, act as one,
+ * or widen its own grant. `roles/iam.serviceAccountViewer` holds none of them.
+ * Sorted; the surface declares the list, so a change to it moves the hash.
+ */
+export const GCP_WRITE_PERMISSIONS = [
+    'iam.roles.create',
+    'iam.roles.update',
+    'iam.serviceAccountKeys.create',
+    'iam.serviceAccountKeys.delete',
+    'iam.serviceAccounts.actAs',
+    'iam.serviceAccounts.create',
+    'iam.serviceAccounts.delete',
+    'iam.serviceAccounts.getAccessToken',
+    'iam.serviceAccounts.setIamPolicy',
+    'iam.serviceAccounts.signBlob',
+    'iam.serviceAccounts.update',
+    'resourcemanager.projects.setIamPolicy',
+] as const;
+
 /** The one tool the scanner may call, on its own tenant's `/api/mcp`, and no other. */
 export const HARNESS_REGISTER_TOOL = 'get_harness_register';
 
@@ -469,6 +524,7 @@ export function createSourceWire(
     readonly mcp: McpListingWire;
     readonly register: RegisterReadWire;
     readonly openshell: OpenShellReadWire;
+    readonly permissions: PermissionTestWire;
 } {
     const responseCap = caps.response ?? MAX_RESPONSE_BYTES;
     const charge = budget(caps.source ?? MAX_SOURCE_BYTES);
@@ -757,7 +813,42 @@ export function createSourceWire(
         },
     };
 
-    return { http, tokens, mcp, register, openshell };
+    const permissions: PermissionTestWire = {
+        async gcpProjectWritePermissions(project, token) {
+            if (!GCP_PROJECT.test(project)) throw new SourceReadError('UNPARSEABLE', 'a project that is not a project id');
+            const url = `${GCP_RESOURCE_MANAGER_ORIGIN}${GCP_PERMISSION_TEST_PATH.replace('{project}', project)}`;
+            try {
+                const res = await t.fetchImpl(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ permissions: [...GCP_WRITE_PERMISSIONS] }),
+                    redirect: 'error',
+                    signal: AbortSignal.timeout(remaining(t)),
+                });
+                if (!res.ok) {
+                    await res.body?.cancel();
+                    throw new SourceReadError(reasonForStatus(res.status, res.headers), `the permission test answered HTTP ${res.status}`, res.status);
+                }
+                const body = parseJson(await readCapped(res, 64 * 1024, charge)) as { permissions?: unknown } | null;
+                if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+                    throw new SourceReadError('PAGINATION_TORN', 'the permission test answered something other than an object');
+                }
+                // An identity holding none of them gets an empty object: no `permissions` member at all.
+                const held = body.permissions === undefined ? [] : body.permissions;
+                if (!Array.isArray(held) || !held.every((p): p is string => typeof p === 'string')) {
+                    throw new SourceReadError('PAGINATION_TORN', 'the permission test answered a malformed list');
+                }
+                // Only what was asked is believed: an answer naming anything else is not this question's answer.
+                const asked: readonly string[] = GCP_WRITE_PERMISSIONS;
+                if (!held.every((p) => asked.includes(p))) throw new SourceReadError('PAGINATION_TORN', 'the permission test named a permission it was not asked about');
+                return [...new Set(held)].sort();
+            } catch (err) {
+                throw classifyThrow(err);
+            }
+        },
+    };
+
+    return { http, tokens, mcp, register, openshell, permissions };
 }
 
 /**

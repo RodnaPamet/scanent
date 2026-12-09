@@ -369,19 +369,22 @@ describe('5. the declared surface', () => {
         // contract id it names, and no request. The integrations scanner then joined the one surface
         // (its reads, its token exchange, and the scanners in place of the one contract id). Put those
         // back, and 0.16.0's second post (the integrations report's ingest, each send naming its report),
-        // and the surface is, to the byte, the one from before outputs existed: nothing else was
-        // added to it, by outputs or by anything since.
+        // and the doctor's write checks (#19: the reads marked `preflightOnly`, and the permission
+        // test), and the surface is, to the byte, the one from before outputs existed: nothing else
+        // was added to it, by outputs or by anything since.
         expect(SCANNER_SURFACE.version).toBe('0.20.1');
         expect(SCANNER_SURFACE.scanners.map((s) => [s.id, s.contract])).toEqual([
             ['agents', 'inflect-agent-harness/4'],
             ['integrations', 'scanent-integrations/1'],
         ]);
-        const { scanners: _scanners, ...surface } = SCANNER_SURFACE;
+        const { scanners: _scanners, testsPermissions: _testsPermissions, ...surface } = SCANNER_SURFACE;
         const withoutGrants = {
             ...surface,
             version: '0.12.0',
             contract: 'inflect-agent-harness/3',
-            reads: SCANNER_SURFACE.reads.filter((r) => r.source !== 'entra-integrations' && r.source !== 'okta-integrations' && r.source !== 'github-integrations'),
+            reads: SCANNER_SURFACE.reads.filter(
+                (r) => r.source !== 'entra-integrations' && r.source !== 'okta-integrations' && r.source !== 'github-integrations' && !('preflightOnly' in r),
+            ),
             sends: SCANNER_SURFACE.sends.filter((send) => send.report === 'agents').map(({ method, path }) => ({ method, path })),
             authenticates: SCANNER_SURFACE.authenticates
                 .filter((entry) => entry.product !== 'entra-integrations')

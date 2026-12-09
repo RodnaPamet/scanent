@@ -29,6 +29,7 @@ import {
     OKTA_ORG,
     OKTA_TOKEN_VALUE,
     VAULT,
+    VAULT_RESOURCE_ID,
     type Fakes,
 } from './agent-harness-source-fakes';
 
@@ -140,7 +141,7 @@ export function fullEstateConfig(outDir: string): Record<string, unknown> {
         sources: [
             { kind: 'entra-sp', directoryId: ENTRA_DIRECTORY_ID, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'ENTRA_CLIENT_SECRET' },
             { kind: 'okta-app', orgUrl: OKTA_ORG, apiTokenEnv: 'OKTA_API_TOKEN' },
-            { kind: 'vault', product: 'azure-key-vault', vaultUrls: [VAULT], directoryTenantId: AZURE_TENANT, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'AZURE_CLIENT_SECRET' },
+            { kind: 'vault', product: 'azure-key-vault', vaultUrls: [VAULT], directoryTenantId: AZURE_TENANT, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'AZURE_CLIENT_SECRET', vaultResourceIds: [VAULT_RESOURCE_ID] },
             { kind: 'cicd', product: 'github-actions', repositories: [GITHUB_REPO], tokenEnv: 'GITHUB_READ_TOKEN' },
             { kind: 'gcp-sa', product: 'gcp-iam', projects: [GCP_PROJECT], keyEnv: 'GCP_SCANNER_KEY' },
             { kind: 'runtime', product: 'langsmith', endpoint: { cloud: 'us' }, apiKeyEnv: 'LANGSMITH_API_KEY', workspaceId: LANGSMITH_WORKSPACE_ID },

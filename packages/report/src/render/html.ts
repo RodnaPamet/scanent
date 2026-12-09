@@ -67,6 +67,7 @@ import { PAGE_SCRIPT } from './page-script';
 import { cspHashSource } from './sha256';
 import {
     CAVEATS,
+    sourceCaveats,
     CELL_STYLE,
     ESTATE_REGISTRATION_TEXT,
     fixed,
@@ -609,10 +610,10 @@ ${body}
 }
 
 /** The statements every rendering closes with: what the results do not say. */
-function limits(): SafeHtml {
+function limits(r: LocalResults): SafeHtml {
     return html`<section id="limits" aria-labelledby="limits-h">
 <h2 id="limits-h">What this page does not say</h2>
-<ul>${CAVEATS.map((c) => html`<li>${c}</li>`)}</ul>
+<ul>${[...CAVEATS, ...sourceCaveats(r.sources)].map((c) => html`<li>${c}</li>`)}</ul>
 </section>`;
 }
 
@@ -918,7 +919,7 @@ export function renderSummaryHtml(results: LocalResults, context: SummaryContext
               ...integrationsSections,
               ...(r.inventory === null ? [] : [['inventory', 'Inventory', inventory(r)] as const]),
               ['provenance', 'Provenance', provenance(r)],
-              ['limits', 'Limits', limits()],
+              ['limits', 'Limits', limits(r)],
           ]
         : [
               ['completeness', 'Completeness', completeness(r)],
@@ -937,7 +938,7 @@ export function renderSummaryHtml(results: LocalResults, context: SummaryContext
               ...integrationsSections,
               ...(r.inventory === null ? [] : [['inventory', 'Inventory', inventory(r)] as const]),
               ['provenance', 'Provenance', provenance(r)],
-              ['limits', 'Limits', limits()],
+              ['limits', 'Limits', limits(r)],
           ];
     // The interactive view goes after what could not be read and what could
     // not be evidenced, so a reader meets those first with or without it.

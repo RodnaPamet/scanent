@@ -34,6 +34,26 @@ export const AZURE_CLIENT_ID = '11111111-2222-3333-4444-555555555555';
 export const AZURE_CLIENT_SECRET_VALUE = 'fake-azure-client-secret-value-4a';
 export const AZURE_ACCESS_TOKEN_VALUE = 'fake-azure-access-token-value-4a';
 export const VAULT = 'https://acme-agents.vault.azure.net';
+/** The vault's Azure Resource Manager id, for the doctor's write check. */
+export const VAULT_RESOURCE_ID = '/subscriptions/2c0b2c0b-0000-4000-8000-000000000019/resourceGroups/rg-agents/providers/Microsoft.KeyVault/vaults/acme-agents';
+export const ARM = 'https://management.azure.com';
+/** The application's object id, carried in the ARM token's `oid` claim. */
+export const AZURE_APP_OBJECT_ID = 'c0000019-0000-4000-8000-000000000019';
+/** The token the identity platform issues for ARM: a JWT shape, so the reader can find its own `oid`. */
+export const ARM_ACCESS_TOKEN_VALUE = `e30.${Buffer.from(JSON.stringify({ oid: AZURE_APP_OBJECT_ID })).toString('base64url')}.fake-arm-signature-19`;
+/** What `Key Vault Reader` grants, as ARM reports a caller's effective permissions on a vault. */
+export const KEY_VAULT_READER_PERMISSIONS = {
+    value: [
+        {
+            actions: ['Microsoft.Authorization/*/read', 'Microsoft.Insights/alertRules/*', 'Microsoft.Resources/deployments/*', 'Microsoft.Resources/subscriptions/resourceGroups/read', 'Microsoft.Support/*', 'Microsoft.KeyVault/checkNameAvailability/read', 'Microsoft.KeyVault/deletedVaults/read', 'Microsoft.KeyVault/locations/*/read', 'Microsoft.KeyVault/vaults/*/read', 'Microsoft.KeyVault/operations/read'],
+            notActions: [],
+            dataActions: ['Microsoft.KeyVault/vaults/*/read', 'Microsoft.KeyVault/vaults/secrets/readMetadata/action'],
+            notDataActions: [],
+        },
+    ],
+};
+/** Google's resource manager, which answers the permission test. */
+export const GCP_RESOURCE_MANAGER = 'https://cloudresourcemanager.googleapis.com';
 /** What `GET {vault}/secrets/{name}` would return — the value the scanner must never read. */
 export const VAULT_SECRET_VALUE = 'fake-vault-secret-value-never-read-4a';
 export const OKTA_CLIENT_SECRET_VALUE = 'fake-okta-client-secret-never-read-4a';
@@ -494,7 +514,12 @@ export interface OktaFixture {
     tokens: unknown[][];
     /** The id `GET /api/v1/api-tokens/current` answers: the token the scanner reads with. */
     currentTokenId: string;
+    /** The token user's role assignments, as `GET /api/v1/users/{id}/roles` lists them. Absent: Read-only Administrator only. */
+    roles?: unknown[];
 }
+
+/** The user the scanner's own token acts as, when its token is not in the listing. */
+export const OKTA_TOKEN_USER = '00uScannerReader1';
 
 /** What an Okta grant names and a report must never carry: who consented, and the grant's own client and issuer. */
 export const OKTA_GRANT_MARKERS = {
@@ -909,8 +934,14 @@ export function createSourceFakes(opts: {
             }
             if (u.pathname === '/api/v1/api-tokens') return page(okta.tokens, u, u.origin);
             if (u.pathname === '/api/v1/api-tokens/current') {
-                const own = okta.tokens.flat().find((t) => (t as { id?: string }).id === okta.currentTokenId);
-                return json(own ?? { id: okta.currentTokenId });
+                const own = okta.tokens.flat().find((t) => (t as { id?: string }).id === okta.currentTokenId) as { userId?: unknown } | undefined;
+                return json({ id: okta.currentTokenId, userId: OKTA_TOKEN_USER, ...own });
+            }
+            const roles = /^\/api\/v1\/users\/([^/]+)\/roles$/.exec(u.pathname);
+            if (roles !== null) {
+                const own = okta.tokens.flat().find((t) => (t as { id?: string }).id === okta.currentTokenId) as { userId?: unknown } | undefined;
+                if (roles[1] !== (own?.userId ?? OKTA_TOKEN_USER)) return json({ errorCode: 'E0000006' }, 403);
+                return json(okta.roles ?? [{ id: 'ra1ReadOnly', type: 'READ_ONLY_ADMIN', label: 'Read-only Administrator', status: 'ACTIVE', assignmentType: 'USER' }]);
             }
             // The endpoint a reader must never call: Okta returns client secrets here.
             if (/^\/api\/v1\/apps\/[^/]+\/credentials\/secrets$/.test(u.pathname)) {
@@ -930,12 +961,26 @@ export function createSourceFakes(opts: {
             }
             // One token per audience, as the platform issues them: a Key Vault
             // token is refused by Graph, and the reverse.
-            const graphScope = form.get('scope') === 'https://graph.microsoft.com/.default';
+            const scope = form.get('scope');
             return json({
                 token_type: 'Bearer',
                 expires_in: 3599,
-                access_token: graphScope ? GRAPH_ACCESS_TOKEN_VALUE : AZURE_ACCESS_TOKEN_VALUE,
+                access_token: scope === 'https://graph.microsoft.com/.default' ? GRAPH_ACCESS_TOKEN_VALUE : scope === `${ARM}/.default` ? ARM_ACCESS_TOKEN_VALUE : AZURE_ACCESS_TOKEN_VALUE,
             });
+        }
+        // ── Azure Resource Manager: the vault and the caller's permissions on it ──
+        if (u.origin === ARM) {
+            if (headers.get('authorization') !== `Bearer ${ARM_ACCESS_TOKEN_VALUE}`) return json({ error: { code: 'InvalidAuthenticationToken' } }, 401);
+            if (method !== 'GET') return json({ error: { code: 'MethodNotAllowed' } }, 405);
+            if (u.pathname === VAULT_RESOURCE_ID) return json({ id: VAULT_RESOURCE_ID, properties: { enableRbacAuthorization: true } });
+            if (u.pathname === `${VAULT_RESOURCE_ID}/providers/Microsoft.Authorization/permissions`) return json(KEY_VAULT_READER_PERMISSIONS);
+            return json({ error: { code: 'ResourceNotFound' } }, 404);
+        }
+        // ── Google's permission test: the fixture's service account holds none of the write permissions ──
+        if (u.origin === GCP_RESOURCE_MANAGER) {
+            if (method !== 'POST' || !/^\/v1\/projects\/[a-z][a-z0-9-]+:testIamPermissions$/.test(u.pathname)) return json({ error: { status: 'NOT_FOUND' } }, 404);
+            if (!/^Bearer \S+$/.test(headers.get('authorization') ?? '')) return json({ error: { status: 'UNAUTHENTICATED' } }, 401);
+            return json({});
         }
         // ── Microsoft Graph ──
         if (u.origin === GRAPH) {

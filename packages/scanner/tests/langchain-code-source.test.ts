@@ -62,7 +62,7 @@ async function agentsIn(...trees: Readonly<Record<string, string>>[]) {
 }
 
 /** A wire that fails the test if the code source ever touches it. */
-const NO_WIRE: Pick<SourceContext, 'http' | 'tokens' | 'mcp' | 'register' | 'openshell'> = {
+const NO_WIRE: Pick<SourceContext, 'http' | 'tokens' | 'mcp' | 'register' | 'openshell' | 'permissions'> = {
     http: {
         getJson: async () => {
             throw new Error('the code source makes no request');
@@ -107,6 +107,11 @@ const NO_WIRE: Pick<SourceContext, 'http' | 'tokens' | 'mcp' | 'register' | 'ope
         },
         getProviderProfile: async () => {
             throw new Error('the code source reads no OpenShell gateway');
+        },
+    },
+    permissions: {
+        gcpProjectWritePermissions: async () => {
+            throw new Error('the code source tests no permission');
         },
     },
 };

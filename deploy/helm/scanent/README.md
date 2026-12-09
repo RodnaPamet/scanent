@@ -110,7 +110,7 @@ each on port 443. For the `everything` example they are:
 | `vault` | `acme-agents.vault.azure.net`, `login.microsoftonline.com` |
 | `okta-app` | `acme.okta.com` |
 | `cicd` | `api.github.com` |
-| `gcp-sa` | `iam.googleapis.com`, `oauth2.googleapis.com` |
+| `gcp-sa` | `cloudresourcemanager.googleapis.com`, `iam.googleapis.com`, `oauth2.googleapis.com` |
 | `runtime` | `eu.api.smith.langchain.com` |
 | `mcp` | `mcp.acme.example` |
 | `code` | none |

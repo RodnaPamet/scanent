@@ -30,10 +30,17 @@ describe('docs/network-and-permissions.md', () => {
         expect(renderNetworkAndPermissionsMarkdown()).toBe(rendered);
     });
 
-    it('names every read path, with its method', () => {
+    it('names every read path, with its method; a write check\'s with its host, under "Write check"', () => {
         for (const read of SCANNER_SURFACE.reads) {
-            for (const path of read.paths) expect(rendered).toContain(`| ${read.method} | \`${path}\` |`);
+            const preflight = 'preflightOnly' in read;
+            const host = 'origin' in read ? `\`${new URL((read as { origin: string }).origin).hostname}\`` : 'the configured host';
+            for (const path of read.paths) expect(rendered).toContain(preflight ? `| ${read.method} | ${host} | \`${path}\` |` : `| ${read.method} | \`${path}\` |`);
         }
+        for (const test of SCANNER_SURFACE.testsPermissions) {
+            expect(rendered).toContain(`| ${test.method} | \`${new URL(test.origin).hostname}\` | \`${test.path}\` |`);
+            for (const permission of test.permissions) expect(rendered).toContain(`\`${permission}\``);
+        }
+        expect(rendered.split('**Write check.**').length - 1).toBe(4);
     });
 
     it('names every token exchange, every message, the register tool, the post and the egress proof', () => {

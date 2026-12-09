@@ -125,11 +125,11 @@ runs nothing it reads and touches no live system
 - **Tool call counts are not reported.** The contract has a member for them;
   the scanner does not fill it (`packages/scanner/src/source.ts`).
 - **Write-access checks are partial.** `doctor` can tell that a credential
-  can write for Entra (from the roles in its token) and for a GitHub classic
-  token. For Okta, Azure Key Vault, Google Cloud, LangSmith and MCP servers
-  it reports the check as not observable. For Okta, Key Vault and Google,
-  seeing the grant would need one more declared read or a request that is not
-  a read (issue 19).
+  can write for Entra (from the roles in its token), a GitHub classic token,
+  Okta (the token user's roles), Azure Key Vault (with `vaultResourceIds`)
+  and Google Cloud (Google's permission test). For LangSmith, MCP servers, a
+  fine-grained GitHub token and the GitHub integrations reader it reports the
+  check as not observable.
 - **An incomplete scan exits 0 by default.** `--strict` opts in to a non-zero
   exit. Changing the default is an open decision (issue 19).
 

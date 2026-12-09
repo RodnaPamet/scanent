@@ -225,7 +225,8 @@ describe('the access guide', () => {
             vault: ['acme-agents.vault.azure.net', 'login.microsoftonline.com'],
             'okta-app': ['acme.okta.com'],
             cicd: ['api.github.com'],
-            'gcp-sa': ['iam.googleapis.com', 'oauth2.googleapis.com'],
+            // The permission test's host is the doctor's: listed, so a firewall opened from this table lets doctor check.
+            'gcp-sa': ['cloudresourcemanager.googleapis.com', 'iam.googleapis.com', 'oauth2.googleapis.com'],
             runtime: ['eu.api.smith.langchain.com'],
             mcp: ['mcp.acme.example'],
             code: [],

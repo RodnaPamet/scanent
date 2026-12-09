@@ -11,7 +11,7 @@ No. In the systems it reads, the scanner can only ask to read. The part of
 the program that talks to a system has one operation, "get", and no way to
 send a change.
 
-Three things are not plain reads, and none of them changes anything:
+Four things are not plain reads, and none of them changes anything:
 
 - **Signing in.** For Microsoft and Google, the scanner first exchanges its
   credential for a short-lived token. That is how those systems work.
@@ -19,6 +19,10 @@ Three things are not plain reads, and none of them changes anything:
   messages that open a session and ask for the list. It never calls a tool.
 - **Sending the report to an Inflect tenant.** Only if you set that up. It is
   off otherwise.
+- **Asking Google what the scanner may do.** Only the check step does this,
+  for Google Cloud: it asks Google which of a fixed list of change permissions
+  the scanner's own account holds. Google answers the question without needing
+  any permission, and nothing changes.
 
 Two things do change, and both are yours:
 
@@ -204,9 +208,10 @@ takes an administrator on your side, once.
 granted.
 
 The check step warns you when it can tell that a credential is able to change
-things. It can tell for Microsoft Entra ID, for an older kind of GitHub
-token, and for code folders. For the other systems it says "not observable"
-and tells you what to confirm in that system's own administration.
+things. It can tell for Microsoft Entra ID, Okta, Google Cloud, Azure Key
+Vault (when you give each vault's resource id), an older kind of GitHub token,
+and code folders. For the other systems it says "not observable" and tells you
+what to confirm in that system's own administration.
 
 ## How much load does it put on our systems?
 

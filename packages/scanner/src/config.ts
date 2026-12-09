@@ -44,7 +44,7 @@ import { DEFAULT_UNUSED_DAYS, MAX_UNUSED_DAYS, MIN_UNUSED_DAYS } from '@rodnapam
 
 import { customerOriginProblem, parsePrivateCidrAllowlist } from './customer-host';
 import { httpsOrigin } from './http';
-import { AZURE_KEY_VAULT_HOST_SUFFIX } from './sources/azure-key-vault';
+import { AZURE_KEY_VAULT_HOST_SUFFIX, AZURE_KEY_VAULT_RESOURCE_ID } from './sources/azure-key-vault';
 import { GCP_PROJECT_ID } from './sources/gcp-service-accounts';
 import { GITHUB_REPOSITORY } from './sources/github-actions';
 import {
@@ -87,8 +87,36 @@ const AzureKeyVaultSourceConfigSchema = z
         clientSecretEnv: envName,
         principalTag: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/).default('inflect-principal'),
         ownerTag: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/).default('owner'),
+        /**
+         * Optional: each vault's Azure Resource Manager id, so that `doctor`
+         * can read what the application may do on the vault (its effective
+         * permissions, and the vault's access policies) and say whether it can
+         * write. Nothing is read with it during a scan. A vault named here must
+         * be one of `vaultUrls`; a vault without one is reported as not
+         * observable.
+         */
+        vaultResourceIds: z.array(z.string().regex(AZURE_KEY_VAULT_RESOURCE_ID, 'a Key Vault resource id')).max(20).optional(),
     })
-    .strict();
+    .strict()
+    .superRefine((s, ctx) => {
+        // The refinement can run beside a URL the field itself refused: an unparseable one names no vault.
+        const names = new Set(
+            s.vaultUrls.flatMap((u) => {
+                try {
+                    return [new URL(u).hostname.split('.')[0].toLowerCase()];
+                } catch {
+                    return [];
+                }
+            }),
+        );
+        const seen = new Set<string>();
+        for (const [i, id] of (Array.isArray(s.vaultResourceIds) ? s.vaultResourceIds : []).entries()) {
+            const name = typeof id === 'string' ? (id.split('/').pop()?.toLowerCase() ?? '') : '';
+            if (!names.has(name)) ctx.addIssue({ code: 'custom', path: ['vaultResourceIds', i], message: 'names a vault that is not one of vaultUrls' });
+            if (seen.has(name)) ctx.addIssue({ code: 'custom', path: ['vaultResourceIds', i], message: 'names a vault twice' });
+            seen.add(name);
+        }
+    });
 
 const guidString = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
 

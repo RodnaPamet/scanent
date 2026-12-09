@@ -117,7 +117,7 @@ describe.each(ROWS)('$name', ({ name, kind, source }) => {
         expect(recorder.requests.map((r) => classifyRequest(r, hosts))).not.toContain('INGEST_POST');
     });
 
-    it('the preflight: the same holds, and it asks for nothing the scan read does not', async () => {
+    it('the preflight: the same holds, and beyond the scan read it asks only the declared write checks', async () => {
         const configPath = join(dir, `${name.replace(/[^a-z-]/g, '')}.json`);
         mkdirSync(join(dir, 'out'), { recursive: true, mode: 0o700 });
         writeFileSync(configPath, JSON.stringify(estateConfig([source], { outputs: [{ kind: 'file', dir: join(dir, 'out') }] })), { mode: 0o600 });
@@ -153,12 +153,13 @@ describe.each(ROWS)('$name', ({ name, kind, source }) => {
  * token with each GET and exchange nothing.
  */
 const INTEGRATION_ROWS = [
-    { kind: 'entra-integrations', classes: ['READ', 'TOKEN_EXCHANGE'], signInActivity: { status: 'COMPLETE', rows: 3 } },
-    { kind: 'okta-integrations', classes: ['READ'], signInActivity: { status: 'NOT_READ' } },
-    { kind: 'github-integrations', classes: ['READ'], signInActivity: { status: 'NOT_READ' } },
+    { kind: 'entra-integrations', classes: ['READ', 'TOKEN_EXCHANGE'], signInActivity: { status: 'COMPLETE', rows: 3 }, writeObserved: false },
+    // Okta's write check reads the token user's roles: the fixture's is Read-only Administrator.
+    { kind: 'okta-integrations', classes: ['READ'], signInActivity: { status: 'NOT_READ' }, writeObserved: true },
+    { kind: 'github-integrations', classes: ['READ'], signInActivity: { status: 'NOT_READ' }, writeObserved: false },
 ] as const;
 
-describe.each(INTEGRATION_ROWS)('$kind', ({ kind, classes, signInActivity }) => {
+describe.each(INTEGRATION_ROWS)('$kind', ({ kind, classes, signInActivity, writeObserved }) => {
     const source = INTEGRATIONS_ESTATE_SOURCES[kind];
     const config = parseScannerConfig(estateConfig([ESTATE_SOURCES.code, source]));
     const hosts = configuredHostsOf(config);
@@ -186,7 +187,14 @@ describe.each(INTEGRATION_ROWS)('$kind', ({ kind, classes, signInActivity }) => 
         const report = await runDoctor({ configPath, env: estateEnv(), fetchImpl: recorder.fetchImpl, resolveHost: PUBLIC_RESOLVER, now: () => NOW, nodeVersion: 'v24.1.0', uid: 1000 });
         expect(report.checks.filter((c) => c.status === 'FAIL').map((c) => `${c.scope} ${c.id}`)).toEqual([]);
         expect(report.checks.filter((c) => c.status === 'SKIPPED' && c.cause === 'BLOCKED').map((c) => `${c.scope} ${c.id}`)).toEqual([]);
-        expect(report.checks.filter((c) => c.scope === kind && c.status === 'PASS').map((c) => c.id)).toEqual(['credential.present', 'host.resolves', 'reachable', 'authenticated', 'read.permitted']);
+        expect(report.checks.filter((c) => c.scope === kind && c.status === 'PASS').map((c) => c.id)).toEqual([
+            'credential.present',
+            'host.resolves',
+            'reachable',
+            'authenticated',
+            'read.permitted',
+            ...(writeObserved ? ['write.absent'] : []),
+        ]);
         expect(readOnlyProblems(recorder.requests, hosts)).toEqual([]);
         expect(recorder.requests.length).toBeGreaterThan(0);
         for (const request of recorder.requests) seen.push({ row: kind, via: 'doctor', request, cls: classifyRequest(request, hosts) });
@@ -360,6 +368,10 @@ describe('exhaustiveness', () => {
             }
             if (!seen.some(({ cls }) => cls === 'REGISTER_EXCHANGE')) unsent.push('register exchange');
         }
+        // The permission test, by `doctor` only.
+        for (const test of SCANNER_SURFACE.testsPermissions) {
+            if (!seen.some(({ via, request, cls }) => via === 'doctor' && cls === 'PERMISSION_TEST' && request.origin === test.origin)) unsent.push(`permission test ${test.product}`);
+        }
         // Each declared post by its own path: the agent report's and the integrations report's.
         for (const send of SCANNER_SURFACE.sends) {
             if (!seen.some(({ request, cls }) => cls === 'INGEST_POST' && matchesTemplate(send.path, request.pathname))) unsent.push(`ingest post ${send.path}`);
@@ -368,12 +380,28 @@ describe('exhaustiveness', () => {
         expect([...MCP_MESSAGES]).toEqual([...SCANNER_SURFACE.lists[0].jsonRpc]);
     });
 
+    it('a write check is the doctor\'s: no scan sends the permission test or a read declared for the preflight only', () => {
+        const preflightOnly = SCANNER_SURFACE.reads.filter((r) => 'preflightOnly' in r && r.preflightOnly);
+        const scans = seen.filter((s) => s.via === 'scan');
+        expect(scans.filter((s) => s.cls === 'PERMISSION_TEST')).toEqual([]);
+        const scanned = scans.filter(
+            ({ request, cls }) =>
+                cls === 'READ' &&
+                preflightOnly.some((r) => (r.paths as readonly string[]).some((p) => matchesTemplate(p, request.pathname)) && (!('origin' in r) || r.origin === request.origin)) &&
+                // `/api/v1/api-tokens/current` is the okta-app scan's own read too.
+                !SCANNER_SURFACE.reads.some((r) => !('preflightOnly' in r) && (r.paths as readonly string[]).some((p) => matchesTemplate(p, request.pathname))),
+        );
+        expect(scanned.map((s) => `${s.row} ${s.request.method} ${s.request.pathname}`)).toEqual([]);
+        // And the doctor did ask them: the rows above are not vacuous.
+        expect(seen.some((s) => s.via === 'doctor' && s.cls === 'PERMISSION_TEST')).toBe(true);
+    });
+
     it('no request of any row was a method other than GET or POST, and every POST is of a class the surface lists', () => {
         expect([...new Set(seen.map((s) => s.request.method))].sort()).toEqual(['GET', 'POST']);
         const posts = seen.filter((s) => s.request.method === 'POST');
         expect(posts.length).toBeGreaterThan(0);
         for (const post of posts) expect(NON_GET_CLASSES.has(post.cls)).toBe(true);
-        expect([...NON_GET_CLASSES].sort()).toEqual(['INGEST_POST', 'MCP_MESSAGE', 'REGISTER_EXCHANGE', 'REGISTER_MESSAGE', 'TOKEN_EXCHANGE']);
+        expect([...NON_GET_CLASSES].sort()).toEqual(['INGEST_POST', 'MCP_MESSAGE', 'PERMISSION_TEST', 'REGISTER_EXCHANGE', 'REGISTER_MESSAGE', 'TOKEN_EXCHANGE']);
     });
 
     it('the manifest hash did not move while the rows ran', () => {

@@ -143,6 +143,7 @@ function ctxFor(g: FakeGateway): SourceContext {
         now: () => ASOF.getTime(),
         http: { getJson: refuse('http') as never },
         tokens: { clientCredentials: refuse('tokens') as never, jwtBearer: refuse('tokens') as never },
+        permissions: { gcpProjectWritePermissions: refuse('permissions') as never },
         mcp: { open: refuse('mcp') as never, listTools: refuse('mcp') as never },
         register: { read: refuse('register') as never },
         openshell: g.wire,

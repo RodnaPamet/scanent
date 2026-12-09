@@ -14,7 +14,7 @@ Scanner `inflect-agent-harness-scanner`, version 0.20.1. One image holds 2 scann
 A run reads only the sources its configuration names, and writes one signed report for each scanner
 whose sources it names, all with the same key and the same scan id.
 
-Manifest hash: `sha256:0c872b4a7e22f6132619c8172dc35fce55840c5e626d5ab61e84adc5876d73c7`
+Manifest hash: `sha256:4397030faf7f4c5148b97f17a0438c41fa98296fc52117a419ae3791dfedbaf6`
 
 The hash is SHA-256 over the canonical JSON of the declared surface, every scanner's requests in one.
 A scanner that can reach anything this page does not list has a different hash, and every report it
@@ -27,7 +27,7 @@ signs, of either contract, carries it.
 - **A link to another host or another path is not followed.** A next-page link is used only when it stays on the origin and the path of the listing being read.
 - **Bounded.** At most 4 MiB per response and 64 MiB per source, and one deadline per source (`timeBoxSeconds`). Past a bound the source is reported as not read in full.
 - **No retry.** A request that fails is not sent again in the same scan.
-- **Only GET**, except the requests listed under "Token exchanges", "MCP servers", "The register read" and "The two posts" below.
+- **Only GET**, except the requests listed under "Token exchanges", "MCP servers", "The register read" and "The two posts" below, and Google's permission test, which `doctor` sends for the `gcp-sa` source's write check (its "Write check" table).
 - **No other outbound traffic.** The scanner sends no telemetry and checks for no update. Besides the requests on this page it makes DNS lookups for the hosts it reaches.
 
 To list the hosts one configuration reaches, run `scanent hosts --config <file>`.
@@ -88,6 +88,13 @@ Source kind `vault`. Reads from: each vault you configure, which must be on `*.v
 | GET | `/secrets` | Secret metadata: name, whether enabled, created and expiry dates, tags. The listing carries no value |
 | GET | `/certificates` | Certificate metadata: name, whether enabled, dates, tags |
 
+**Write check.** `doctor` makes these requests to tell whether the credential can write; a scan never does:
+
+| Method | Host | Path | What is kept |
+|---|---|---|---|
+| GET | `management.azure.com` | `/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}` | Whether the vault is authorised by Azure RBAC or by access policies, and the access policies' permissions, to tell whether the application can write. `doctor` reads it, only for a vault named in `vaultResourceIds`; a scan never does |
+| GET | `management.azure.com` | `/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}/providers/Microsoft.Authorization/permissions` | The application's own effective permissions on the vault (action names), judged against a fixed list of write actions. `doctor` reads it, only for a vault named in `vaultResourceIds`; a scan never does |
+
 Before reading, one token exchange: `POST https://login.microsoftonline.com/{directoryTenantId}/oauth2/v2.0/token`. See "Token exchanges".
 
 **Grant asked for.** Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else.
@@ -113,6 +120,12 @@ Source kind `okta-app`. Reads from: the Okta org you configure, which must be on
 | GET | `/api/v1/apps` | OIDC applications: id, sign-on mode, application type, and the owner written in the profile |
 | GET | `/api/v1/api-tokens` | API token metadata: id, the user it belongs to, created and expiry dates. Never a token value, which Okta does not return |
 | GET | `/api/v1/api-tokens/current` | The id of the token the scanner itself reads with, so its own token is not reported as somebody's |
+
+**Write check.** `doctor` makes these requests to tell whether the credential can write; a scan never does:
+
+| Method | Host | Path | What is kept |
+|---|---|---|---|
+| GET | the configured host | `/api/v1/users/{user}/roles` | The administrator roles of the user the scanner's own token acts as, to tell whether the token can write. Role types only; `doctor` reads it, a scan never does |
 
 **Grant asked for.** An SSWS API token created by a user holding the Read-only Administrator role only.
 
@@ -164,6 +177,12 @@ Source kind `gcp-sa`. Reads from: `iam.googleapis.com` (fixed).
 |---|---|---|
 | GET | `/v1/projects/{project}/serviceAccounts` | Service accounts: unique id, e-mail address (to tell account types apart, not reported), whether disabled |
 | GET | `/v1/projects/{project}/serviceAccounts/{account}/keys` | User-managed key metadata: key id and validity dates. Google returns no key material here |
+
+**Write check.** `doctor` makes these requests to tell whether the credential can write; a scan never does:
+
+| Method | Host | Path | What is kept |
+|---|---|---|---|
+| POST | `cloudresourcemanager.googleapis.com` | `/v1/projects/{project}:testIamPermissions` | Which of these permissions the scanner's own identity holds on the project, and nothing else: `iam.roles.create`, `iam.roles.update`, `iam.serviceAccountKeys.create`, `iam.serviceAccountKeys.delete`, `iam.serviceAccounts.actAs`, `iam.serviceAccounts.create`, `iam.serviceAccounts.delete`, `iam.serviceAccounts.getAccessToken`, `iam.serviceAccounts.setIamPolicy`, `iam.serviceAccounts.signBlob`, `iam.serviceAccounts.update`, `resourcemanager.projects.setIamPolicy`. The body names that list and the wire can ask nothing else; Google requires no permission to answer it |
 
 Before reading, one token exchange: `POST https://oauth2.googleapis.com/token`. See "Token exchanges".
 
@@ -305,6 +324,13 @@ Source kind `okta-integrations`. Reads from: the Okta org you configure, which m
 |---|---|---|
 | GET | `/api/v1/apps` | Every application of the org: id, the definition's name key (to leave out Okta's own Admin Console, End-User Dashboard and Browser Plugin, which are counted and not reported), label (kept only when printable and not secret-shaped), status and sign-on mode. No credentials, settings or profile are kept |
 | GET | `/api/v1/apps/{app}/grants` | One application's consent grants: the Okta API scope of each, and whether it is active. Who consented (`userId`), the client id and the issuer are dropped |
+
+**Write check.** `doctor` makes these requests to tell whether the credential can write; a scan never does:
+
+| Method | Host | Path | What is kept |
+|---|---|---|---|
+| GET | the configured host | `/api/v1/api-tokens/current` | The user the scanner's own token acts as, for the write check. `doctor` reads it, a scan never does |
+| GET | the configured host | `/api/v1/users/{user}/roles` | That user's administrator roles, to tell whether the token can write. Role types only; `doctor` reads it, a scan never does |
 
 **Grant asked for.** An SSWS API token created by a user holding the Read-only Administrator role only. It may be the token the okta-app source uses.
 

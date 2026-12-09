@@ -144,7 +144,7 @@ describe('the document', () => {
         const counts = Object.fromEntries((config?.sources ?? []).map((s) => [s.kind, s.counts]));
         expect(counts.mcp).toEqual({ servers: 2 });
         expect(counts.code).toEqual({ roots: 1 });
-        expect(counts.vault).toEqual({ vaultUrls: 1 });
+        expect(counts.vault).toEqual({ vaultUrls: 1, vaultResourceIds: 1 });
         expect(counts.cicd).toEqual({ repositories: 1 });
         expect(counts['okta-app']).toEqual({});
         expect(config?.outputs).toEqual([{ kind: 'file', dir: expect.stringMatching(/^path-[0-9a-f]{8}$/), retainRuns: null }]);

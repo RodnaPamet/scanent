@@ -42,6 +42,7 @@
 import { MAX_AGENTS } from '@rodnapamet/scanent-contract/harness-contract';
 
 import { nextLinkFrom } from '../http';
+import { oktaTokenWriteObservation } from './okta-roles';
 import {
     ageInDays,
     isJsonObject,
@@ -226,11 +227,8 @@ export function oktaSource(opts: OktaSourceOptions): HarnessSource {
                 // The third read the scan makes. A token that may not list API tokens fails here, not at the first scan.
                 // What this cannot show is WHOSE tokens the listing holds: see the access guide's note on Okta.
                 await log.listing('API tokens', hostname, () => ctx.http.getJson(`${origin}${OKTA_READ_PATHS[1]}?limit=1`, { origin, headers }), Array.isArray);
-                // The token's administrator role is read from the user's roles, which this scanner does not declare.
-                log.write({
-                    state: 'NOT_OBSERVABLE',
-                    verify: "confirm in Security, Administrators that the token's user holds the Read-only Administrator role only",
-                });
+                // The token's administrator role, read from its user's role assignments.
+                log.write(await oktaTokenWriteObservation(ctx, origin, headers));
             });
             return log.steps;
         },

@@ -57,7 +57,9 @@ import {
     type ProbeStep,
     type SourceContext,
     type SourceRead,
+    type WriteObservation,
 } from '../source';
+import { GCP_WRITE_PERMISSIONS } from '../http';
 
 /** The one host this source reads from. */
 export const GCP_IAM_ORIGIN = 'https://iam.googleapis.com';
@@ -81,6 +83,42 @@ const ASSERTION_SECONDS = 600;
 const PAGE_SIZE = 100;
 /** The `validBeforeTime` Google gives a key that never expires. */
 const NEVER_EXPIRES_YEAR = 9999;
+
+/** What to confirm by hand when the permission test cannot say. */
+export const GCP_WRITE_VERIFY = 'confirm in IAM that the service account holds roles/iam.serviceAccountViewer on each project and nothing else';
+
+/**
+ * Whether the service account can write, from Google's own permission test on
+ * each project (`GCP_WRITE_PERMISSIONS`). A permission held anywhere is WRITE,
+ * whatever else failed; READ_ONLY needs every project to have answered.
+ */
+export async function gcpWriteObservation(ctx: SourceContext, projects: readonly string[], token: string): Promise<WriteObservation> {
+    const held = new Set<string>();
+    let failure: string | null = null;
+    for (const project of projects) {
+        try {
+            for (const permission of await ctx.permissions.gcpProjectWritePermissions(project, token)) held.add(permission);
+        } catch (err) {
+            const status = err instanceof SourceReadError ? err.status : undefined;
+            failure ??=
+                status === 403
+                    ? "Google's permission test was refused (HTTP 403); the Cloud Resource Manager API may not be enabled in the key's own project"
+                    : `Google's permission test did not answer${status === undefined ? '' : ` (HTTP ${status})`}`;
+        }
+    }
+    if (held.size > 0) {
+        return {
+            state: 'WRITE',
+            names: [...held].sort(),
+            fix: 'grant the service account roles/iam.serviceAccountViewer on each project and remove every other role',
+        };
+    }
+    if (failure !== null) return { state: 'NOT_OBSERVABLE', verify: `${failure}; ${GCP_WRITE_VERIFY}` };
+    return {
+        state: 'READ_ONLY',
+        detail: `the service account holds none of the ${GCP_WRITE_PERMISSIONS.length} write permissions tested, on ${projects.length} project${projects.length === 1 ? '' : 's'}`,
+    };
+}
 
 export interface GcpServiceAccountSourceOptions {
     /** Project ids, each matching `GCP_PROJECT_ID`. */
@@ -313,11 +351,8 @@ export function gcpServiceAccountSource(opts: GcpServiceAccountSourceOptions): H
                         (body) => googlePage('accounts', GCP_IAM_ORIGIN)(body) !== null,
                     );
                 }
-                // Google answers what an identity may do through testIamPermissions, a POST this scanner cannot send.
-                log.write({
-                    state: 'NOT_OBSERVABLE',
-                    verify: 'confirm in IAM that the service account holds roles/iam.serviceAccountViewer on each project and nothing else',
-                });
+                // Google answers what an identity may do through testIamPermissions: one fixed question per project.
+                log.write(await gcpWriteObservation(ctx, opts.projects, token));
             });
             return log.steps;
         },

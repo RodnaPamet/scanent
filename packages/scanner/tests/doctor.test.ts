@@ -79,6 +79,8 @@ const of = (report: DoctorReport, scope: string, id: string): Check => {
 const statuses = (report: DoctorReport, scope: string) => Object.fromEntries(report.checks.filter((c) => c.scope === scope).map((c) => [c.id, c.status === 'SKIPPED' ? c.cause : c.status]));
 const SOURCE_IDS = ['credential.present', 'host.resolves', 'reachable', 'authenticated', 'read.permitted', 'write.absent'];
 const NETWORK_SCOPES = ['entra-sp', 'okta-app', 'vault', 'cicd', 'gcp-sa', 'runtime', 'mcp:crm', 'mcp:tickets', 'inflect-register'];
+/** The sources whose write access a declared read shows (#19): the fixture's credentials are read-only. */
+const WRITE_OBSERVED = ['okta-app', 'vault', 'gcp-sa'];
 
 describe('1. a healthy estate', () => {
     it('is ready: every read passed, and what cannot be observed says so', async () => {
@@ -92,7 +94,12 @@ describe('1. a healthy estate', () => {
 
         for (const scope of NETWORK_SCOPES) {
             expect(report.checks.filter((c) => c.scope === scope).map((c) => c.id)).toEqual(SOURCE_IDS);
-            expect(statuses(report, scope)).toMatchObject({ reachable: 'PASS', authenticated: 'PASS', 'read.permitted': 'PASS', 'write.absent': 'NOT_OBSERVABLE' });
+            expect(statuses(report, scope)).toMatchObject({
+                reachable: 'PASS',
+                authenticated: 'PASS',
+                'read.permitted': 'PASS',
+                'write.absent': WRITE_OBSERVED.includes(scope) ? 'PASS' : 'NOT_OBSERVABLE',
+            });
         }
         // A server that takes no token has no credential to be present.
         expect(statuses(report, 'mcp:crm')['credential.present']).toBe('NOT_APPLICABLE');

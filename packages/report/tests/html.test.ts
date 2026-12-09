@@ -26,6 +26,7 @@ import { RUN_FILE_NAMES } from '../src/render/files';
 import { MATRIX_MAX_AGENTS, PAGE_CSP, renderSummaryHtml } from '../src/render/html';
 import { PAGE_DATA_SCHEMA } from '../src/render/page-data';
 import { PAGE_SCRIPT } from '../src/render/page-script';
+import { SOURCE_CAVEATS, sourceCaveats } from '../src/render/words';
 import { scoreReportLocally } from '../src/results/score';
 import type { LocalResults } from '../src/results/types';
 import { fullRow, input, inventoryOf, standaloneBody, withSource } from './helpers/fixtures';
@@ -657,5 +658,20 @@ describe('6. determinism', () => {
         // The only times on the page are the scan's own.
         const years = [...first.matchAll(/\b20\d\d-\d\d-\d\dT[0-9:.]+Z/g)].map((m) => m[0]);
         expect(new Set(years)).toEqual(new Set([results.scan.asOf]));
+    });
+});
+
+describe('a source\'s stated limit (#16)', () => {
+    const okta = (): LocalResults => {
+        const body = standaloneBody();
+        return scoreReportLocally(input({ ...body, population: { sources: [...body.population.sources, { kind: 'okta-app', status: 'COMPLETE', rows: 0 }] } }));
+    };
+    const limitsOf = (page: string): string => page.slice(page.indexOf('<section id="limits"'), page.indexOf('</section>', page.indexOf('<section id="limits"')));
+
+    it('is stated under the limits of a run that read Okta, and of no other', () => {
+        const limit = escapeHtml(SOURCE_CAVEATS['okta-app']);
+        expect(limitsOf(renderSummaryHtml(okta()))).toContain(limit);
+        expect(limitsOf(renderSummaryHtml(plainResults()))).not.toContain(limit);
+        expect(sourceCaveats([{ kind: 'mcp' }, { kind: 'okta-app' }, { kind: 'okta-app' }])).toEqual([SOURCE_CAVEATS['okta-app']]);
     });
 });

@@ -192,7 +192,7 @@ describe('3. completeness', () => {
 });
 
 describe('4. read-only', () => {
-    it('every request the read and the preflight make is a declared GET, with the token and nothing else of it', async () => {
+    it('every request the read and the preflight make is a declared GET, with the token and nothing else of it; the write check reads the token user\'s roles', async () => {
         const fakes = createSourceFakes();
         await read(fakes);
         const steps = await preflight(fakes);
@@ -206,7 +206,7 @@ describe('4. read-only', () => {
             ['read', 'application grants', 'ok'],
             ['write', 'write access', 'ok'],
         ]);
-        expect(steps[2].observed?.write).toMatchObject({ state: 'NOT_OBSERVABLE' });
+        expect(steps[2].observed?.write).toEqual({ state: 'READ_ONLY', detail: "the token's user holds READ_ONLY_ADMIN only" });
         expect(Object.values(OKTA_INTEGRATIONS_READ_PATHS)).toEqual(['/api/v1/apps', '/api/v1/apps/{app}/grants']);
     });
 

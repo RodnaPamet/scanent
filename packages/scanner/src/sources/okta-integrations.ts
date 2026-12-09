@@ -54,8 +54,9 @@ import {
 
 import { nextLinkFrom } from '../http';
 import type { IntegrationsSource, IntegrationsSourceRead } from '../integrations-source';
-import { isJsonObject, isPlainId, ProbeLog, readPages, SourceReadError, type ProbeStep, type SourceContext, type WriteObservation } from '../source';
+import { isJsonObject, isPlainId, ProbeLog, readPages, SourceReadError, type ProbeStep, type SourceContext } from '../source';
 import { reportableName, reportablePermission } from './entra-integrations';
+import { oktaTokenWriteObservation } from './okta-roles';
 
 /** The two reads, in the order they are made. `{app}` is one application's id. `scanner-surface.ts` declares them. */
 export const OKTA_INTEGRATIONS_READ_PATHS = {
@@ -85,12 +86,6 @@ export interface OktaIntegrationsSourceOptions {
     /** The SSWS token's value, resolved from the environment by the caller. */
     readonly apiToken: string;
 }
-
-/** What the reads showed about write access: an SSWS token carries its administrator's role, which no declared read shows. */
-export const OKTA_INTEGRATIONS_WRITE_OBSERVATION: WriteObservation = {
-    state: 'NOT_OBSERVABLE',
-    verify: "confirm in Security, Administrators that the token's user holds the Read-only Administrator role only",
-};
 
 /** A page of Okta's list API: a JSON array, and the next link from the `Link` header. */
 function oktaPage(body: unknown, headers: Headers): { items: readonly unknown[]; next: string | null } | null {
@@ -214,7 +209,8 @@ export function oktaIntegrationsSource(opts: OktaIntegrationsSourceOptions): Int
                         Array.isArray,
                     );
                 }
-                log.write(OKTA_INTEGRATIONS_WRITE_OBSERVATION);
+                // An SSWS token carries its administrator's roles: read from the token's user.
+                log.write(await oktaTokenWriteObservation(ctx, origin, headers));
             });
             return log.steps;
         },

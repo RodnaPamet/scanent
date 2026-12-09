@@ -20,14 +20,15 @@ import { createHash } from 'crypto';
 import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
 
 import { OKTA_READ_PATHS } from './sources/okta';
-import { AZURE_KEY_VAULT_COLLECTIONS, AZURE_LOGIN_ORIGIN } from './sources/azure-key-vault';
+import { OKTA_CURRENT_TOKEN_PATH, OKTA_USER_ROLES_PATH } from './sources/okta-roles';
+import { AZURE_KEY_VAULT_ARM_READ_PATHS, AZURE_KEY_VAULT_COLLECTIONS, AZURE_LOGIN_ORIGIN, AZURE_RESOURCE_MANAGER_ORIGIN } from './sources/azure-key-vault';
 import { ENTRA_READ_PATHS, GRAPH_ORIGIN } from './sources/entra';
 import { ENTRA_INTEGRATIONS_READ_PATHS } from './sources/entra-integrations';
 import { GITHUB_INTEGRATIONS_READ_PATHS } from './sources/github-integrations';
 import { OKTA_INTEGRATIONS_READ_PATHS } from './sources/okta-integrations';
 import { GCP_IAM_ORIGIN, GCP_READ_PATHS, GOOGLE_OAUTH_ORIGIN, GOOGLE_TOKEN_PATH } from './sources/gcp-service-accounts';
 import { GITHUB_API_ORIGIN, GITHUB_READ_PATHS } from './sources/github-actions';
-import { CLIENT_CREDENTIALS_GRANT, HARNESS_REGISTER_TOOL, JWT_BEARER_GRANT, MCP_MESSAGES, TOKEN_EXCHANGE_GRANT, OPENSHELL_METHODS, OPENSHELL_PROFILE_SCOPE, OPENSHELL_READ_SCOPE, OPENSHELL_SERVICE } from './http';
+import { CLIENT_CREDENTIALS_GRANT, GCP_PERMISSION_TEST_PATH, GCP_RESOURCE_MANAGER_ORIGIN, GCP_WRITE_PERMISSIONS, HARNESS_REGISTER_TOOL, JWT_BEARER_GRANT, MCP_MESSAGES, TOKEN_EXCHANGE_GRANT, OPENSHELL_METHODS, OPENSHELL_PROFILE_SCOPE, OPENSHELL_READ_SCOPE, OPENSHELL_SERVICE } from './http';
 import { INFLECT_MCP_PATH, INFLECT_TOKEN_PATH } from './sources/inflect-register';
 import { SKIPPED_DIRECTORIES, SOURCE_EXTENSIONS } from './sources/code/files';
 import { LANGSMITH_READ_PATHS } from './sources/langsmith';
@@ -130,6 +131,20 @@ export const SCANNER_SURFACE = {
                 ]),
             ],
         },
+        // The write checks: read by `doctor`'s preflight only, never by a scan.
+        // An Okta token's administrator roles (`{user}` is the token's own user,
+        // read from `/api/v1/api-tokens/current`), and a vault's authorisation and
+        // the application's effective permissions on it, from Azure Resource
+        // Manager (each `{…}` is one segment of a configured vault resource id).
+        { source: 'okta-app', product: 'okta', method: 'GET', paths: [OKTA_USER_ROLES_PATH], preflightOnly: true },
+        {
+            source: 'vault',
+            product: 'azure-resource-manager',
+            method: 'GET',
+            origin: AZURE_RESOURCE_MANAGER_ORIGIN,
+            paths: [AZURE_KEY_VAULT_ARM_READ_PATHS.vault, AZURE_KEY_VAULT_ARM_READ_PATHS.permissions],
+            preflightOnly: true,
+        },
         // The integrations scanner. `{id}` is one service principal's object id.
         {
             source: 'entra-integrations',
@@ -146,6 +161,8 @@ export const SCANNER_SURFACE = {
         },
         // `{app}` is one application's id. The org's host is configured, on Okta's own domains.
         { source: 'okta-integrations', product: 'okta-integrations', method: 'GET', paths: [OKTA_INTEGRATIONS_READ_PATHS.apps, OKTA_INTEGRATIONS_READ_PATHS.grants] },
+        // Its write check, as `okta-app`'s: the token, then its user's roles. `doctor` only.
+        { source: 'okta-integrations', product: 'okta-integrations', method: 'GET', paths: [OKTA_CURRENT_TOKEN_PATH, OKTA_USER_ROLES_PATH], preflightOnly: true },
         // `{org}` is the organisation's login. A webhook is read for its host alone.
         {
             source: 'github-integrations',
@@ -220,6 +237,22 @@ export const SCANNER_SURFACE = {
             service: OPENSHELL_SERVICE,
             rpcs: [...OPENSHELL_METHODS],
             scopes: [OPENSHELL_READ_SCOPE, OPENSHELL_PROFILE_SCOPE],
+        },
+    ],
+    // Google's permission test, for the `gcp-sa` source's write check, by
+    // `doctor` only. A POST by protocol that changes nothing: it asks which of
+    // these FIXED permissions the scanner's own identity holds on one project
+    // (`{project}`), and the wire can ask nothing else. Google requires no
+    // permission to ask it.
+    testsPermissions: [
+        {
+            source: 'gcp-sa',
+            product: 'gcp-resource-manager',
+            method: 'POST',
+            origin: GCP_RESOURCE_MANAGER_ORIGIN,
+            path: GCP_PERMISSION_TEST_PATH,
+            permissions: [...GCP_WRITE_PERMISSIONS],
+            preflightOnly: true,
         },
     ],
     // The three posts: each signed report to its own ingest on the configured
@@ -347,6 +380,25 @@ function pathMatches(declared: string, pathname: string): boolean {
  * path, a token exchange, the register read, a gateway call, or a POST to one
  * of the two ingest routes. The request log of every test is held to this.
  */
+/** The permission test's path with its one project segment, as a project id is spelled. */
+const GCP_PERMISSION_TEST_PATHNAME = /^\/v1\/projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]:testIamPermissions$/;
+
+/**
+ * Whether one body sent to the permission test is on the declared surface: it
+ * asks about exactly the declared permissions, in order, and nothing else.
+ */
+export function isDeclaredPermissionTest(body: string): boolean {
+    try {
+        const parsed = JSON.parse(body) as unknown;
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+        const keys = Object.keys(parsed);
+        const asked = (parsed as { permissions?: unknown }).permissions;
+        return keys.length === 1 && keys[0] === 'permissions' && Array.isArray(asked) && JSON.stringify(asked) === JSON.stringify(SCANNER_SURFACE.testsPermissions[0].permissions);
+    } catch {
+        return false;
+    }
+}
+
 export function isDeclaredRequest(method: string, url: string): boolean {
     const { origin, pathname } = new URL(url);
     if (method === 'GET') {
@@ -358,6 +410,8 @@ export function isDeclaredRequest(method: string, url: string): boolean {
     if (method !== 'POST') return false;
     if (origin === AZURE_LOGIN_ORIGIN) return /^\/[^/]+\/oauth2\/v2\.0\/token$/.test(pathname);
     if (origin === GOOGLE_OAUTH_ORIGIN) return pathname === GOOGLE_TOKEN_PATH;
+    // Google's permission test, on one project; its body is held by `isDeclaredPermissionTest`.
+    if (origin === GCP_RESOURCE_MANAGER_ORIGIN) return GCP_PERMISSION_TEST_PATHNAME.test(pathname);
     // The register read posts to the tenant's `/api/mcp`; its messages are held
     // by `isDeclaredRegisterMessage`.
     if (pathname === INFLECT_MCP_PATH) return true;
