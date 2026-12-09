@@ -5,6 +5,13 @@
 # without a statement or an expiry, on one past its date, and on one dated
 # more than 31 days ahead. `.grype.yaml` holds the same ids for the second
 # gate. Remove an entry with the base bump that fixes it.
-# None in force. The nine libssl3t64 3.5.9 entries (2026-12-04 to 2026-12-07)
-# went with the base bump to 3.5.10-1~deb13u1.
-vulnerabilities: []
+vulnerabilities:
+  # glibc's OUTPUT_CHARSET is not sanitized, in the distroless runtime base's
+  # libc6 2.41-12+deb13u5. Debian fixed it in 2.41-12+deb13u6; no distroless
+  # nodejs24-debian13 build carried the fix on 2026-12-09. The image runs as a
+  # non-root user, holds no setuid or setgid program, and its environment is
+  # set by its operator. Owner decision 2026-12-09: a dated exemption rather
+  # than a wait.
+  - id: CVE-2026-136270
+    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; non-root, no setuid program. Owner decision 2026-12-09."
+    expired_at: 2026-12-23

@@ -4,5 +4,8 @@
 # granted for, so a base bump that fixes it makes the rule match nothing.
 # `packages/scanner/tests/deploy-templates.test.ts` fails CI when an id here has
 # no entry in `.trivyignore.yaml`, or when that entry has expired.
-# None in force; see `.trivyignore.yaml`.
-ignore: []
+ignore:
+  - vulnerability: CVE-2026-136270
+    package:
+      name: libc6
+      version: 2.41-12+deb13u5
