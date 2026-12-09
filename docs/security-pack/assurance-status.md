@@ -238,19 +238,25 @@ against `sum.golang.org`), and the commands of
 - Pulled by the index digest, the image ran `help` with `--network none`,
   `--read-only` and `--cap-drop ALL`, and printed the command list.
 
-### Repository settings that are not on
+### Repository settings
 
-Read from GitHub's API on 2026-11-12:
+Read from GitHub's API on 2026-12-09 (all of them were off on 2026-11-12):
 
-- **Private vulnerability reporting is not enabled.** [SECURITY.md](../../SECURITY.md)
-  directs reports to it. Until it is switched on, that route does not work.
-- **Secret scanning and push protection are not enabled.**
-- **The `main` branch is not protected**, and no ruleset exists. So nothing
-  on GitHub's side restricts who can push to `main` or create a tag. The
-  ruleset to be made on `v*` must let GitHub Actions create tags, because
+- **Private vulnerability reporting is on.** [SECURITY.md](../../SECURITY.md)
+  directs reports to it.
+- **Secret scanning and push protection are on.** A push containing a
+  recognised credential is refused.
+- **`main` is protected by a ruleset**, in place since 2026-11-27. A change
+  arrives by pull request, six CI checks are required (the build and tests,
+  the image, the prober image, the Helm chart, the chart installed on kind,
+  and CodeQL), and force-pushes and deletion are refused. Nobody can bypass
+  it.
+- **Release tags (`v*`) are protected by a second ruleset.** A tag can be
+  created but never moved, force-pushed or deleted, so the tag a release
+  was built from stays the one that names it. Creation stays open because
   the release tag is made by a workflow.
 
-`docs/release-checklist.md` requires all of these before the first release.
+`docs/release-checklist.md` requires all of these before a release.
 Residual risk 8 of the threat model (the release identity) rests on them.
 
 ### Vulnerabilities the image gates are told to ignore

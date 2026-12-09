@@ -26,12 +26,9 @@ Follow [SECURITY.md](../../SECURITY.md). In short:
   assessment within 15 working days, and a fix in a new release with an
   advisory, aiming for disclosure no more than 90 days from the report.
 
-**As read from GitHub's API on 2026-11-12, private vulnerability reporting is
-not yet enabled on the repository**, so that route does not work today.
-Switching it on is the first item of `docs/release-checklist.md`. Until it is
-on, a reporter has no private channel through GitHub; an engagement team
-should route a suspected vulnerability through its own contact at the
-licensor.
+Private vulnerability reporting is on for the repository (read from GitHub's
+API on 2026-12-09), so a report made there is seen only by the maintainers
+until an advisory is published.
 
 ## Reporting a defect that is not a vulnerability
 
