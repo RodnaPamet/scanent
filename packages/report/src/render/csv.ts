@@ -66,6 +66,7 @@ export function csvCriterionState<T extends Pick<LocalCriterionCell, 'state' | '
 
 export const AGENTS_CSV_LEADING_COLUMNS = [
     'discoveredId',
+    'observedName',
     'declaredName',
     'declaredOwner',
     'declaredPurpose',
@@ -122,6 +123,7 @@ function agentRow(agent: LocalAgentResult): (string | number)[] {
     const cells = new Map(agent.criteria.map((c) => [c.criterion, c]));
     return [
         agent.discoveredId,
+        agent.observedName ?? '',
         agent.declared?.name ?? '',
         agent.declared?.owner ?? '',
         agent.declared?.purpose ?? '',

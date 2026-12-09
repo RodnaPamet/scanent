@@ -7,6 +7,8 @@ export const RUN_FILE_NAMES = {
     results: 'results.json',
     agents: 'agents.csv',
     findings: 'findings.csv',
+    /** The inventory, started: a row per principal nothing names (#92). */
+    inventoryStarter: 'inventory-starter.csv',
     summary: 'summary.html',
     pdf: 'report.pdf',
     manifest: 'manifest.json',

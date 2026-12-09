@@ -24,6 +24,7 @@
  *     `scheme://locator` reference, and the runner refuses to sign a report in
  *     which any string has a secret's shape.
  */
+import { looksLikeSecret } from '@rodnapamet/scanent-contract/harness-contract';
 import type { CriterionVerdict } from '@rodnapamet/scanent-contract/harness-ladder';
 import type { AgentRuleFindingCode, AgentRuleSeverity, AgentRulesSubjectKind } from '@rodnapamet/scanent-contract/agent-rules-contract-rules';
 import type {
@@ -95,6 +96,50 @@ export interface Observation {
      * the estate is something the estate's administrator could write.
      */
     readonly registeredAgentId?: string;
+    /**
+     * The name the estate gives this principal (an Entra service principal's
+     * `displayName`, a Google service account's email, an Okta app's label or
+     * token's name), passed through `observedNameOf`. LOCAL ONLY (#92): it
+     * reaches the local results, `agents.csv`, the summary page and
+     * `inventory-starter.csv`, and never the signed report, which the builder
+     * assembles member by member, nor the log. It is free text an estate
+     * administrator wrote, so it labels a row for a person and decides nothing.
+     */
+    readonly observedName?: string;
+}
+
+/** The longest observed name kept: one under the inventory's 256, room for the CSV writer's formula guard. */
+export const MAX_OBSERVED_NAME_LENGTH = 255;
+
+/**
+ * A name read from the estate, as the local files may hold it: control and
+ * line-separator characters made spaces, white space collapsed, at most
+ * `MAX_OBSERVED_NAME_LENGTH` UTF-16 units (never half a surrogate pair), and
+ * nothing at all for a value that is not a string, is blank, or has a
+ * secret's shape. A dropped name leaves the row named by its id: a run never
+ * fails because of what somebody typed into a display name.
+ */
+export function observedNameOf(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    let text = '';
+    for (const ch of value) {
+        const code = ch.codePointAt(0) as number;
+        text += code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 ? ' ' : ch;
+    }
+    text = text.replace(/\s+/gu, ' ').trim();
+    if (text.length > MAX_OBSERVED_NAME_LENGTH) {
+        let cut = text.slice(0, MAX_OBSERVED_NAME_LENGTH);
+        if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
+        text = cut.trimEnd();
+    }
+    if (text.length === 0 || looksLikeSecret(text)) return undefined;
+    return text;
+}
+
+/** `{ observedName }` for a usable name, `{}` otherwise: spread into an observation. */
+export function withObservedName(value: unknown): { readonly observedName?: string } {
+    const name = observedNameOf(value);
+    return name === undefined ? {} : { observedName: name };
 }
 
 /**

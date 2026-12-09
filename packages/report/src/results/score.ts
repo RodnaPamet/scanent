@@ -238,6 +238,7 @@ export function scoreReportLocally(input: ScoreInput): LocalResults {
             // diff closes an unpinned-write-tool finding only on these.
             toolEvidenceSources: [...toolEvidenceSourcesOf(observed)].sort(),
             declared: row === undefined ? null : { name: row.row.name, owner: row.row.owner, purpose: row.row.purpose, row: row.number },
+            observedName: input.observedNames?.get(planned.discoveredId) ?? null,
             observedOwner: planned.ownerKind === null || planned.ownerRef === null ? null : { kind: planned.ownerKind, ref: planned.ownerRef },
             registration: {
                 basis: planned.linkBasis === null ? 'NONE' : REGISTRATION_BASIS[planned.linkBasis],

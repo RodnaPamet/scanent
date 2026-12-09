@@ -15,7 +15,7 @@
  */
 import { createPublicKey, randomBytes } from 'crypto';
 
-import { parseReportSigningKeys, type HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
+import { parseReportSigningKeys, SOURCE_KINDS_V3, type HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
 import type { IntegrationsReportBody } from '@rodnapamet/scanent-contract/integrations-contract';
 
 import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-findings';
@@ -316,6 +316,27 @@ export interface AgentScan {
     readonly raw: string;
     readonly body: HarnessReportBodyV4;
     readonly sourceNotes: readonly SourceNote[];
+    /**
+     * The name the estate gives each principal, by `discoveredId` (#92): for
+     * the local results only. The signed report never carries it.
+     */
+    readonly observedNames?: ReadonlyMap<string, string>;
+}
+
+/**
+ * Each principal's observed name, the first one found in source order (the
+ * order the report builder merges in), so two runs over the same estate name a
+ * principal alike whichever source answered first.
+ */
+export function observedNamesOf(reads: readonly SourceRead[]): ReadonlyMap<string, string> {
+    const names = new Map<string, string>();
+    const ordered = [...reads].sort((a, b) => SOURCE_KINDS_V3.indexOf(a.kind) - SOURCE_KINDS_V3.indexOf(b.kind));
+    for (const read of ordered) {
+        for (const o of read.observations) {
+            if (o.observedName !== undefined && !names.has(o.discoveredId)) names.set(o.discoveredId, o.observedName);
+        }
+    }
+    return names;
 }
 
 export interface ScanResult extends AgentScan {
@@ -473,7 +494,7 @@ export async function runScanAll(deps: ScanDeps): Promise<RunScan> {
         const body = buildReportBody(identity, [...reads, ...unreadable]);
         const raw = signReport(body, keys);
         log.info('report signed', { scan: body.scan.id, agents: body.agents.length, sources: body.population.sources.length });
-        agents = { raw, body, sourceNotes: sourceNotesOf([...reads, ...unreadable]) };
+        agents = { raw, body, sourceNotes: sourceNotesOf([...reads, ...unreadable]), observedNames: observedNamesOf([...reads, ...unreadable]) };
     }
     // The agent-surface rules ran inside the `mcp` and `code` sources; their report is the third, with the same key and scan id.
     let agentRules: AgentRulesScan | null = null;

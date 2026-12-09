@@ -202,6 +202,8 @@ describe('1. what the GCP service-account source finds', () => {
         const [reporting, compute, exporter] = result.observations;
         expect(reporting).toEqual({
             discoveredId: `gcp:sa:${id(12)}`,
+            // Its email, lower-cased: the name a person knows it by, for the local files only (#92).
+            observedName: `${MARKERS.email}@acme-prod-319.iam.gserviceaccount.com`,
             owner: null,
             // The disabled key authenticates nothing and is not reported.
             credentials: [
@@ -224,9 +226,14 @@ describe('1. what the GCP service-account source finds', () => {
         expect(result.observations.some((o) => o.discoveredId === `gcp:sa:${id(14)}`)).toBe(false);
     });
 
-    it('carries no e-mail address, display name or description, and no token', async () => {
-        const text = JSON.stringify(await read(googleFake(fixture())));
-        for (const marker of [...Object.values(MARKERS), GCP_ACCESS_TOKEN_VALUE, '@']) expect(text.includes(marker)).toBe(false);
+    it('carries no display name or description, no token, and an account\'s email only as its observed name (#92)', async () => {
+        const result = await read(googleFake(fixture()));
+        const text = JSON.stringify(result);
+        for (const marker of [MARKERS.displayName, MARKERS.description, GCP_ACCESS_TOKEN_VALUE]) expect(text.includes(marker)).toBe(false);
+        // Without the observed names, which go to the local files and never into the report, no address remains.
+        const withoutNames = JSON.stringify(result.observations.map(({ observedName: _name, ...rest }) => rest));
+        expect(withoutNames.includes('@')).toBe(false);
+        expect(result.observations.every((o) => o.observedName?.endsWith('.gserviceaccount.com'))).toBe(true);
     });
 });
 

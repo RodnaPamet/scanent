@@ -25,7 +25,7 @@
 #   5. `scan` without `--dry-run`, with nowhere to post to, exits non-zero:
 #      a scan that could not be delivered is never reported as a success;
 #   6. `scan --dry-run --out /out`, with the root filesystem still read-only
-#      and one writable mount, writes one directory per run holding the nine
+#      and one writable mount, writes one directory per run holding the ten
 #      files, and a second run leaves the first run's files as they were;
 #   7. run as the invoking user (`--user`, with `--userns=keep-id` under Podman)
 #      into an output directory that user owns with mode 0700, a scan writes
@@ -269,17 +269,17 @@ first="$(inspect "$LIST_RUNS")"
 [ "$(printf '%s\n' "$first" | wc -l)" -eq 1 ] || fail "one run should have written one directory, found: $first"
 [[ "$first" =~ ^smoke-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || fail "the run directory is not named by a scan id: $first"
 files="$(hashes_of "$first" | sed 's/^[0-9a-f]*  //' | sort | tr '\n' ' ')"
-[ "$files" = "agent-rule-findings.csv agents.csv findings.csv manifest.json report.agent-rules.signed.json report.pdf report.signed.json results.json summary.html " ] \
-    || fail "the run holds '$files', not the nine files"
+[ "$files" = "agent-rule-findings.csv agents.csv findings.csv inventory-starter.csv manifest.json report.agent-rules.signed.json report.pdf report.signed.json results.json summary.html " ] \
+    || fail "the run holds '$files', not the ten files"
 inspect 'process.exit(require("node:fs").statSync("/out/latest.json").isFile() ? 0 : 1)' || fail "no latest.json pointer was written"
 before="$(hashes_of "$first")"
-[ "$(printf '%s\n' "$before" | grep -cE '^[0-9a-f]{64}  ')" -eq 9 ] || fail "the first run's files could not be hashed"
+[ "$(printf '%s\n' "$before" | grep -cE '^[0-9a-f]{64}  ')" -eq 10 ] || fail "the first run's files could not be hashed"
 # The PDF was written in the image's own process, by its pure-JavaScript library: a PDF, and not empty.
 inspect "
 const pdf = require('node:fs').readFileSync('/out/runs/$first/report.pdf');
 process.exit(pdf.length > 1000 && pdf.subarray(0, 5).toString('latin1') === '%PDF-' && pdf.subarray(-8).toString('latin1').includes('%%EOF') ? 0 : 1)" \
     || fail "report.pdf is not a PDF"
-echo "ok   nine files in runs/$first, report.pdf a PDF"
+echo "ok   ten files in runs/$first, report.pdf a PDF"
 scan_out
 [ "$(inspect "$LIST_RUNS" | wc -l)" -eq 2 ] || fail "a second run should add a second directory"
 after="$(hashes_of "$first")"
@@ -312,8 +312,8 @@ for f in "$WORK/mine/runs/$mine"/*; do
     [ "$(stat -c '%a %u' "$f")" = "640 $(id -u)" ] || fail "$(basename "$f") is $(stat -c '%a, owned by uid %u' "$f"), not 640 owned by uid $(id -u)"
 done
 [ "$(stat -c '%a' "$WORK/mine")" = "700" ] || fail "the output directory's mode changed"
-[ "$(ls "$WORK/mine/runs/$mine" | wc -l)" -eq 9 ] || fail "the run holds $(ls "$WORK/mine/runs/$mine" | wc -l) files, not nine"
-echo "ok   uid $(id -u) reads its own run: directory 750, nine files 640"
+[ "$(ls "$WORK/mine/runs/$mine" | wc -l)" -eq 10 ] || fail "the run holds $(ls "$WORK/mine/runs/$mine" | wc -l) files, not ten"
+echo "ok   uid $(id -u) reads its own run: directory 750, ten files 640"
 
 echo "== 8. the signing key from a mounted file"
 mkdir "$WORK/secrets"

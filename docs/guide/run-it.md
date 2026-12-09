@@ -197,9 +197,17 @@ On a first scan, every agent is shown as unknown to you, because the scanner
 has no list of the agents you know about. You can give it one. It is called
 an inventory.
 
-Open `agents.csv` from the run in a spreadsheet. The first column,
-`discoveredId`, is the scanner's name for each agent. Make a new file,
-`scanent/inventory.csv`, with one line for each agent you recognise:
+The run has already started one for you: `inventory-starter.csv`, beside
+`agents.csv`. It lists every agent nothing registers, with the name your
+systems give it and the owner a source saw, where there was one. Copy it to
+`scanent/inventory.csv`, check each name, fill in each `owner` and `purpose`,
+and delete the lines for anything you do not recognise. Until those columns
+are filled in, the scanner refuses the file and names the line.
+
+You can also write it by hand. Open `agents.csv` from the run in a
+spreadsheet. The first column, `discoveredId`, is the scanner's name for each
+agent; `observedName` beside it is the name your systems give it. Make a new
+file, `scanent/inventory.csv`, with one line for each agent you recognise:
 
 ```
 discoveredId,name,owner,purpose,autonomyLevel,dataAccessScope,reversibility,provenance,riskTier,riskAssessedOn

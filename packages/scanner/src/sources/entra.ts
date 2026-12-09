@@ -48,8 +48,11 @@
  * Graph token. The identity it reads with needs `Application.Read.All` and
  * nothing more. Graph returns each password credential's `hint` (the first
  * characters of the secret) and free-text `displayName`s with the members
- * this source asks for; neither is read, and both are dropped with the page.
- * A test holds a marker in each out of the report and the log.
+ * this source asks for. A credential's are never read and are dropped with
+ * the page. The service principal's own `displayName` is asked for (#92) and
+ * kept as the principal's `observedName`, which reaches the local files and
+ * never the signed report or the log. A test holds a marker in each out of
+ * the report and the log.
  */
 import { MAX_AGENTS } from '@rodnapamet/scanent-contract/harness-contract';
 
@@ -68,6 +71,7 @@ import {
     type SourceContext,
     type SourceRead,
     type WriteObservation,
+    withObservedName,
 } from '../source';
 import { AZURE_LOGIN_ORIGIN } from './azure-key-vault';
 
@@ -124,6 +128,7 @@ interface GraphApplication {
 interface GraphServicePrincipal {
     id?: unknown;
     appId?: unknown;
+    displayName?: unknown;
     servicePrincipalType?: unknown;
     appOwnerOrganizationId?: unknown;
     accountEnabled?: unknown;
@@ -276,7 +281,7 @@ export function entraSource(opts: EntraSourceOptions): HarnessSource {
                 const appsWithPrincipal = new Set<string>();
                 const spsUrl = listing(
                     ENTRA_READ_PATHS[1],
-                    'id,appId,servicePrincipalType,appOwnerOrganizationId,accountEnabled,passwordCredentials,keyCredentials',
+                    'id,appId,displayName,servicePrincipalType,appOwnerOrganizationId,accountEnabled,passwordCredentials,keyCredentials',
                 );
                 for await (const page of readPages(ctx.http, spsUrl, { origin: GRAPH_ORIGIN, headers, parse: graphPage })) {
                     for (const item of page as GraphServicePrincipal[]) {
@@ -310,6 +315,7 @@ export function entraSource(opts: EntraSourceOptions): HarnessSource {
                         }
                         observations.push({
                             discoveredId: `entra:sp:${id}`,
+                            ...withObservedName(item.displayName),
                             owner: owner === null ? null : { kind: 'user', id: owner, source: 'entra-owner' },
                             credentials,
                             verdicts:
