@@ -271,13 +271,14 @@ through `.trivyignore.yaml` and its twin `.grype.yaml`. A test
 - every Grype rule is pinned to one package at one version, and is the twin of a
   dated Trivy entry.
 
-In force now: one. CVE-2026-136270, in the distroless base's `libc6`
-2.41-12+deb13u5 (glibc's `OUTPUT_CHARSET` not sanitized), from 2026-12-09 to
-2026-12-23 at the latest. Debian fixed it in 2.41-12+deb13u6; no distroless
+In force now: two, both in the distroless base's `libc6` 2.41-12+deb13u5,
+from 2026-12-09 to 2026-12-23 at the latest: CVE-2026-136270 (glibc's
+`OUTPUT_CHARSET` not sanitized; High for Trivy) and CVE-2026-84243 (High for
+Grype). Debian fixed both in 2.41-12+deb13u6; no distroless
 `nodejs24-debian13` build carried it on 2026-12-09. The image runs as a
 non-root user and holds no setuid or setgid program. Owner decision of
-2026-12-09: a dated exemption rather than a wait. It goes with the base bump
-that fixes it.
+2026-12-09: a dated exemption rather than a wait. Both go with the base bump
+that fixes them.
 
 From 2026-12-04 to 2026-12-07 nine High OpenSSL CVEs in the distroless base's
 `libssl3t64` 3.5.9-1~deb13u1 were exempted (CVE-2026-107494, CVE-2026-124709,

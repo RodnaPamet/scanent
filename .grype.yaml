@@ -9,3 +9,7 @@ ignore:
     package:
       name: libc6
       version: 2.41-12+deb13u5
+  - vulnerability: CVE-2026-84243
+    package:
+      name: libc6
+      version: 2.41-12+deb13u5

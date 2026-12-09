@@ -15,3 +15,8 @@ vulnerabilities:
   - id: CVE-2026-136270
     statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; non-root, no setuid program. Owner decision 2026-12-09."
     expired_at: 2026-12-23
+  # Same package and fix as above; Grype rates this one High (Trivy does not).
+  # Owner decision 2026-12-09: in the same dated exemption.
+  - id: CVE-2026-84243
+    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; Grype rates it High. Owner decision 2026-12-09."
+    expired_at: 2026-12-23
