@@ -30,10 +30,10 @@ administration screens, as listed further down this page.
 | System | Code in the report | Read-only access to grant | Where the credential goes | Steps |
 |---|---|---|---|---|
 | Microsoft Entra ID | `entra-sp` | The Microsoft Graph application permission `Application.Read.All`, with admin consent | `ENTRA_CLIENT_SECRET` | 4 |
-| Azure Key Vault | `vault` | The role Key Vault Reader on each vault you list. For a vault that uses access policies: List on secrets and List on certificates, and nothing else | `AZURE_CLIENT_SECRET` | 1 |
+| Azure Key Vault | `vault` | The role Key Vault Reader on each vault you list. For a vault that uses access policies: List on secrets and List on certificates, and nothing else | `AZURE_CLIENT_SECRET` | 2 |
 | Okta | `okta-app` | An API token made by a user who holds the Read-only Administrator role and no other | `OKTA_API_TOKEN` | 2 |
 | GitHub Actions | `cicd` | A fine-grained personal access token (or a GitHub App installation) limited to the repositories you list, with Contents: Read-only and Secrets: Read-only | `GITHUB_READ_TOKEN` | 3 |
-| Google Cloud | `gcp-sa` | The role Service Account Viewer on each project you list, held by a service account made for the scanner, and one JSON key for that account | `GCP_SCANNER_KEY_FILE` | 3 |
+| Google Cloud | `gcp-sa` | The role Service Account Viewer on each project you list, held by a service account made for the scanner, and one JSON key for that account | `GCP_SCANNER_KEY_FILE` | 4 |
 | LangSmith | `runtime` | A service key with the workspace Viewer role | `LANGSMITH_API_KEY` | 1 |
 | MCP servers | `mcp` | For each server, a token that can list the server's tools and do nothing else. None if the server needs none | `MCP_<LABEL>_TOKEN` | 1 |
 | Agent code in folders | `code` | Permission to read the folders. Nothing else | none | 1 |
@@ -117,6 +117,9 @@ value that goes in `AZURE_CLIENT_SECRET`.
 
 1. In each vault: Access control (IAM), Add role assignment, Key Vault Reader,
    given to the application you registered for the scanner.
+2. Optional, so the check step can show the scanner cannot change the vault:
+   copy each vault's Resource ID (the vault's Properties page) into the
+   setting `vaultResourceIds`. No further access is needed for it.
 
 **Do not grant.** Key Vault Secrets User. Key Vault Administrator. "Get" on
 secrets. Each of these can read or change secret values.
@@ -190,6 +193,9 @@ any account.
    account.
 2. IAM: Grant access on each project, role Service Account Viewer.
 3. On the new service account: Keys, Add key, JSON.
+4. So the check step can show the account cannot change anything: in the
+   service account's own project, APIs and services, enable the Cloud
+   Resource Manager API. Without it, the check step says it could not tell.
 
 **Do not grant.** Service Account Admin. Service Account Key Admin. Service
 Account User. Service Account Token Creator. Editor. Owner.
@@ -416,13 +422,13 @@ the systems you chose, and looks up their addresses by name (DNS):
 | System | Connects to |
 |---|---|
 | Microsoft Entra ID | `login.microsoftonline.com` and `graph.microsoft.com` |
-| Azure Key Vault | `login.microsoftonline.com` and each vault's own address |
+| Azure Key Vault | `login.microsoftonline.com` and each vault's own address; for the check step, `management.azure.com` when you give each vault's resource id |
 | Okta | Your Okta organisation's address |
 | GitHub Actions | `api.github.com` |
 | Microsoft Entra ID, for integrations | `login.microsoftonline.com` and `graph.microsoft.com` |
 | Okta, for integrations | Your Okta organisation's address |
 | GitHub, for integrations | `api.github.com` |
-| Google Cloud | `oauth2.googleapis.com` and `iam.googleapis.com` |
+| Google Cloud | `oauth2.googleapis.com` and `iam.googleapis.com`; for the check step, `cloudresourcemanager.googleapis.com` |
 | LangSmith | `api.smith.langchain.com` or `eu.api.smith.langchain.com`, or your own LangSmith server |
 | MCP servers | Each server's address |
 | Agent code in folders | Nothing |

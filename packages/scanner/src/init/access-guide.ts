@@ -85,11 +85,17 @@ export const ACCESS_GUIDE: Readonly<Record<ScannerSourceKind, AccessEntry>> = Ob
         kind: 'vault',
         title: 'Azure Key Vault (credential metadata)',
         grant: 'Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else',
-        where: ["Each vault: Access control (IAM), Add role assignment, Key Vault Reader, to the application's service principal."],
-        reads: ['Names, tags and dates of secrets and certificates'],
+        where: [
+            "Each vault: Access control (IAM), Add role assignment, Key Vault Reader, to the application's service principal.",
+            "Optional, so that `scanent doctor` can show the application cannot write: put each vault's resource id (its Properties, Resource ID) in `vaultResourceIds`. Key Vault Reader already lets the application read its own permissions on the vault; nothing more is granted for it.",
+        ],
+        reads: [
+            'Names, tags and dates of secrets and certificates',
+            "For `doctor` only, for a vault named in `vaultResourceIds`: how the vault is authorised, and the application's own permissions on it (Azure Resource Manager)",
+        ],
         notNeeded: ['Key Vault Secrets User', 'Key Vault Administrator', 'Get on secrets: each of these reads or changes secret values'],
         credential: 'AZURE_CLIENT_SECRET',
-        hostsNote: "login.microsoftonline.com, and each vault's host",
+        hostsNote: "login.microsoftonline.com, and each vault's host; management.azure.com for doctor, when vaultResourceIds is set",
     },
     'okta-app': {
         kind: 'okta-app',
@@ -99,7 +105,12 @@ export const ACCESS_GUIDE: Readonly<Record<ScannerSourceKind, AccessEntry>> = Ob
             'Okta admin console: Security, Administrators: assign Read-only Administrator to a dedicated user.',
             'Signed in as that user: Security, API, Tokens, Create token.',
         ],
-        reads: ['Service apps', 'API token metadata, as far as the role shows it (see the limit)', "The token's own id"],
+        reads: [
+            'Service apps',
+            'API token metadata, as far as the role shows it (see the limit)',
+            "The token's own id",
+            "For `doctor` only: the administrator roles of the token's user, to show the token cannot write",
+        ],
         limits: [
             "Okta's role table lets a Read-only Administrator view API tokens of its own user only. With this grant the scan sees every service app, and of API tokens only those of the token's own user: other users' API tokens are not seen, and the report does not say they are absent.",
             'Seeing every API token takes Super Administrator or Org Administrator. Both can write, so this guide does not ask for them; list API tokens in Security, API, Tokens by hand instead.',
@@ -131,8 +142,13 @@ export const ACCESS_GUIDE: Readonly<Record<ScannerSourceKind, AccessEntry>> = Ob
             'Google Cloud console: IAM and admin, Service accounts, Create service account.',
             'IAM: Grant access on each project, role Service Account Viewer.',
             'The service account: Keys, Add key, JSON.',
+            "For `scanent doctor` to show the account cannot write: the Cloud Resource Manager API enabled in the service account's own project (APIs and services). Google asks no permission for the check; without the API, doctor says it could not tell.",
         ],
-        reads: ['Service accounts', 'The metadata of their user-managed keys'],
+        reads: [
+            'Service accounts',
+            'The metadata of their user-managed keys',
+            'For `doctor` only: which of a fixed list of write permissions the account holds on each project (Google\'s permission test)',
+        ],
         notNeeded: [
             'roles/iam.serviceAccountAdmin',
             'roles/iam.serviceAccountKeyAdmin',
@@ -143,7 +159,7 @@ export const ACCESS_GUIDE: Readonly<Record<ScannerSourceKind, AccessEntry>> = Ob
         ],
         credential: 'GCP_SCANNER_KEY',
         asFile: true,
-        hostsNote: 'oauth2.googleapis.com, iam.googleapis.com',
+        hostsNote: 'oauth2.googleapis.com, iam.googleapis.com; cloudresourcemanager.googleapis.com for doctor',
     },
     runtime: {
         kind: 'runtime',
@@ -222,6 +238,7 @@ export const ACCESS_GUIDE: Readonly<Record<ScannerSourceKind, AccessEntry>> = Ob
         reads: [
             "Every application of the org except Okta's own (the Admin Console, the End-User Dashboard, the Browser Plugin): its id, label, status and sign-on mode (GET /api/v1/apps)",
             'The Okta API scopes consented to each application, never who consented (GET /api/v1/apps/{appId}/grants)',
+            "For `doctor` only: the token's own user and that user's administrator roles, to show the token cannot write (GET /api/v1/api-tokens/current, GET /api/v1/users/{userId}/roles)",
         ],
         limits: [
             "Okta's application object records no owner, no publisher verification and no time of last use, so the three findings that need them are not concluded for Okta, and the results say so. Last use is only in the System Log, which this source does not read.",

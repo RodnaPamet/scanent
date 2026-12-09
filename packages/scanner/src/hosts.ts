@@ -20,7 +20,8 @@
  */
 import { inflectPosts, type ScannerConfig } from './config';
 import { SCANNER_OF_SOURCE, SCANNERS, type ScannerId } from './scanners';
-import { AZURE_LOGIN_ORIGIN } from './sources/azure-key-vault';
+import { GCP_RESOURCE_MANAGER_ORIGIN } from './http';
+import { AZURE_LOGIN_ORIGIN, AZURE_RESOURCE_MANAGER_ORIGIN } from './sources/azure-key-vault';
 import { GRAPH_ORIGIN } from './sources/entra';
 import { GCP_IAM_ORIGIN, GOOGLE_OAUTH_ORIGIN } from './sources/gcp-service-accounts';
 import { GITHUB_API_ORIGIN } from './sources/github-actions';
@@ -33,7 +34,8 @@ export interface HostEntry {
     readonly port: 443;
     /** The source kind, or `inflect` for the ingest output. */
     readonly source: string;
-    readonly purpose: 'read' | 'token' | 'ingest';
+    /** `preflight`: only `doctor` reaches it, for a write check; a scan never does. */
+    readonly purpose: 'read' | 'token' | 'ingest' | 'preflight';
     /** `fixed`: the host is the product's own. `configured`: the configuration names it. */
     readonly named: 'fixed' | 'configured';
 }
@@ -64,6 +66,7 @@ export function hostsFor(config: ScannerConfig): HostEntry[] {
             case 'vault':
                 add(AZURE_LOGIN_ORIGIN, s.kind, 'token', 'fixed');
                 for (const url of s.vaultUrls) add(url, s.kind, 'read', 'configured');
+                if ((s.vaultResourceIds ?? []).length > 0) add(AZURE_RESOURCE_MANAGER_ORIGIN, s.kind, 'preflight', 'fixed');
                 break;
             case 'okta-app':
             case 'okta-integrations':
@@ -76,6 +79,7 @@ export function hostsFor(config: ScannerConfig): HostEntry[] {
             case 'gcp-sa':
                 add(GOOGLE_OAUTH_ORIGIN, s.kind, 'token', 'fixed');
                 add(GCP_IAM_ORIGIN, s.kind, 'read', 'fixed');
+                add(GCP_RESOURCE_MANAGER_ORIGIN, s.kind, 'preflight', 'fixed');
                 break;
             case 'runtime':
                 if ('cloud' in s.endpoint) add(LANGSMITH_CLOUD_ORIGINS[s.endpoint.cloud], s.kind, 'read', 'fixed');

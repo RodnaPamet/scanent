@@ -18,6 +18,13 @@
  * identity: the signed bytes, the results, both CSV files, the page, the PDF
  * and the manifest. It also checks that those two are the only members that
  * differed.
+ *
+ * ONE DELIBERATE CHANGE SINCE THE RECORDING. 0.21.0 states Okta's API-token
+ * limit (#16) on the page and in the PDF of a run that reads Okta, so the two
+ * estate scenarios' `summary.html`, `report.pdf` and `manifest.json` (which
+ * hashes them) carry new hashes. Those seven entries were replaced and nothing
+ * else: each recording's signed report, results and CSV files are still
+ * 0.14.0's, byte for byte.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

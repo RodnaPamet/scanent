@@ -900,7 +900,8 @@ secret-shaped string anywhere in the file is refused by path.
       "kind": "vault", "product": "azure-key-vault",
       "vaultUrls": ["https://acme-agents.vault.azure.net"],
       "directoryTenantId": "<Entra tenant id>", "clientId": "<app id>",
-      "clientSecretEnv": "AZURE_CLIENT_SECRET"
+      "clientSecretEnv": "AZURE_CLIENT_SECRET",
+      "vaultResourceIds": ["/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.KeyVault/vaults/acme-agents"]
     },
     {
       "kind": "runtime", "product": "langsmith",
@@ -937,6 +938,11 @@ secret-shaped string anywhere in the file is refused by path.
   ]
 }
 ```
+
+`vaultResourceIds` is optional, and only `doctor` uses it: with each vault's
+resource id it reads whether the application can write to the vault (see
+`write.absent` below). A scan never reads it. Each id must name a vault in
+`vaultUrls`.
 
 A self-hosted LangSmith names its own host instead:
 `"endpoint": { "selfHosted": "https://langsmith.acme.example" }`, with
@@ -1421,19 +1427,28 @@ Each source gets the same six checks:
 | `read.permitted` | Every probe read succeeded. A 403 fails with the grant the source needs; a 429 is `blocked`, to be run again |
 | `write.absent` | A read showed the credential's grant, and it is read-only |
 
-`write.absent` is where honesty costs the most. Only two sources reveal a
-credential's grant through a read the scanner already makes:
+`write.absent` is where honesty costs the most. Five sources show a
+credential's grant, two through a read the scanner already makes and three
+through a write check that `doctor` makes and a scan never does:
 
 | Source | What shows it | Result |
 |---|---|---|
 | `entra-sp` | The access token's `roles` claim lists the application permissions | `PASS` naming the roles when none writes; `WARN` naming each role that does (`ReadWrite`, `Write`, `FullControl`, `Manage`, `AccessAsUser`) |
 | `cicd` | GitHub's `X-OAuth-Scopes` header lists a classic token's scopes | `WARN` for `repo`, `public_repo`, `workflow`, `delete_repo`, `admin:…` or `write:…`; `PASS` naming the scopes otherwise. A fine-grained or installation token gets no such header: `not observable` |
+| `okta-app`, `okta-integrations` | The administrator roles of the token's user: `GET /api/v1/api-tokens/current` names the user, `GET /api/v1/users/{userId}/roles` lists the roles | `PASS` when every role reads only (Read-only Administrator, Report Administrator); `WARN` naming each standard role that writes. A custom or unknown role, a refused read or an empty list: `not observable` |
+| `vault` | For each vault named in `vaultResourceIds`, Azure Resource Manager: the vault (RBAC or access policies) and the application's own effective permissions on it | `WARN` naming each write action held (a role able to change the vault, its access policies, role assignments, secrets, certificates or keys, or an access policy that writes); `PASS` when none is held. A vault with no resource id, an access-policy vault with a policy for another object (it may be a group), or a refused read: `not observable` |
+| `gcp-sa` | Google's permission test (`POST https://cloudresourcemanager.googleapis.com/v1/projects/{project}:testIamPermissions`), asking about a fixed list of write permissions | `WARN` naming each one held on any project; `PASS` when none is held on every project. A refused test (often the Cloud Resource Manager API not enabled in the key's own project): `not observable` |
 | `code` | The file permissions of each root | `WARN` when the scanner could write a root (mount it read-only) |
 | every other source | Nothing the scanner reads | `not observable`, with what to confirm in the product's own console |
 
-Okta's administrator role, a Key Vault role assignment and Google's
-`testIamPermissions` would each need a request the scanner does not declare
-(one of them a POST), so `doctor` does not make them and does not guess.
+The three write checks are declared on the surface, marked `preflightOnly`,
+and their requests are in [network-and-permissions.md](network-and-permissions.md)
+under "Write check". The permission test is the one request a source sends
+that is neither a GET nor a token exchange: a POST that changes nothing,
+whose body is a fixed list the wire cannot vary. A scan is handed a wire
+that refuses it. A write check that cannot answer never fails the source:
+the source is still readable, so it is reported as `not observable` with the
+reason.
 
 The `inflect` output's keys are used only to post, which is a write, so
 `doctor` checks that each key the run would post with is present and reports
@@ -1519,15 +1534,16 @@ Prints the hosts the configuration makes the scanner reach, each on port 443,
 grouped by scanner.
 It is offline: it needs no credential and makes no request. The list is
 derived from the same constants the declared surface is built from, and a test
-holds it equal to the hosts a full scan contacts.
+holds it equal to the hosts a full scan contacts, plus the hosts of the write
+checks `doctor` makes (purpose `preflight`), which a scan never contacts.
 
 | Source | Hosts |
 |---|---|
 | `entra-sp` | `login.microsoftonline.com`, `graph.microsoft.com` |
-| `vault` | `login.microsoftonline.com`, each vault's host |
+| `vault` | `login.microsoftonline.com`, each vault's host; `management.azure.com` for `doctor` when `vaultResourceIds` is set |
 | `okta-app` | The org's host |
 | `cicd` | `api.github.com` |
-| `gcp-sa` | `oauth2.googleapis.com`, `iam.googleapis.com` |
+| `gcp-sa` | `oauth2.googleapis.com`, `iam.googleapis.com`; `cloudresourcemanager.googleapis.com` for `doctor` |
 | `runtime` | `api.smith.langchain.com` or `eu.api.smith.langchain.com`, or the self-hosted host |
 | `mcp` | Each server's host |
 | `inflect-register`, and the `inflect` output | The tenant's host |

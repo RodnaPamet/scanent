@@ -30,6 +30,7 @@ import {
     OKTA_ORG,
     OKTA_TOKEN_VALUE,
     VAULT,
+    VAULT_RESOURCE_ID,
     type Fakes,
 } from './agent-harness-source-fakes';
 import { CODE_ROOT, GCP_KEY_JSON, GCP_PROJECT, GITHUB_REPO, GITHUB_TOKEN_VALUE, GOOGLE_ACCESS_TOKEN_VALUE, INGEST_KEY_VALUE, SIGNING_PEM } from './doctor-world';
@@ -355,7 +356,7 @@ export function createEstateWorld(opts: {
 export const ESTATE_SOURCES = {
     'entra-sp': { kind: 'entra-sp', directoryId: ENTRA_DIRECTORY_ID, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'ENTRA_CLIENT_SECRET' },
     'okta-app': { kind: 'okta-app', orgUrl: OKTA_ORG, apiTokenEnv: 'OKTA_API_TOKEN' },
-    vault: { kind: 'vault', product: 'azure-key-vault', vaultUrls: [VAULT], directoryTenantId: AZURE_TENANT, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'AZURE_CLIENT_SECRET' },
+    vault: { kind: 'vault', product: 'azure-key-vault', vaultUrls: [VAULT], directoryTenantId: AZURE_TENANT, clientId: AZURE_CLIENT_ID, clientSecretEnv: 'AZURE_CLIENT_SECRET', vaultResourceIds: [VAULT_RESOURCE_ID] },
     cicd: { kind: 'cicd', product: 'github-actions', repositories: [GITHUB_REPO], tokenEnv: 'GITHUB_READ_TOKEN' },
     'gcp-sa': { kind: 'gcp-sa', product: 'gcp-iam', projects: [GCP_PROJECT], keyEnv: 'GCP_SCANNER_KEY' },
     runtime: {

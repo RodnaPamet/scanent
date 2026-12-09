@@ -198,6 +198,23 @@ export function reasonSentence(code: string): string {
  * PDF and stand beside the interactive view, so a reader of either learns the
  * same limits.
  */
+/**
+ * What one source kind's grant does not show, stated wherever that source was
+ * read. The source stays complete: it read everything its grant lets it see.
+ */
+export const SOURCE_CAVEATS: Readonly<Record<string, string>> = {
+    'okta-app':
+        "Okta's Read-only Administrator role sees the API tokens of its own user only: the Okta source lists every service app, but other users' API tokens are not seen, and the results do not say they are absent.",
+};
+
+/** The caveats of the source kinds a run read, in a fixed order, once each. */
+export function sourceCaveats(sources: readonly { readonly kind: string }[]): readonly string[] {
+    const kinds = new Set(sources.map((s) => s.kind));
+    return Object.keys(SOURCE_CAVEATS)
+        .filter((k) => kinds.has(k))
+        .map((k) => SOURCE_CAVEATS[k]);
+}
+
 export const CAVEATS: readonly string[] = [
     'A source that was not read in full closes nothing: an agent found through it, or one a verdict source could have reported on, is not judged and has no level.',
     'A criterion nobody answered counts as not met. Unanswered means a configured reader could have reported it and none did; not readable means nothing this run was configured to read could have.',

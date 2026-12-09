@@ -22,7 +22,7 @@ import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-f
 
 import { inflectPosts, runsAgentRules, sourceCredentialEnv, type InflectConfig, type ScannerConfig } from './config';
 import { customerHostCheckFor, type CustomerHostCheck, type ResolveHost } from './customer-host';
-import { createSourceWire, type FetchLike } from './http';
+import { createSourceWire, NO_PERMISSION_TEST, type FetchLike } from './http';
 import { buildAgentRulesReportBody, signAgentRulesReport } from './agent-rules-report';
 import { buildIntegrationsReportBody, signIntegrationsReport } from './integrations-report';
 import type { IntegrationsSource, IntegrationsSourceRead } from './integrations-source';
@@ -250,6 +250,7 @@ export function buildSources(
                     clientSecret: secret.trim(),
                     principalTag: s.principalTag,
                     ownerTag: s.ownerTag,
+                    vaultResourceIds: s.vaultResourceIds ?? [],
                 }),
             );
         }
@@ -413,7 +414,7 @@ export async function runScanAll(deps: ScanDeps): Promise<RunScan> {
         integrations.sources.map(async (source): Promise<IntegrationsSourceRead> => {
             const wire = createSourceWire({ fetchImpl, deadline, now });
             try {
-                return await source.read({ asOf, deadline, now, ...wire });
+                return await source.read({ asOf, deadline, now, ...wire, permissions: NO_PERMISSION_TEST });
             } catch {
                 return {
                     kind: source.kind,
@@ -432,7 +433,7 @@ export async function runScanAll(deps: ScanDeps): Promise<RunScan> {
         sources.map(async (source) => {
             const { http, tokens, mcp, register, openshell } = createSourceWire({ fetchImpl, deadline, now });
             try {
-                return await source.read({ asOf, http, tokens, mcp, register, openshell, deadline, now });
+                return await source.read({ asOf, http, tokens, mcp, register, openshell, permissions: NO_PERMISSION_TEST, deadline, now });
             } catch (err) {
                 return sourceResult(source.kind, 0, [], err);
             }

@@ -51,6 +51,7 @@ import {
     type ProbeStep,
     type SourceContext,
     type SourceRead,
+    type WriteObservation,
 } from '../source';
 
 /** Vault hosts the token may be sent to: the public cloud's. */
@@ -60,6 +61,197 @@ export const AZURE_LOGIN_ORIGIN = 'https://login.microsoftonline.com';
 /** The two collections this source lists. `scanner-surface.ts` declares them for the manifest hash. */
 export const AZURE_KEY_VAULT_COLLECTIONS = ['secrets', 'certificates'] as const;
 export const AZURE_KEY_VAULT_API_VERSION = '7.4';
+
+/**
+ * THE WRITE CHECK — Azure Resource Manager, for the doctor's preflight only.
+ *
+ * The vault's data-plane token carries no role, so whether the application can
+ * write is read from the management plane, with a second token from the same
+ * exchange for ARM's audience:
+ *
+ *   • the vault itself (`GET {id}`): whether it is authorised by Azure RBAC or
+ *     by access policies, and, for the latter, the policies;
+ *   • the application's effective permissions on it (`GET {id}/providers/
+ *     Microsoft.Authorization/permissions`): every action and data action its
+ *     role assignments, direct or through a group, grant there.
+ *
+ * Both are GETs. The answer is judged against fixed lists of write actions, so
+ * `Key Vault Reader`'s own deployment and support actions are not mistaken for
+ * writes to the vault. An access-policy vault is READ_ONLY only when no policy
+ * could be the application's through a group: a policy naming another object
+ * might be a group it belongs to, which this read cannot see.
+ */
+export const AZURE_RESOURCE_MANAGER_ORIGIN = 'https://management.azure.com';
+/** The vault's ARM id: subscription, resource group, vault name. */
+export const AZURE_KEY_VAULT_RESOURCE_ID = /^\/subscriptions\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/resourceGroups\/[-\w._()]{1,90}\/providers\/Microsoft\.KeyVault\/vaults\/[0-9A-Za-z-]{3,24}$/;
+/** The two management-plane reads. `scanner-surface.ts` declares them; each `{…}` is one path segment. */
+export const AZURE_KEY_VAULT_ARM_READ_PATHS = {
+    vault: '/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}',
+    permissions: '/subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}/providers/Microsoft.Authorization/permissions',
+} as const;
+export const AZURE_KEY_VAULT_ARM_API_VERSION = '2023-07-01';
+export const AZURE_AUTHORIZATION_API_VERSION = '2022-04-01';
+
+/** Management-plane actions that change the vault or who may use it. */
+export const AZURE_KEY_VAULT_WRITE_ACTIONS: readonly string[] = [
+    'Microsoft.Authorization/roleAssignments/write',
+    'Microsoft.KeyVault/vaults/accessPolicies/write',
+    'Microsoft.KeyVault/vaults/delete',
+    'Microsoft.KeyVault/vaults/write',
+];
+/** Data-plane actions that change what the vault holds. Granted through RBAC only on an RBAC vault. */
+export const AZURE_KEY_VAULT_WRITE_DATA_ACTIONS: readonly string[] = [
+    'Microsoft.KeyVault/vaults/certificates/create/action',
+    'Microsoft.KeyVault/vaults/certificates/delete',
+    'Microsoft.KeyVault/vaults/certificates/import/action',
+    'Microsoft.KeyVault/vaults/certificates/update/action',
+    'Microsoft.KeyVault/vaults/keys/create/action',
+    'Microsoft.KeyVault/vaults/keys/delete',
+    'Microsoft.KeyVault/vaults/secrets/delete',
+    'Microsoft.KeyVault/vaults/secrets/setSecret/action',
+];
+/** Access-policy permissions that only read. Any other is a write. */
+const ACCESS_POLICY_READS: readonly string[] = ['get', 'list', 'getissuers', 'listissuers'];
+
+/** What to confirm by hand when the reads cannot say. */
+export const AZURE_KEY_VAULT_WRITE_VERIFY = "confirm in each vault's Access control (IAM) that the application holds Key Vault Reader only";
+
+/** Whether an ARM action pattern (`*` is any run of characters, case ignored) covers `action`. */
+export function azureActionCovers(pattern: string, action: string): boolean {
+    const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\/]/g, '\\$&')).join('.*')}$`, 'i');
+    return re.test(action);
+}
+
+interface PermissionEntry {
+    readonly actions: readonly string[];
+    readonly notActions: readonly string[];
+    readonly dataActions: readonly string[];
+    readonly notDataActions: readonly string[];
+}
+
+const stringList = (v: unknown): readonly string[] | null => (v === undefined ? [] : Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : null);
+
+/** The permissions answer, or null when it is not one. */
+function permissionEntries(body: unknown): PermissionEntry[] | null {
+    const value = (body as { value?: unknown } | null)?.value;
+    if (!Array.isArray(value)) return null;
+    const out: PermissionEntry[] = [];
+    for (const e of value) {
+        const o = (e ?? {}) as Record<string, unknown>;
+        const actions = stringList(o.actions);
+        const notActions = stringList(o.notActions);
+        const dataActions = stringList(o.dataActions);
+        const notDataActions = stringList(o.notDataActions);
+        if (actions === null || notActions === null || dataActions === null || notDataActions === null) return null;
+        out.push({ actions, notActions, dataActions, notDataActions });
+    }
+    return out;
+}
+
+/** The write actions an entry list grants: each probe covered by some entry's grants and not by its exclusions. */
+function grantedOf(entries: readonly PermissionEntry[], probes: readonly string[], data: boolean): string[] {
+    return probes.filter((probe) =>
+        entries.some((e) => {
+            const grant = data ? e.dataActions : e.actions;
+            const deny = data ? e.notDataActions : e.notActions;
+            return grant.some((g) => azureActionCovers(g, probe)) && !deny.some((d) => azureActionCovers(d, probe));
+        }),
+    );
+}
+
+/** The `oid` claim of an access token, read to find the application's own access policy. Not a verification: the token is ours. */
+export function tokenObjectId(token: string): string | null {
+    const payload = token.split('.')[1];
+    if (payload === undefined) return null;
+    try {
+        const oid = (JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { oid?: unknown }).oid;
+        return typeof oid === 'string' && /^[0-9a-fA-F-]{36}$/.test(oid) ? oid.toLowerCase() : null;
+    } catch {
+        return null;
+    }
+}
+
+/** One vault's verdict, from the two answers. Pure. */
+export function judgeKeyVaultWrite(vault: unknown, permissions: unknown, objectId: string | null): { write: string[] } | { unknown: string } | { readOnly: true } {
+    const entries = permissionEntries(permissions);
+    if (entries === null) return { unknown: "Azure's permissions answer was not a permission list" };
+    const writes = grantedOf(entries, AZURE_KEY_VAULT_WRITE_ACTIONS, false);
+    const props = ((vault as { properties?: unknown } | null)?.properties ?? null) as { enableRbacAuthorization?: unknown; accessPolicies?: unknown } | null;
+    const rbac = props?.enableRbacAuthorization;
+    if (rbac === true) {
+        writes.push(...grantedOf(entries, AZURE_KEY_VAULT_WRITE_DATA_ACTIONS, true));
+        return writes.length > 0 ? { write: writes } : { readOnly: true };
+    }
+    if (rbac !== false && rbac !== undefined) return writes.length > 0 ? { write: writes } : { unknown: 'the vault did not say how it is authorised' };
+    // Access policies: the application's own, by its object id.
+    const policies = props?.accessPolicies;
+    if (!Array.isArray(policies)) return writes.length > 0 ? { write: writes } : { unknown: "the vault's access policies were not readable" };
+    if (objectId === null) return writes.length > 0 ? { write: writes } : { unknown: "the application's object id was not readable" };
+    let others = false;
+    for (const p of policies as { objectId?: unknown; permissions?: Record<string, unknown> }[]) {
+        if (typeof p?.objectId !== 'string' || p.objectId.toLowerCase() !== objectId) {
+            others = true;
+            continue;
+        }
+        for (const collection of ['keys', 'secrets', 'certificates', 'storage'] as const) {
+            const granted = stringList(p.permissions?.[collection]) ?? ['unreadable'];
+            for (const g of granted) if (!ACCESS_POLICY_READS.includes(g.toLowerCase())) writes.push(`access policy ${collection}/${g.toLowerCase()}`);
+        }
+    }
+    if (writes.length > 0) return { write: writes };
+    if (others) return { unknown: 'an access policy names another object, which may be a group the application belongs to' };
+    return { readOnly: true };
+}
+
+/**
+ * Whether the application can write, vault by vault. Never throws for what
+ * Azure answered: a refusal, or a vault with no resource id, is NOT_OBSERVABLE
+ * with its reason. A write found on any vault is WRITE.
+ */
+export async function keyVaultWriteObservation(ctx: SourceContext, opts: AzureKeyVaultSourceOptions, vaultCount: number): Promise<WriteObservation> {
+    const ids = opts.vaultResourceIds ?? [];
+    if (ids.length === 0) {
+        return { state: 'NOT_OBSERVABLE', verify: `no vault has a resource id in vaultResourceIds, so its permissions were not read; ${AZURE_KEY_VAULT_WRITE_VERIFY}` };
+    }
+    const writes = new Set<string>();
+    let unknown: string | null = ids.length < vaultCount ? 'a vault has no resource id in vaultResourceIds' : null;
+    let token: string;
+    try {
+        token = await ctx.tokens.clientCredentials({
+            tokenUrl: `${AZURE_LOGIN_ORIGIN}/${encodeURIComponent(opts.directoryTenantId)}/oauth2/v2.0/token`,
+            origin: AZURE_LOGIN_ORIGIN,
+            clientId: opts.clientId,
+            clientSecret: opts.clientSecret,
+            scope: `${AZURE_RESOURCE_MANAGER_ORIGIN}/.default`,
+        });
+    } catch (err) {
+        const status = err instanceof SourceReadError && err.status !== undefined ? ` (HTTP ${err.status})` : '';
+        return { state: 'NOT_OBSERVABLE', verify: `a token for Azure Resource Manager was not issued${status}; ${AZURE_KEY_VAULT_WRITE_VERIFY}` };
+    }
+    const headers = { Authorization: `Bearer ${token}` };
+    const origin = AZURE_RESOURCE_MANAGER_ORIGIN;
+    for (const id of ids) {
+        try {
+            if (!AZURE_KEY_VAULT_RESOURCE_ID.test(id)) throw new SourceReadError('UNPARSEABLE', 'not a Key Vault resource id');
+            const { body: vault } = await ctx.http.getJson(`${origin}${id}?api-version=${AZURE_KEY_VAULT_ARM_API_VERSION}`, { origin, headers });
+            const { body: permissions } = await ctx.http.getJson(
+                `${origin}${id}/providers/Microsoft.Authorization/permissions?api-version=${AZURE_AUTHORIZATION_API_VERSION}`,
+                { origin, headers },
+            );
+            const verdict = judgeKeyVaultWrite(vault, permissions, tokenObjectId(token));
+            if ('write' in verdict) for (const w of verdict.write) writes.add(w);
+            else if ('unknown' in verdict) unknown ??= verdict.unknown;
+        } catch (err) {
+            const status = err instanceof SourceReadError && err.status !== undefined ? ` (HTTP ${err.status})` : '';
+            unknown ??= `reading a vault's permissions did not succeed${status}`;
+        }
+    }
+    if (writes.size > 0) {
+        return { state: 'WRITE', names: [...writes].sort(), fix: "grant the application Key Vault Reader on each vault and remove every other role and access policy" };
+    }
+    if (unknown !== null) return { state: 'NOT_OBSERVABLE', verify: `${unknown}; ${AZURE_KEY_VAULT_WRITE_VERIFY}` };
+    return { state: 'READ_ONLY', detail: `the application holds no write action on the ${ids.length} vault${ids.length === 1 ? '' : 's'} read` };
+}
 
 export interface AzureKeyVaultSourceOptions {
     /** Each vault's https origin, e.g. `https://acme-agents.vault.azure.net`. */
@@ -71,6 +263,8 @@ export interface AzureKeyVaultSourceOptions {
     readonly clientSecret: string;
     readonly principalTag: string;
     readonly ownerTag: string;
+    /** Each vault's ARM id, for the doctor's write check; absent or empty for none. */
+    readonly vaultResourceIds?: readonly string[];
 }
 
 /** A principal reference as a tag carries it: `<source>:<id…>`, no whitespace. */
@@ -213,12 +407,8 @@ export function azureKeyVaultSource(opts: AzureKeyVaultSourceOptions): HarnessSo
                         );
                     }
                 }
-                // The data-plane token carries no role, and reading role
-                // assignments is a management-plane request this scanner does not declare.
-                log.write({
-                    state: 'NOT_OBSERVABLE',
-                    verify: "confirm in each vault's Access control (IAM) that the application holds Key Vault Reader only",
-                });
+                // The data-plane token carries no role: the write check reads the management plane.
+                log.write(await keyVaultWriteObservation(ctx, opts, vaults.length));
             });
             return log.steps;
         },

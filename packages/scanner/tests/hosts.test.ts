@@ -7,6 +7,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { main } from '../src/cli';
+import { runDoctor } from '../src/doctor/run';
 import { parseScannerConfig } from '../src/config';
 import { parseEgressAllowlist } from '../src/egress-proxy';
 import { hostNames, hostsFor, renderHosts } from '../src/hosts';
@@ -32,10 +33,11 @@ describe('hostsFor', () => {
         expect(entries.every((e) => e.port === 443)).toBe(true);
         const by = (source: string) => entries.filter((e) => e.source === source).map((e) => `${e.host} ${e.purpose} ${e.named}`);
         expect(by('entra-sp')).toEqual(['graph.microsoft.com read fixed', 'login.microsoftonline.com token fixed']);
-        expect(by('vault')).toEqual(['acme-agents.vault.azure.net read configured', 'login.microsoftonline.com token fixed']);
+        // ARM only because the configuration names the vault's resource id: the doctor's write check.
+        expect(by('vault')).toEqual(['acme-agents.vault.azure.net read configured', 'login.microsoftonline.com token fixed', 'management.azure.com preflight fixed']);
         expect(by('okta-app')).toEqual(['acme.okta.com read configured']);
         expect(by('cicd')).toEqual(['api.github.com read fixed']);
-        expect(by('gcp-sa')).toEqual(['iam.googleapis.com read fixed', 'oauth2.googleapis.com token fixed']);
+        expect(by('gcp-sa')).toEqual(['cloudresourcemanager.googleapis.com preflight fixed', 'iam.googleapis.com read fixed', 'oauth2.googleapis.com token fixed']);
         expect(by('runtime')).toEqual(['api.smith.langchain.com read fixed']);
         expect(by('mcp')).toEqual(['mcp.acme.example read configured']);
         expect(by('inflect-register')).toEqual(['inflect.example.com read configured']);
@@ -70,7 +72,19 @@ describe('hostsFor', () => {
         });
         expect(result.ok).toBe(true);
         expect(agentsOf(result).body.population.sources.filter((s) => s.status !== 'COMPLETE')).toEqual([]);
-        expect([...new Set(world.log.map((r) => r.host))].sort()).toEqual(hostNames(hostsFor(config)));
+        // A scan reaches every host but the doctor's write checks', and those it never reaches.
+        expect([...new Set(world.log.map((r) => r.host))].sort()).toEqual(hostNames(hostsFor(config).filter((e) => e.purpose !== 'preflight')));
+    });
+
+    it('the preflight hosts are exactly the ones only doctor adds', async () => {
+        const world = createDoctorWorld();
+        const configPath = join(dir, 'scanner.json');
+        writeFileSync(configPath, JSON.stringify(fullEstateConfig(join(dir, 'out'))), { mode: 0o600 });
+        await runDoctor({ configPath, env: fullEstateEnv(), fetchImpl: world.fetchImpl, resolveHost: async () => ['93.184.216.34'], now: () => Date.parse('2026-10-19T03:00:00.000Z'), nodeVersion: 'v24.1.0', uid: 1000 });
+        const contacted = new Set(world.log.map((r) => r.host));
+        const preflight = hostsFor(parseScannerConfig(fullEstateConfig(join(dir, 'out')))).filter((e) => e.purpose === 'preflight');
+        expect(preflight.map((e) => e.host).sort()).toEqual(['cloudresourcemanager.googleapis.com', 'management.azure.com']);
+        for (const e of preflight) expect(contacted.has(e.host)).toBe(true);
     });
 });
 

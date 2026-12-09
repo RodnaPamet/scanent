@@ -35,6 +35,7 @@ import { harnessMatrixOfResults } from './matrix-of-results';
 import {
     BASIS_TEXT,
     CAVEATS,
+    sourceCaveats,
     CELL_STYLE,
     CLASSIFICATION_TEXT,
     DIFF_OUTCOME_TEXT,
@@ -564,7 +565,7 @@ export function summaryPageDataOf(r: LocalResults, context: SummaryContext, mode
             basis: BASIS_TEXT,
             severity: SEVERITY_TEXT,
             reasons,
-            caveats: CAVEATS,
+            caveats: [...CAVEATS, ...sourceCaveats(r.sources)],
         },
     };
     return printableDeep(data);

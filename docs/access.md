@@ -16,10 +16,10 @@ both; a product read by both (Microsoft Entra ID) is two sources, which may use 
 | Scanner | Source | Grant | Credential | Hosts (port 443) |
 |---|---|---|---|---|
 | agents | `entra-sp` | Microsoft Graph application permission Application.Read.All, with admin consent | `ENTRA_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
-| agents | `vault` | Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else | `AZURE_CLIENT_SECRET` | login.microsoftonline.com, and each vault's host |
+| agents | `vault` | Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else | `AZURE_CLIENT_SECRET` | login.microsoftonline.com, and each vault's host; management.azure.com for doctor, when vaultResourceIds is set |
 | agents | `okta-app` | An SSWS API token created by a user holding the Read-only Administrator role only | `OKTA_API_TOKEN` | the Okta org's host |
 | agents | `cicd` | A fine-grained personal access token (or a GitHub App installation) limited to the listed repositories, with Contents: Read-only and Secrets: Read-only. Metadata: Read-only is added by GitHub | `GITHUB_READ_TOKEN` | api.github.com |
-| agents | `gcp-sa` | roles/iam.serviceAccountViewer on each listed project, held by a dedicated service account; one JSON key for that account | `GCP_SCANNER_KEY` (a key file: set GCP_SCANNER_KEY_FILE to its path) | oauth2.googleapis.com, iam.googleapis.com |
+| agents | `gcp-sa` | roles/iam.serviceAccountViewer on each listed project, held by a dedicated service account; one JSON key for that account | `GCP_SCANNER_KEY` (a key file: set GCP_SCANNER_KEY_FILE to its path) | oauth2.googleapis.com, iam.googleapis.com; cloudresourcemanager.googleapis.com for doctor |
 | agents | `runtime` | A service key holding the workspace Viewer role | `LANGSMITH_API_KEY` | api.smith.langchain.com or eu.api.smith.langchain.com, or the self-hosted host |
 | agents | `mcp` | Per server, a token that can list tools and nothing else; none when the server takes none | `MCP_<LABEL>_TOKEN` | each server's host |
 | agents | `code` | Read access to the listed directories for the user the scanner runs as | `(none)` | none |
@@ -57,17 +57,19 @@ Source kind: `entra-sp`. Credential: `ENTRA_CLIENT_SECRET`. Hosts: login.microso
 
 ### Azure Key Vault (credential metadata)
 
-Source kind: `vault`. Credential: `AZURE_CLIENT_SECRET`. Hosts: login.microsoftonline.com, and each vault's host.
+Source kind: `vault`. Credential: `AZURE_CLIENT_SECRET`. Hosts: login.microsoftonline.com, and each vault's host; management.azure.com for doctor, when vaultResourceIds is set.
 
 **Grant.** Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else.
 
 **Where it is created.**
 
 1. Each vault: Access control (IAM), Add role assignment, Key Vault Reader, to the application's service principal.
+2. Optional, so that `scanent doctor` can show the application cannot write: put each vault's resource id (its Properties, Resource ID) in `vaultResourceIds`. Key Vault Reader already lets the application read its own permissions on the vault; nothing more is granted for it.
 
 **Lets the scanner read.**
 
 - Names, tags and dates of secrets and certificates
+- For `doctor` only, for a vault named in `vaultResourceIds`: how the vault is authorised, and the application's own permissions on it (Azure Resource Manager)
 
 **Not needed, and must not be granted.**
 
@@ -91,6 +93,7 @@ Source kind: `okta-app`. Credential: `OKTA_API_TOKEN`. Hosts: the Okta org's hos
 - Service apps
 - API token metadata, as far as the role shows it (see the limit)
 - The token's own id
+- For `doctor` only: the administrator roles of the token's user, to show the token cannot write
 
 **What this grant does not show.**
 
@@ -132,7 +135,7 @@ Source kind: `cicd`. Credential: `GITHUB_READ_TOKEN`. Hosts: api.github.com.
 
 ### Google Cloud (service accounts and their keys)
 
-Source kind: `gcp-sa`. Credential: `GCP_SCANNER_KEY` (a key file: set GCP_SCANNER_KEY_FILE to its path). Hosts: oauth2.googleapis.com, iam.googleapis.com.
+Source kind: `gcp-sa`. Credential: `GCP_SCANNER_KEY` (a key file: set GCP_SCANNER_KEY_FILE to its path). Hosts: oauth2.googleapis.com, iam.googleapis.com; cloudresourcemanager.googleapis.com for doctor.
 
 **Grant.** roles/iam.serviceAccountViewer on each listed project, held by a dedicated service account; one JSON key for that account.
 
@@ -141,11 +144,13 @@ Source kind: `gcp-sa`. Credential: `GCP_SCANNER_KEY` (a key file: set GCP_SCANNE
 1. Google Cloud console: IAM and admin, Service accounts, Create service account.
 2. IAM: Grant access on each project, role Service Account Viewer.
 3. The service account: Keys, Add key, JSON.
+4. For `scanent doctor` to show the account cannot write: the Cloud Resource Manager API enabled in the service account's own project (APIs and services). Google asks no permission for the check; without the API, doctor says it could not tell.
 
 **Lets the scanner read.**
 
 - Service accounts
 - The metadata of their user-managed keys
+- For `doctor` only: which of a fixed list of write permissions the account holds on each project (Google's permission test)
 
 **Not needed, and must not be granted.**
 
@@ -302,6 +307,7 @@ Source kind: `okta-integrations`. Credential: `OKTA_API_TOKEN`. Hosts: the Okta 
 
 - Every application of the org except Okta's own (the Admin Console, the End-User Dashboard, the Browser Plugin): its id, label, status and sign-on mode (GET /api/v1/apps)
 - The Okta API scopes consented to each application, never who consented (GET /api/v1/apps/{appId}/grants)
+- For `doctor` only: the token's own user and that user's administrator roles, to show the token cannot write (GET /api/v1/api-tokens/current, GET /api/v1/users/{userId}/roles)
 
 **What this grant does not show.**
 

@@ -31,6 +31,12 @@ export const WHAT_IS_READ: Readonly<Record<string, string>> = {
     'okta /api/v1/apps': 'OIDC applications: id, sign-on mode, application type, and the owner written in the profile',
     'okta /api/v1/api-tokens': 'API token metadata: id, the user it belongs to, created and expiry dates. Never a token value, which Okta does not return',
     'okta /api/v1/api-tokens/current': "The id of the token the scanner itself reads with, so its own token is not reported as somebody's",
+    'okta /api/v1/users/{user}/roles':
+        "The administrator roles of the user the scanner's own token acts as, to tell whether the token can write. Role types only; `doctor` reads it, a scan never does",
+    'azure-resource-manager /subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}':
+        "Whether the vault is authorised by Azure RBAC or by access policies, and the access policies' permissions, to tell whether the application can write. `doctor` reads it, only for a vault named in `vaultResourceIds`; a scan never does",
+    'azure-resource-manager /subscriptions/{subscription}/resourceGroups/{resourceGroup}/providers/Microsoft.KeyVault/vaults/{vault}/providers/Microsoft.Authorization/permissions':
+        "The application's own effective permissions on the vault (action names), judged against a fixed list of write actions. `doctor` reads it, only for a vault named in `vaultResourceIds`; a scan never does",
     'github-actions /repos/{owner}/{repo}': "The repository's default branch",
     'github-actions /repos/{owner}/{repo}/contents/.github/workflows': 'The names of the workflow files on the default branch',
     'github-actions /repos/{owner}/{repo}/contents/.github/workflows/{file}': 'One workflow file, read as text for its permissions and the secret names it refers to',
@@ -56,6 +62,9 @@ export const WHAT_IS_READ: Readonly<Record<string, string>> = {
         "Every application of the org: id, the definition's name key (to leave out Okta's own Admin Console, End-User Dashboard and Browser Plugin, which are counted and not reported), label (kept only when printable and not secret-shaped), status and sign-on mode. No credentials, settings or profile are kept",
     'okta-integrations /api/v1/apps/{app}/grants':
         "One application's consent grants: the Okta API scope of each, and whether it is active. Who consented (`userId`), the client id and the issuer are dropped",
+    'okta-integrations /api/v1/api-tokens/current': "The user the scanner's own token acts as, for the write check. `doctor` reads it, a scan never does",
+    'okta-integrations /api/v1/users/{user}/roles':
+        "That user's administrator roles, to tell whether the token can write. Role types only; `doctor` reads it, a scan never does",
     'github-integrations /orgs/{org}/installations':
         "The organisation's GitHub App installations: installation and app ids, the app's slug, its permissions and their levels, its repository selection, its events and whether it is suspended",
     'github-integrations /orgs/{org}/hooks':
@@ -121,7 +130,9 @@ const LANGSMITH_HOSTS = Object.values(LANGSMITH_CLOUD_ORIGINS).map((origin) => n
 
 /** The hosts one source reaches for its reads, in words. Fixed hosts are named; a configured host says which rule binds it. */
 function readHostsOf(kind: ScannerSourceKind): string {
-    const fixed = SCANNER_SURFACE.reads.filter((r) => r.source === kind && 'origin' in r).map((r) => `\`${new URL((r as { origin: string }).origin).hostname}\` (fixed)`);
+    const fixed = SCANNER_SURFACE.reads
+        .filter((r) => r.source === kind && 'origin' in r && !('preflightOnly' in r))
+        .map((r) => `\`${new URL((r as { origin: string }).origin).hostname}\` (fixed)`);
     if (fixed.length > 0) return fixed.join(', ');
     switch (kind) {
         case 'okta-app':
@@ -186,7 +197,7 @@ export function renderNetworkAndPermissionsMarkdown(): string {
         '- **A link to another host or another path is not followed.** A next-page link is used only when it stays on the origin and the path of the listing being read.',
         `- **Bounded.** At most ${mib(MAX_RESPONSE_BYTES)} per response and ${mib(MAX_SOURCE_BYTES)} per source, and one deadline per source (\`timeBoxSeconds\`). Past a bound the source is reported as not read in full.`,
         '- **No retry.** A request that fails is not sent again in the same scan.',
-        '- **Only GET**, except the requests listed under "Token exchanges", "MCP servers", "The register read" and "The two posts" below.',
+        '- **Only GET**, except the requests listed under "Token exchanges", "MCP servers", "The register read" and "The two posts" below, and Google\'s permission test, which `doctor` sends for the `gcp-sa` source\'s write check (its "Write check" table).',
         '- **No other outbound traffic.** The scanner sends no telemetry and checks for no update. Besides the requests on this page it makes DNS lookups for the hosts it reaches.',
         '',
         'To list the hosts one configuration reaches, run `scanent hosts --config <file>`.',
@@ -217,7 +228,8 @@ export function renderNetworkAndPermissionsMarkdown(): string {
         if (kind === 'inflect-register') return registerSection();
         if (kind === 'code') return codeSection();
         const entry = ACCESS_GUIDE[kind];
-        const reads = s.reads.filter((r) => r.source === kind);
+        const all = s.reads.filter((r) => r.source === kind);
+        const reads = all.filter((r) => !('preflightOnly' in r));
         if (reads.length === 0) return;
         lines.push(`### ${entry.title}`, '', `Source kind \`${kind}\`. Reads from: ${readHostsOf(kind)}.`, '');
         lines.push('| Method | Path | What is kept |', '|---|---|---|');
@@ -227,6 +239,25 @@ export function renderNetworkAndPermissionsMarkdown(): string {
             }
         }
         lines.push('');
+        // The write check: `doctor` only. A scan never makes these requests.
+        const checks = all.filter((r) => 'preflightOnly' in r);
+        const tests = s.testsPermissions.filter((t) => t.source === kind);
+        if (checks.length > 0 || tests.length > 0) {
+            lines.push('**Write check.** `doctor` makes these requests to tell whether the credential can write; a scan never does:', '');
+            lines.push('| Method | Host | Path | What is kept |', '|---|---|---|---|');
+            for (const read of checks) {
+                const host = 'origin' in read ? `\`${new URL((read as { origin: string }).origin).hostname}\`` : 'the configured host';
+                for (const path of read.paths) lines.push(`| ${read.method} | ${host} | \`${path}\` | ${cell(WHAT_IS_READ[`${read.product} ${path}`] ?? 'NOT DESCRIBED')} |`);
+            }
+            for (const t of tests) {
+                lines.push(
+                    `| ${t.method} | \`${new URL(t.origin).hostname}\` | \`${t.path}\` | ${cell(
+                        `Which of these permissions the scanner's own identity holds on the project, and nothing else: ${t.permissions.map((p) => `\`${p}\``).join(', ')}. The body names that list and the wire can ask nothing else; Google requires no permission to answer it`,
+                    )} |`,
+                );
+            }
+            lines.push('');
+        }
         const products = new Set<string>(reads.map((r) => r.product));
         for (const auth of s.authenticates.filter((a) => products.has(a.product))) {
             lines.push(`Before reading, one token exchange: \`${auth.method} ${auth.origin}${auth.path}\`. See "Token exchanges".`, '');

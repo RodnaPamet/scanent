@@ -33,7 +33,7 @@ import type {
     SOURCE_KINDS_V3,
 } from '@rodnapamet/scanent-contract/harness-contract';
 
-import type { McpListingWire, OpenShellReadWire, ReadOnlyHttp, RegisterReadWire, TokenExchange } from './http';
+import type { McpListingWire, OpenShellReadWire, PermissionTestWire, ReadOnlyHttp, RegisterReadWire, TokenExchange } from './http';
 
 /** The scanner speaks `inflect-agent-harness/4`: its kinds are `/3`'s, which `/4` keeps, and its reasons `/2`'s. */
 export type SourceKind = (typeof SOURCE_KINDS_V3)[number];
@@ -183,6 +183,12 @@ export interface SourceContext {
      * `http.ts`.
      */
     readonly openshell: OpenShellReadWire;
+    /**
+     * Google's permission test, for the `gcp-sa` source's preflight: one fixed
+     * question (which of a fixed list of write permissions the identity holds),
+     * and nothing else can be asked with it. A scan never uses it.
+     */
+    readonly permissions: PermissionTestWire;
 }
 
 /**
