@@ -104,8 +104,10 @@ runs nothing it reads and touches no live system
   two were identical at extraction and nothing keeps them so until that
   application depends on the package (issue 7; `docs/EXTRACTION.md` lists
   what remains for it to do).
-- **The Helm chart writes to a volume only.** There is no object-store output
-  (issue 19).
+- **The Helm chart writes to a volume only, by decision** (issue 19,
+  2026-12-09): the scanner holds no write credential, and an object-store
+  output would be its first. A site copies runs from the volume to a bucket
+  itself (`deploy/helm/scanent/README.md`, "Output").
 
 ## Known gaps in what a scan reports
 
