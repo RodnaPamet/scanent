@@ -81,6 +81,11 @@ export interface ScoreInput {
      * run that made it (`diff`, a report from elsewhere).
      */
     readonly sourceNotes?: readonly SourceNote[];
+    /**
+     * The name the estate gives each principal, by `discoveredId` (#92). For the
+     * local files only: the signed report carries none.
+     */
+    readonly observedNames?: ReadonlyMap<string, string>;
 }
 
 /** One place a source did not read, as the operator would look for it. */
@@ -198,6 +203,14 @@ export interface LocalAgentResult {
     readonly toolEvidenceSources?: readonly ToolEvidenceSourceKind[];
     /** What the operator's inventory says of this agent. `row` is its 1-based position in the file. */
     readonly declared: null | { readonly name: string; readonly owner: string; readonly purpose: string; readonly row: number };
+    /**
+     * The name the estate gives this principal (#92): free text an estate
+     * administrator wrote, for a person reading the files, which decides
+     * nothing. Null when no source read one.
+     *
+     * OPTIONAL, because a file written before the member existed has none.
+     */
+    readonly observedName?: string | null;
     /** The owner a source read from the estate. */
     readonly observedOwner: null | { readonly kind: 'user' | 'group'; readonly ref: string };
     readonly registration: {

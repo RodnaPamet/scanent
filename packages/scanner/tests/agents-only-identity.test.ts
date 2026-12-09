@@ -25,6 +25,15 @@
  * hashes them) carry new hashes. Those seven entries were replaced and nothing
  * else: each recording's signed report, results and CSV files are still
  * 0.14.0's, byte for byte.
+ *
+ * A SECOND SINCE IT. 0.22.0 (#92) keeps the name the estate gives each
+ * principal for the local files, and writes `inventory-starter.csv`. Every
+ * agent's results gain `observedName` (null here: no recorded source names
+ * one), `agents.csv` an `observedName` column, the page and the PDF the name
+ * and the new file, so `results.json`, `agents.csv`, `summary.html`,
+ * `report.pdf` and `manifest.json` carry new hashes, and `inventory-starter.csv`
+ * is new. Those entries were replaced and nothing else: each recording's
+ * signed report (`raw`) is still 0.14.0's, which is what #92 promised.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

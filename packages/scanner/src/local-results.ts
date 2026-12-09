@@ -59,6 +59,8 @@ export function scoreScanLocally(scan: {
     readonly inventory: ParsedInventory | null;
     /** `runScan`'s: what the sources said about a read that stopped. */
     readonly sourceNotes?: readonly SourceNote[];
+    /** `runScan`'s: the name the estate gives each principal, for the local files only (#92). */
+    readonly observedNames?: ReadonlyMap<string, string>;
     /** `runScan`'s integrations part, for a run that configured an integrations source. */
     readonly integrations?: Pick<IntegrationsScan, 'raw' | 'body' | 'sourceNotes' | 'unusedDays'>;
     /** `runScan`'s agent-rules part, for a run that configured an `mcp` source. */
@@ -71,6 +73,7 @@ export function scoreScanLocally(scan: {
         body: scan.body,
         inventory: scan.inventory,
         ...(scan.sourceNotes === undefined ? {} : { sourceNotes: scan.sourceNotes }),
+        ...(scan.observedNames === undefined ? {} : { observedNames: scan.observedNames }),
         readers: { table: CRITERION_READERS, configuredSources: configuredSourceKinds(scan.config) },
         meta: {
             estate: scan.config.estate,

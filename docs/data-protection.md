@@ -59,7 +59,13 @@ depends on the source:
 - **Reported by the provider's id, so a display name is not carried:** Entra
   service principals and applications (object ids), Okta apps and API tokens
   (Okta ids), Google service accounts and their keys (numeric ids, with the
-  project id), LangSmith deployments and projects (ids).
+  project id), LangSmith deployments and projects (ids). The signed report
+  carries only those ids. The local files (`results.json`, `agents.csv`,
+  `inventory-starter.csv`, `summary.html` and `report.pdf`) also carry the
+  name the estate gives each one, from 0.22.0: an Entra service principal's
+  display name, a Google service account's e-mail address, an Okta app's
+  label or API token's name. A person's name in one of those is in the local
+  files, never in the report.
 - **Reported as your estate wrote them, so a person's name in one is
   carried:**
   - Azure Key Vault: the name of each secret and certificate (in the
@@ -123,12 +129,14 @@ secret's shape would be refused whole:
   a live Okta organisation; if it does, it is dropped with the page.
 - **An MCP server's tool descriptions and instructions.** They arrive with the
   list of tools. Names and hashes are kept.
-- **A Google service account's e-mail address**, read to tell the scanner's
-  own account apart.
+- **A Google service account's e-mail address in the report.** It is read to
+  tell the scanner's own account apart, and kept in the local files only, as
+  the account's name.
 - **Entra password hints and display names.** Microsoft Graph returns each
   password credential's `hint` (the first characters of the secret) and
   free-text `displayName`s with the members the scanner selects. The scanner
-  keeps each credential's id and dates.
+  keeps each credential's id and dates. A service principal's own display name is kept in the
+  local files only, as its name in the estate.
 - **The contents of GitHub workflow files.** Each workflow file on the
   default branch is read whole, as text, for its permissions and the secret
   names it refers to. Anything else written in it is dropped.
@@ -141,7 +149,7 @@ criminal convictions are not read.
 | Output | Where | Personal data in it |
 |---|---|---|
 | The signed report (`report.signed.json`, or stdout, or posted to a tenant) | Your output directory; a tenant only if you configure one | Owner ids, as above. No declared inventory fields |
-| `results.json`, `agents.csv`, `summary.html`, `report.pdf` | Your output directory | Owner ids, and the inventory's declared `name`, `owner` and `purpose` |
+| `results.json`, `agents.csv`, `summary.html`, `report.pdf`, `inventory-starter.csv` | Your output directory | Owner ids, the name the estate gives each agent (`observedName`), and the inventory's declared `name`, `owner` and `purpose`. The starter holds the observed names and owners of the agents nothing registers |
 | `report.integrations.signed.json`, `integrations.csv`, `integration-findings.csv`, and the integrations section of `results.json`, `summary.html` and `report.pdf` | Your output directory, only when an integrations source is configured. The integrations report (`report.integrations.signed.json`, or stdout) is posted to a tenant only if you configure one and name its key (`integrationsApiKeyEnv`) | Application owners' object ids (Entra), application display names, labels and slugs, counts of people a grant was made for, and webhook target hosts. No consenting person's id, and no webhook URL |
 | `report.agent-rules.signed.json`, `agent-rule-findings.csv`, and the agent-rules section of `results.json` and `summary.html` | Your output directory, when an `mcp` source or a skill-reading `code` source is configured; stdout if you name it. Posted to a tenant only if you configure one and name its key (`agentRulesApiKeyEnv`) | Each finding's MCP server URL and tool name, or a code root's label and the path of the skill or script under it, or a digest in their place. No text of a tool's description or schema, of a `SKILL.md`, or of a script |
 | `findings.csv` | Your output directory | Agent ids and credential references. A finding names an agent or a credential by its id; for the sources listed under "Indirectly" above, that id holds names your estate chose (a secret's name, a workflow file, a path), and a person's name written there is carried |

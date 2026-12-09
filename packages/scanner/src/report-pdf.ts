@@ -486,7 +486,7 @@ function agentSections(w: Writer, d: SummaryPageData): void {
     for (const f of d.findings) if (f.agent !== null) byAgent.set(f.agent, [...(byAgent.get(f.agent) ?? []), f]);
     for (const a of shown) {
         w.ensure(140);
-        w.heading(a.name === null ? a.id : a.name, 3);
+        w.heading(a.name ?? a.oname ?? a.id, 3);
         const source = new Map(d.sources.map((s) => [s.kind, s]));
         w.facts(
             [
@@ -504,6 +504,7 @@ function agentSections(w: Writer, d: SummaryPageData): void {
                         })
                         .join(', '),
                 ],
+                ...(a.oname === null ? [] : [['Name in the estate', `${a.oname} (read by a source; it registers nothing)`] as const]),
                 ...(a.owner === null ? [] : [['Owner', `${a.owner} (declared by the operator)`] as const]),
                 ...(a.purpose === null ? [] : [['Purpose', `${a.purpose} (declared by the operator)`] as const]),
                 ['Owner observed', a.observedOwner === null ? 'None read from the estate' : `${a.observedOwner.kind} ${a.observedOwner.ref}`],

@@ -19,6 +19,7 @@ import {
     AZURE_TENANT,
     createSourceFakes,
     INGEST,
+    LOCAL_ONLY_NAMES,
     NEVER_REPORTED,
     OKTA_ORG,
     OKTA_TOKEN_VALUE,
@@ -167,7 +168,7 @@ describe('3. no credential in the report or the log, and nothing unsignable is s
         const { deps, lines } = setup();
         const { raw } = await scanAndPost(deps).then(async () => runScan(deps));
         const logs = lines.join('');
-        for (const secret of [...NEVER_REPORTED, API_KEY_VALUE]) {
+        for (const secret of [...NEVER_REPORTED, ...LOCAL_ONLY_NAMES, API_KEY_VALUE]) {
             expect(raw).not.toContain(secret);
             expect(logs).not.toContain(secret);
         }

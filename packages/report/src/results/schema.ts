@@ -120,6 +120,12 @@ const JudgementSchema = z.discriminatedUnion('state', [
         .strict(),
 ]);
 
+/** A C0 or C1 control character, or a line or paragraph separator: none is in an observed name. */
+const isLineOrControl = (code: number): boolean => code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
+
+/** The longest observed name a results file holds: the scanner keeps at most 255 UTF-16 units (#92). */
+const OBSERVED_NAME_MAX = 255;
+
 const AgentSchema = z
     .object({
         discoveredId: id,
@@ -127,6 +133,14 @@ const AgentSchema = z
         // Absent in a file written before the member existed; never empty when present.
         toolEvidenceSources: z.array(z.enum(['code', 'mcp'])).min(1).max(2).optional(),
         declared: z.object({ name: id, owner: id, purpose: z.string().min(1).max(512), row: z.number().int().min(1) }).strict().nullable(),
+        // Added in 0.22.0 (#92), and optional: a results file written before it carries none.
+        observedName: z
+            .string()
+            .min(1)
+            .max(OBSERVED_NAME_MAX)
+            .refine((v) => ![...v].some((ch) => isLineOrControl(ch.codePointAt(0) as number)), 'a control character')
+            .nullable()
+            .optional(),
         observedOwner: z.object({ kind: z.enum(['user', 'group']), ref: id }).strict().nullable(),
         registration: z.object({ basis: z.enum(['NONE', 'DECLARED_INVENTORY', 'OBSERVED_REGISTER']), ref: id.nullable() }).strict(),
         judgement: JudgementSchema,

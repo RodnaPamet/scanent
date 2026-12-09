@@ -45,6 +45,7 @@ import { looksLikeSecret } from '@rodnapamet/scanent-contract/harness-contract';
 import { firstSecretShapedMember } from '@rodnapamet/scanent-contract/harness-findings';
 import { renderAgentRuleFindingsCsv } from '@scanent/report/render/agent-rules-csv';
 import { renderAgentsCsv, renderFindingsCsv } from '@scanent/report/render/csv';
+import { renderInventoryStarterCsv } from '@scanent/report/render/inventory-starter';
 import { AGENT_RULES_RUN_FILE_NAMES, INTEGRATION_RUN_FILE_NAMES, INTEGRATIONS_ONLY_RUN_FILE_NAMES, RUN_FILE_NAMES } from '@scanent/report/render/files';
 import { renderIntegrationsOnlyHtml, renderSummaryHtml } from '@scanent/report/render/html';
 import { renderIntegrationFindingsCsv, renderIntegrationsCsv } from '@scanent/report/render/integrations-csv';
@@ -179,6 +180,7 @@ export function renderRunFiles(
         { name: RUN_FILE_NAMES.results, content: renderers.results(results) },
         { name: RUN_FILE_NAMES.agents, content: renderers.agents(results) },
         { name: RUN_FILE_NAMES.findings, content: renderers.findings(results) },
+        { name: RUN_FILE_NAMES.inventoryStarter, content: renderInventoryStarterCsv(results) },
         { name: RUN_FILE_NAMES.summary, content: renderers.summary(results, context) },
     ];
     for (const file of texts) assertNoSecretShape(textAsRead(file), file.name);

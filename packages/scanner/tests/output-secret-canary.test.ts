@@ -70,14 +70,14 @@ describe('the canaries', () => {
 
     it('a clean run passes every check: the renderers\' own text holds no secret shape, nor the PDF\'s, nor the page\'s data', () => {
         const files = renderRunFiles(clean.raw, clean.results);
-        expect(files.map((f) => f.name)).toEqual(['report.signed.json', 'results.json', 'agents.csv', 'findings.csv', 'summary.html', 'report.pdf']);
-        for (const f of files.slice(1, 5)) expect(looksLikeSecret(f.content as string)).toBe(false);
-        const pdf = pdfTextOf(files[5].content as Uint8Array);
+        expect(files.map((f) => f.name)).toEqual(['report.signed.json', 'results.json', 'agents.csv', 'findings.csv', 'inventory-starter.csv', 'summary.html', 'report.pdf']);
+        for (const f of files.slice(1, 6)) expect(looksLikeSecret(f.content as string)).toBe(false);
+        const pdf = pdfTextOf(files[6].content as Uint8Array);
         // The text read back is the document: the scan id and the agent are in it.
         expect(pdf.lines).toContain(clean.results.scan.id);
         expect(pdf.joined).toContain(EXAMPLE_AGENT);
         expect(looksLikeSecret(pdf.lines)).toBe(false);
-        const data = stringsOf(pageDataOf(files[4].content as string));
+        const data = stringsOf(pageDataOf(files[5].content as string));
         expect(data).toContain(EXAMPLE_AGENT);
         for (const text of data) expect(looksLikeSecret(text)).toBe(false);
     });
@@ -110,7 +110,7 @@ describe('through a source', () => {
         expect(result.ok).toBe(true);
         expect(agentsOf(result).body.agents).toHaveLength(1);
         const files = tree(out);
-        expect(Object.keys(files)).toHaveLength(10);
+        expect(Object.keys(files)).toHaveLength(11);
         for (const content of [...Object.values(files), ...printed, text()]) expect(content).not.toContain(canary);
         // Read as a viewer would: the PDF's inflated text, and the page's data as parsed JSON.
         const run = path.join(out, 'runs', agentsOf(result).body.scan.id);
@@ -307,7 +307,7 @@ describe('assembled at render time', () => {
         expect(looksLikeSecret(`"${server}","${owner}"`)).toBe(true);
         const paired: LocalResults = {
             ...clean.results,
-            agents: clean.results.agents.map((a) => ({ ...a, discoveredId: server, observedOwner: { kind: 'user' as const, ref: owner }, declared: { name: owner, owner, purpose: owner, row: 1 } })),
+            agents: clean.results.agents.map((a) => ({ ...a, discoveredId: server, observedName: owner, observedOwner: { kind: 'user' as const, ref: owner }, declared: { name: owner, owner, purpose: owner, row: 1 } })),
             findings: clean.results.findings.map((f) => ({ ...f, sourceRef: server, discoveredId: owner })),
         };
         expect(renderAgentsCsv(paired)).toContain(`"${server}","${owner}"`);

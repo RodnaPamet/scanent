@@ -30,7 +30,7 @@ be read is reported `INCOMPLETE` with the contract's reason, never left out.
 | `vault` | Azure Key Vault | Secrets and certificates tagged with the principal they belong to (`inflect-principal`), with an `owner` tag | `POST` the client-credentials token exchange to `login.microsoftonline.com`, then `GET /secrets`, `GET /certificates` |
 | `runtime` | LangSmith | Tracing projects that called a tool in a bounded window, and deployments when the estate opts in, with each one's tools and their call counts. Aggregates only: no run is ever fetched | `GET /api/v1/sessions`; with `readDeployments`, `GET /v2/deployments` (`/api-host/v2/deployments` self-hosted) |
 | `cicd` | GitHub Actions | Each workflow file on each configured repository's default branch that holds a secret, whose run token may write, or that reaches secrets dynamically; its secrets and run token by reference. The repository's Actions secrets by name, and each one no workflow references, as unbound | `GET /repos/{owner}/{repo}`, `GET /repos/{owner}/{repo}/contents/.github/workflows`, `GET …/contents/.github/workflows/{file}`, `GET /repos/{owner}/{repo}/actions/secrets` on `api.github.com` |
-| `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never its e-mail address, display name or description; never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
+| `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never in the report its e-mail address, display name or description; the e-mail address is kept in the local files only, as the account's name in the estate. Never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
 | `code` | LangChain and LangGraph, the Claude Agent SDK; the Anthropic, OpenAI and Azure OpenAI, Google Gemini and AWS Bedrock SDKs | Agent definitions in the Python, JavaScript and TypeScript files under the configured roots: each agent's tools, the model endpoints it calls and the credentials those reference, by reference; for an Agent SDK agent, the options that fail a ladder criterion. On a provider's own SDK an agent is a model call that is given tools | None. Local reads only (`lstat`, `readdir`, `readFile`) |
 
 ### Entra
@@ -62,7 +62,12 @@ the directory signs in as nothing there. It is reported in `/2`'s
 Graph returns each password credential's `hint`, the first characters of the
 secret, and free-text display names, with the members the source asks for.
 Neither is read; both are dropped with the page, and the tests hold a marker in
-each out of the report and the log.
+each out of the report and the log. One display name is the exception, and it
+is local: a service principal's own `displayName`, which the source selects
+from 0.22.0, is kept as the principal's name in the estate (`observedName`) in
+`results.json`, `agents.csv`, `inventory-starter.csv` and the page. It never
+enters the signed report, and a test holds it out. It is dropped when it is
+secret-shaped, and control characters become spaces.
 
 ### MCP
 
@@ -325,10 +330,14 @@ only: there is no read of a private key after it was created.
 signs with, the account Google authenticated it as, and is not reported. This is
 the Okta source's rule for its own token.
 
-**What is never kept.** The listing returns each account's e-mail address,
+**What is never reported.** The listing returns each account's e-mail address,
 display name and description, any of which can name a person. A principal is
 its numeric id, so none of them reaches the report, and a test holds a marker in
-each out of the result.
+each out of the result. From 0.22.0 the e-mail address is kept in the local
+files only (`results.json`, `agents.csv`, `inventory-starter.csv` and the page)
+as the account's name in the estate (`observedName`), so a person reading them
+can tell which account an id is. The display name and description are still
+dropped.
 
 **Authentication** is the OAuth 2.0 JWT-bearer grant (RFC 7523):
 - The source signs a ten-minute RS256 assertion with the key, and exchanges it
@@ -1197,6 +1206,30 @@ configuration names one. A file that is missing or refused stops the run:
 scoring against half an inventory would report known agents as shadow agents.
 It is used by the file output's local results (below) and by nothing else.
 
+**Making one from a run.** Every run with a file output writes
+`inventory-starter.csv`: one row per agent that nothing registers (no
+register link and no inventory row), in the inventory's CSV format with the
+header `discoveredId,name,owner,purpose`.
+
+- `name` is the name the estate gives the agent where a source read one (an
+  Entra service principal's display name, a Google service account's e-mail
+  address, an Okta app's label or API token's name), else a name made from
+  the id.
+- `owner` is the owner a source observed, written as its kind and reference
+  (`user 00000000-…`), or empty.
+- `purpose` is always empty.
+
+So the file is refused as an inventory until somebody fills it in: an empty
+`owner` or `purpose` breaks the 1-character minimum, and the refusal names the
+row and field. Review every row, correct the names, fill in the owners and
+purposes, delete the rows that are not agents you mean to keep, and point
+`inventory.path` at the result. The next run then counts those agents as
+declared, and its starter holds only the ones found since. Kept from year to
+year, the file is the list a later audit compares a scan against.
+
+The starter is a local file like `agents.csv`: it is not signed, never
+posted, and never part of the signed report.
+
 ## Running
 
 From a checkout, after `npm ci && npm run build`:
@@ -1679,6 +1712,13 @@ any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
 
+**A run writes one more file, and `agents.csv` one more column, from 0.22.0.**
+`inventory-starter.csv` joins the output directory and the manifest, and
+`agents.csv` gains `observedName` after `discoveredId`. A script that expects
+a fixed set of files, or reads `agents.csv` by column position, needs both.
+The Entra source's service principal listing now selects `displayName` too;
+the request, the host and the permissions are unchanged.
+
 **`doctor` reaches two more hosts, from 0.21.0.** Its write checks ask
 `management.azure.com` (a vault source with `vaultResourceIds`) and
 `cloudresourcemanager.googleapis.com` (every `gcp-sa` source). A scan reaches
@@ -1860,12 +1900,14 @@ The file output writes one directory per run and a pointer to the newest:
       results.json               the local results (schema `scanent-results/1`)
       agents.csv
       findings.csv
+      inventory-starter.csv      the inventory, started: a row per agent nothing names
+                                 (see "The inventory"); never posted
       summary.html               the results to read in a browser; interactive with JavaScript on
       report.pdf                 the same results as a document
-      manifest.json              the names, sizes and SHA-256 of the other six
+      manifest.json              the names, sizes and SHA-256 of the other seven
       report.integrations.signed.json, integrations.csv, integration-findings.csv
                                  only for a run with an integrations source; the
-                                 manifest then names nine
+                                 manifest then names ten
       report.agent-rules.signed.json, agent-rule-findings.csv
                                  only for a run with an mcp source: the
                                  agent-surface rules' report and its findings
@@ -2169,7 +2211,7 @@ inside the image through the image's own contract module
 (`deploy/smoke-verify.js`: the agent report's two agents, and the agent-rules
 report's complete read of the skill and the one finding it plants), that a
 scan with nowhere to post exits non-zero, and that `scan --dry-run --out /out`
-on the read-only root with one writable mount writes the nine files of a run (`report.pdf` a
+on the read-only root with one writable mount writes the ten files of a run (`report.pdf` a
 PDF, written in the image by its own library) and that a second
 run leaves the first as it was. It then runs as the invoking user (`--user`,
 with `--userns=keep-id` beside it when `CONTAINER_RUNTIME=podman`) into an output
