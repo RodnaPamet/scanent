@@ -361,8 +361,8 @@ and the [threat model](../threat-model.md).
   commit that raises the version, a fifth, `0.18.0`, the same for 0.18.0, a
   sixth, `0.18.1`, the same for 0.18.1, a seventh, `0.19.0`, the same for
   0.19.0, an eighth, `0.20.0`, the same for 0.20.0,
-  a ninth, `0.20.1`, the same for 0.20.1, and a tenth, `0.21.0`, the same for
-  0.21.0.
+  a ninth, `0.20.1`, the same for 0.20.1, a tenth, `0.21.0`, the same for
+  0.21.0, and an eleventh, `0.22.0`, the same for 0.22.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).

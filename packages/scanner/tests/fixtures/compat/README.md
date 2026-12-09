@@ -82,5 +82,14 @@ requests 0.21.0 adds are `doctor`'s write checks, which a scan never sends.
 Its doctor report has the same members; the offline example's `code` source
 has no write check of its own, so its checks are 0.20.1's.
 
+`0.22.0` was made from the commit that raises the version to 0.22.0, with an
+Ed25519 key alone, as 0.21.0's was. Its run has ten files: 0.21.0's nine and
+`inventory-starter.csv`, the rows an operator starts an inventory from. The
+offline example's one agent is declared by its inventory, so the starter holds
+the header alone. Its `results.json` and `agents.csv` may carry an agent's
+`observedName`; the offline example's `code` source observes none, so the
+member is absent there, as in every earlier version. Its doctor report is
+0.21.0's, with the version and the manifest hash moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

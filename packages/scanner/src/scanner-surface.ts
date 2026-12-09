@@ -87,8 +87,13 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * `testIamPermissions` POST). The requests are `preflightOnly`, so a scan
  * sends none of them, and the POST is a family of its own
  * (`testsPermissions`). The surface gained them, so the manifest hash moved.
+ * 0.22.0: the Entra source also selects a service principal's `displayName`,
+ * kept with Google's account e-mail and Okta's labels as an agent's observed
+ * name in the local files only, never in a report; a run also writes
+ * `inventory-starter.csv`. No request was added, but the version names the
+ * image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.21.0';
+export const SCANNER_VERSION = '0.22.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';
