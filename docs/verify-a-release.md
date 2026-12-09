@@ -9,7 +9,11 @@ check does and does not prove.
 > 0.13.2 from outside GitHub, with `cosign` 3.1.4, and passed
 > ([Assurance status](security-pack/assurance-status.md) lists them). The
 > `npm` install of the contract package has not been run: it needs a token
-> with read access to GitHub Packages.
+> with read access to GitHub Packages. On 2026-12-09 they were run again,
+> against 0.20.1, on a Debian 12 machine with no GitHub login, with `cosign`
+> 3.1.6 and rootless Podman 4.3.1; that run found the login the online
+> `gh attestation verify` needs and the per-architecture digests, both now
+> described below.
 
 **The image is public.** Pulling it, and every check of it below, needs no
 GitHub account and no login to the registry. The contract package is
@@ -24,7 +28,9 @@ Sigstore's public transparency log. You verify by naming the identity you
 expect. There is no long-lived signing key to steal or rotate.
 
 You need [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/)
-3 or later. `gh` (the GitHub CLI) is needed only for the provenance check.
+3 or later. `gh` (the GitHub CLI) is needed only for the provenance check, and
+needs no GitHub login when it is given the release's attestation files
+(`--bundle`, below).
 
 - [The identity](#the-identity)
 - [The image](#the-image)
@@ -82,7 +88,22 @@ release checklist, taken by hand after the first release.
 
 The release signs three digests: the manifest that names both architectures
 (what the tag points to), and each architecture's own image. Verifying the tag
-checks the first. To check the image for one architecture, give its digest:
+checks the first. To check the image for one architecture, give its digest.
+
+**Each architecture's digest is read from the registry's manifest list**, not
+from a pulled image:
+
+```bash
+docker buildx imagetools inspect "ghcr.io/rodnapamet/scanent:$VERSION"
+# or, with Podman:
+podman manifest inspect "ghcr.io/rodnapamet/scanent:$VERSION"
+```
+
+Each entry names a platform (`linux/amd64`, `linux/arm64`) and its `digest`.
+Do not use `podman image inspect --format '{{.Digest}}'` on a pulled image: it
+can print a digest of the local copy, which no signature names, and `cosign`
+then reports "no matching signatures" or "no matching attestations".
+
 
 ```bash
 cosign verify "ghcr.io/rodnapamet/scanent@sha256:<the amd64 or arm64 digest>" \
@@ -116,35 +137,46 @@ manifest says should be.
 
 ## The build's provenance
 
+The release attests provenance for five things: the manifest the tag points
+to, each architecture's image, the air-gapped bundle's archive and the
+contract package's tarball. Each attestation is attached to the GitHub release
+as a file:
+
+| File | Attests |
+|---|---|
+| `scanent-<version>-image.provenance.jsonl` | The manifest the tag points to |
+| `scanent-<version>-linux-amd64.provenance.jsonl`, `…-linux-arm64.provenance.jsonl` | Each architecture's image |
+| `scanent-<version>-airgap.provenance.jsonl` | The air-gapped bundle's archive |
+| `rodnapamet-scanent-contract-<version>.provenance.jsonl` | The contract package's tarball (from 0.21.0) |
+
+**Give `gh attestation verify` the file with `--bundle`.** That form needs no
+GitHub login:
+
 ```bash
-gh attestation verify "oci://ghcr.io/rodnapamet/scanent:$VERSION" --repo RodnaPamet/scanent
+gh attestation verify "oci://ghcr.io/rodnapamet/scanent:$VERSION" --repo RodnaPamet/scanent \
+  --bundle "scanent-$VERSION-image.provenance.jsonl"
+gh attestation verify "oci://ghcr.io/rodnapamet/scanent@sha256:<the amd64 digest>" --repo RodnaPamet/scanent \
+  --bundle "scanent-$VERSION-linux-amd64.provenance.jsonl"
+gh attestation verify "scanent-$VERSION-airgap.tar" --repo RodnaPamet/scanent \
+  --bundle "scanent-$VERSION-airgap.provenance.jsonl"
 ```
 
-The release attests provenance for four things: the manifest the tag points
-to (the command above), each architecture's image, and the air-gapped bundle's
-archive. For one architecture's image, give its digest; for the bundle, the
-file:
+Without `--bundle`, `gh attestation verify` fetches the attestation from
+GitHub's API, and that **needs a GitHub login even for this public
+repository**: with none, it stops and asks for `gh auth login` (exit status
+4). If you are signed in to `gh`, the same commands without `--bundle` give the
+same answer.
 
-```bash
-gh attestation verify "oci://ghcr.io/rodnapamet/scanent@sha256:<the amd64 or arm64 digest>" --repo RodnaPamet/scanent
-gh attestation verify "scanent-$VERSION-airgap.tar" --repo RodnaPamet/scanent
-```
-
-Those commands fetch the attestation from GitHub. The same four attestations
-are attached to the GitHub release as files, for a machine that cannot:
-`scanent-<version>-image.provenance.jsonl`,
-`scanent-<version>-linux-amd64.provenance.jsonl`, `…-linux-arm64.provenance.jsonl`
-and `scanent-<version>-airgap.provenance.jsonl`. `gh attestation verify` takes
-one with `--bundle <file>`; it still needs Sigstore's root of trust, as
-`cosign` does (see "Without network at the site" below). The provenance files
-are not inside the bundle: the bundle's own attestation cannot be.
+Either way it still needs Sigstore's root of trust, as `cosign` does (see
+"Without network at the site" below). The provenance files are not inside the
+bundle: the bundle's own attestation cannot be.
 
 **It proves** which repository, workflow, commit and run produced that digest
 or that file (a SLSA provenance statement, signed the same keyless way).
 
 ## The air-gapped bundle
 
-A release carries five files for the bundle:
+A release carries these files beside the bundle:
 
 | File | What it is |
 |---|---|
@@ -155,6 +187,7 @@ A release carries five files for the bundle:
 | `scanent-<version>-airgap.provenance.jsonl` | The archive's build provenance (above) |
 | `rodnapamet-scanent-contract-<version>.tgz` | The report contract package, as published to GitHub Packages (from 0.15.0) |
 | `rodnapamet-scanent-contract-<version>.tgz.sha256` | Its SHA-256 |
+| `rodnapamet-scanent-contract-<version>.provenance.jsonl` | Its build provenance (from 0.21.0) |
 
 On a machine with network access, before the bundle is carried anywhere:
 
@@ -228,14 +261,22 @@ archives, saved before the push.
 
 A release also publishes the report contract as an npm package,
 `@rodnapamet/scanent-contract@<version>`, to GitHub Packages, and attests the
-build provenance of the tarball it publishes. Download that tarball and check
-it. The download needs the `.npmrc` lines and the token of
-[contract.md](contract.md#install-it-from-github-packages):
+build provenance of the tarball it publishes. **The same tarball is attached
+to the GitHub release**, which needs no token to download, with its SHA-256
+and (from 0.21.0) its provenance attestation:
 
 ```bash
-npm pack "@rodnapamet/scanent-contract@$VERSION"
-gh attestation verify "rodnapamet-scanent-contract-$VERSION.tgz" --repo RodnaPamet/scanent
+sha256sum -c "rodnapamet-scanent-contract-$VERSION.tgz.sha256"
+gh attestation verify "rodnapamet-scanent-contract-$VERSION.tgz" --repo RodnaPamet/scanent \
+  --bundle "rodnapamet-scanent-contract-$VERSION.provenance.jsonl"
 ```
+
+For a release before 0.21.0 there is no attestation file: leave out
+`--bundle`, which needs a GitHub login (above). Downloading the tarball from
+GitHub Packages instead (`npm pack "@rodnapamet/scanent-contract@$VERSION"`)
+needs the `.npmrc` lines and the token of
+[contract.md](contract.md#install-it-from-github-packages); the bytes are the
+same.
 
 **It proves** which repository, workflow, commit and run produced those
 bytes. The tarball carries no signature of its own and no SBOM: its one
