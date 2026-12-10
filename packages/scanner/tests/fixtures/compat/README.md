@@ -91,5 +91,13 @@ the header alone. Its `results.json` and `agents.csv` may carry an agent's
 member is absent there, as in every earlier version. Its doctor report is
 0.21.0's, with the version and the manifest hash moved.
 
+`0.23.0` was made from the commit that raises the version to 0.23.0, with an
+Ed25519 key alone, as 0.22.0's was. Nothing the scanner reads or writes in a
+run changed from 0.22.0: its run has the same ten files, and only the version
+and the manifest hash in them moved. Its doctor report is 0.22.0's, with the
+version and the manifest hash moved. The release adds commands that read no
+source of their own (`verify`, `share`, `assess`) and the draft set-up's
+access pack, none of which changes what a run writes.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
