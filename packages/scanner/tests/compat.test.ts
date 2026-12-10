@@ -80,8 +80,11 @@ describe.each(VERSIONS)('what %s wrote', (version) => {
         const names = manifest.files.map((f) => f.name).sort();
         // From 0.17.0 the example's agent skill makes the agent-rules report and its CSV too.
         const AGENT_RULES_FILES = ['agent-rule-findings.csv', 'report.agent-rules.signed.json'];
-        expect(names.filter((n) => n !== 'report.pdf' && !AGENT_RULES_FILES.includes(n))).toEqual(['agents.csv', 'findings.csv', 'report.signed.json', 'results.json', 'summary.html']);
+        // From 0.22.0 every run writes the starter an inventory is made from.
+        const STARTER = 'inventory-starter.csv';
+        expect(names.filter((n) => n !== 'report.pdf' && n !== STARTER && !AGENT_RULES_FILES.includes(n))).toEqual(['agents.csv', 'findings.csv', 'report.signed.json', 'results.json', 'summary.html']);
         if (atLeast(version, '0.15.0')) expect(names).toContain('report.pdf');
+        expect(names.includes(STARTER)).toBe(atLeast(version, '0.22.0'));
         if (atLeast(version, '0.17.0')) expect(names).toEqual(expect.arrayContaining(AGENT_RULES_FILES));
         for (const file of manifest.files) {
             const bytes = fs.readFileSync(path.join(root, run, file.name));
