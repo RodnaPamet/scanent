@@ -1933,8 +1933,8 @@ stand-in.
 
 | Code | Name | Meaning |
 |---|---|---|
-| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready |
-| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference |
+| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready. `verify`: every file verified. `share`: the pack written |
+| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference. `verify`: a file was refused. `share`: the run could not be packed as it is, or the pack exists |
 | 2 | USAGE | Wrong arguments, an unknown flag, nowhere to deliver, a refused overwrite. Nothing was read or written |
 | 3 | INCOMPLETE | Nothing failed, and not everything could be established. `scan --strict`: delivered, but a source was `INCOMPLETE` or no agent (or, for the integrations scanner, no application) was found. `diff`: could not compare everything. `doctor`: warnings or blocked checks |
 | 4 | CONFIG | The configuration, the answers file, the inventory or a secret file was refused; `NODE_TLS_REJECT_UNAUTHORIZED=0` |
@@ -2197,6 +2197,88 @@ in the JSON output they are `\uXXXX` escapes, and the values are unchanged.
 | 1 | At least one difference |
 | 2 | A usage or input error; nothing was compared |
 | 3 | No difference found, but something could not be compared: an incomplete scan, an agent not judged or not seen |
+
+### Sharing a run
+
+```bash
+scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]
+```
+
+Packs one run of the file output into one ZIP archive for the person the
+report is for, and writes it as `<dir>/shares/<scanId>.zip` (mode 0600, in a
+directory of mode 0700; an existing pack is never replaced). `<dir>` is the
+file output's directory, or `--out`'s. The run is the newest one
+(`latest.json`) unless `--run` names another. It reads no credential and makes
+no request.
+
+Before anything is packed:
+
+- every file `manifest.json` lists is read back and compared with its size and
+  SHA-256. A file that differs, is missing, or is a link refuses the pack;
+- each signed report of the run is verified, as `scanent verify` does. One
+  that does not verify refuses the pack.
+
+The archive holds one folder named for the run:
+
+| File | What it is |
+|---|---|
+| the run's files | as the run wrote them, `manifest.json` included |
+| `SIGNER.txt` | each signed report's SHA-256 and the signing key's fingerprint, and the key as `--trust-key` takes it |
+| `VERIFY.md` | how the recipient checks the pack offline: `sha256sum -c SHA256SUMS`, then `scanent verify --trust-key` through the published image with `--network none` |
+| `SHA256SUMS` | the SHA-256 of every other file in the pack |
+
+Send the fingerprint by another channel than the pack: anyone can sign a
+report with a key of their own, and the fingerprint is what says the key is
+the scanner's.
+
+The same run gives the same archive, byte for byte: every entry carries the
+scan's own time.
+
+**`--without-local-names`.** The run's local files can carry names the signed
+reports never do: the name each system gives a principal (`observedName`), and
+what the operator's inventory declares (name, owner, purpose). With the flag
+they are withheld: `results.json`, the CSV files, `summary.html` and
+`report.pdf` are rendered again, by the run's own renderers and the same
+secret-shape checks, with those members null; `inventory-starter.csv` is left
+out (names are what it is for), and so is `manifest.json` (it describes the
+files as the run wrote them); the page has no comparison with the previous
+run, which can name that run's principals. The signed reports are unchanged.
+`VERIFY.md` lists the files that were rendered again, and the pack is written
+as `<scanId>-without-local-names.zip`. A run of the integrations scanner alone
+carries no local name, and is packed as it is.
+
+Exit codes: 0 written; 1 the run could not be packed as it is, or the pack
+exists; 2 a usage error, or a configuration with no file output and no
+`--out`.
+
+### Verifying a signed report
+
+```bash
+scanent verify <report.signed.json>... [--trust-key <hex>[:<ml-dsa-65 hex>]] [--json]
+```
+
+Checks each file offline: that it is a signed report of a kind a scan writes
+(the agent report, the integrations report, the agent-surface rules' report),
+unchanged since it was signed, and by which key. Each is checked by the
+contract's verifier for the id it names, in the contract's order: size, JSON,
+signature, then the strict schema of that id. With `--trust-key`, the report
+must be signed by that key; without it, by the key it carries, which shows only
+that it was not changed after it was signed, and the output says `NOT PINNED`
+on every file. A hybrid key is given as `<Ed25519>:<ML-DSA-65 hex>`, as
+`SIGNER.txt` spells it, and a hybrid report is refused against the Ed25519
+half alone.
+
+For each file it prints `VERIFIED` (the kind, the contract id, whether the
+scan was complete, the scan id and time, the scanner's version, the signer's
+fingerprint and the file's SHA-256) or `REFUSED` with the contract's reason
+code (`BAD_SIGNATURE`: the file was changed after it was signed;
+`UNTRUSTED_SIGNER`: another key signed it; `SCHEMA`; `NOT_A_SIGNED_REPORT`;
+and the rest). Nothing from the file is printed before it is verified, and
+what is printed after cannot start a line or send an escape sequence.
+`--json` prints one `scanent-verify/1` document instead.
+
+Exit codes: 0 every file verified; 1 at least one was refused; 2 a usage error
+or a file that could not be read.
 
 ## The egress proxy
 

@@ -26,7 +26,7 @@ client's **administrators** grant access.
 | 10 | The scan, and its completeness read first | Operator | Minutes | `scanent scan`; [Read the report](../guide/read-the-report.md) |
 | 11 | The results compared with what the client knows; the starter inventory filled in; a second scan | Engagement team and client | One to three days | `inventory-starter.csv` in each run; [Run it](../guide/run-it.md), step 7 |
 | 12 | The walk-through: each finding, and who owns it | Engagement team | One meeting | `summary.html`, `report.pdf`, [Findings](../guide/findings.md) |
-| 13 | The report shared with whoever the scoping agreed | Operator | Minutes | The run's files; keep `report.signed.json` with any copy used as evidence |
+| 13 | The report shared with whoever the scoping agreed | Operator | Minutes | `scanent share`: one .zip of the run, checked against its manifest, with the signer's fingerprint (send it by another channel) and how to check the pack offline. `--without-local-names` leaves out the names the scan read and what the inventory declares |
 | 14 | Access removed, credentials and key deleted, confirmed in writing | Administrators, engagement team | Days | Each request's "When the scan ends", and the access pack's removal scripts; [Data handling](data-handling.md#how-to-delete-everything-afterwards) |
 | 15 | The next year: the same scan again, compared with this one | Operator | Minutes, once access is granted again | `scanent diff`; the filled inventory carries over |
 

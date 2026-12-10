@@ -10,6 +10,8 @@
  *   schedule    --config <file> [--out <dir>]               scan now, then every `schedule.everyHours`
  *   public-key  --config <file> [--ml-dsa]                  print the raw public key (or its ML-DSA-65 half) to register in the tenant
  *   diff        <old> <new> [...]                           what changed between two runs (`diff-command.ts`)
+ *   verify      <report.signed.json>... [--trust-key ...]   check a signed report offline (`verify-command.ts`)
+ *   share       --config <file> [--out <dir>] [...]         one run as one .zip, for the person it is for (`share.ts`)
  *   support-bundle --config <file> [--out <file>] [...]     how this deployment is set up and how its last run went, for support (`support-bundle.ts`)
  *   help                                                    the commands
  *
@@ -37,10 +39,12 @@ import { InventoryRefused } from '@scanent/report/results/inventory';
 
 import { ConfigError, parseScannerConfig, type ScannerConfig } from './config';
 import { runDiff } from './diff-command';
+import { runVerify } from './verify-command';
+import { buildSharePack, ShareRefused } from './share';
 import { renderDoctorJson, renderDoctorText } from './doctor/render';
 import { runDoctor } from './doctor/run';
 import { EXIT } from './exit-codes';
-import { OutputRefusedLocally } from './file-output';
+import { OutputRefusedLocally, ShareExists, writeShareArchive } from './file-output';
 import { HOSTS_FORMATS, hostsFor, renderHosts, type HostsFormat } from './hosts';
 import { renderAccessText } from './init/access-guide';
 import { InitError, parseInitAnswers, type InitAnswers } from './init/answers';
@@ -100,6 +104,7 @@ const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readon
     init: { value: ['--dir', '--answers', '--returned'], bare: ['--force', '--no-keygen', '--print-access', '--draft'] },
     keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
+    share: { value: ['--config', '--out', '--run'], bare: ['--without-local-names'] },
 };
 
 /**
@@ -124,10 +129,11 @@ function unknownArgument(command: string, rest: readonly string[]): string | nul
  * commands, so a second line points to `help` and names every command.
  */
 const USAGE_LINE = 'usage: scanent <scan|schedule|public-key> --config <file> [--dry-run]\n';
-export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, support-bundle\n";
+export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, verify, share, support-bundle\n";
 const USAGE = `${USAGE_LINE}${USAGE_HINT}`;
 const DOCTOR_USAGE = `usage: scanent doctor --config <file> [--json] [--out <absolute dir>] [--source <kind>]...\n`;
 const HOSTS_USAGE = 'usage: scanent hosts --config <file> [--format lines|json|egress-allow]\n';
+const SHARE_USAGE = 'usage: scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]\n';
 const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <file>] [--runs <absolute dir>] [--doctor] [--include-identifiers]\n';
 
 export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
@@ -143,8 +149,10 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   scanent schedule   --config <file> [--out <dir>]
   scanent public-key --config <file> [--ml-dsa]
   scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]
+  scanent verify <report.signed.json>... [--trust-key <hex>[:<ml-dsa-65 hex>]] [--json]
+  scanent share      --config <file> [--out <dir>] [--run <scanId>] [--without-local-names]
   scanent support-bundle --config <file> [--out <file>] [--runs <dir>] [--doctor] [--include-identifiers]
-  scanent help        (also --help or -h, alone or after any command but diff)
+  scanent help        (also --help or -h, alone or after any command but diff and verify)
 
   init         Write a configuration, an env template of credential NAMES and a
                signing key under <dir> (default ./scanent), and print the
@@ -193,6 +201,22 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   diff         Compare two runs: results.json files or signed reports.
                Exit 0 no difference, 1 a difference, 2 an error,
                3 no difference found but not everything could be compared.
+  verify       Check signed reports offline: that each is a report a scan
+               writes, unchanged since it was signed, and by which key.
+               --trust-key <key>  the key it must be signed by; without it,
+                                  the key the report carries, which shows
+                                  only that it was not changed
+               --json             one scanent-verify/1 document on stdout
+               Exit 0 every file verified, 1 one was refused, 2 an error.
+  share        One run as one .zip under <dir>/shares/ (mode 0600), for the
+               person the report is for: the run's files, checked against its
+               manifest, its signed reports, checked, SIGNER.txt (the key's
+               fingerprint, to confirm by another channel), VERIFY.md and
+               SHA256SUMS. <dir> is the file output's, or --out's.
+               --run <scanId>          this run, not the latest
+               --without-local-names   leave out the name each system gives a
+                                       principal and what the inventory
+                                       declares; the files are rendered again
   support-bundle
                One scanent-support/1 document for whoever helps with this
                deployment: versions, the shape of the configuration, which
@@ -552,6 +576,47 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
  * resolves no credential and makes no request; with it, the preflight resolves
  * and uses every credential, as `scanent doctor` does.
  */
+/** `scanent share`: the pack of one run of the file output, written under its `shares/`. */
+function runShare(argv: readonly string[], config: ScannerConfig): number {
+    const run = arg(argv, '--run');
+    const out = arg(argv, '--out');
+    if ((named(argv, '--run') && run === null) || (named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out)))) {
+        stderr(SHARE_USAGE);
+        return EXIT.USAGE;
+    }
+    let dir: string | null = null;
+    try {
+        const file = resolveOutputs(config, { out }).find((o) => o.kind === 'file');
+        dir = file?.kind === 'file' ? file.dir : null;
+    } catch (err) {
+        if (!(err instanceof OutputsError)) throw err;
+    }
+    if (dir === null) {
+        stderr(`share packs a run the file output wrote, and the configuration has no file output: pass --out <the directory scan wrote to>\n${SHARE_USAGE}`);
+        return EXIT.USAGE;
+    }
+    try {
+        const pack = buildSharePack(dir, { scanId: run, withoutLocalNames: argv.includes('--without-local-names') });
+        const path = writeShareArchive(dir, pack.name, pack.bytes);
+        stdout(
+            [
+                `Written: ${path} (${pack.entries.length} files, mode 0600)`,
+                ...pack.signers.map((s) => `  ${s.file}: verified, signed by ${s.fingerprint}`),
+                ...(argv.includes('--without-local-names')
+                    ? [`  local names withheld for ${pack.withheld} agent${pack.withheld === 1 ? '' : 's'}; re-rendered: ${pack.rerendered.length === 0 ? 'nothing' : pack.rerendered.join(', ')}`]
+                    : []),
+                'Send the fingerprint by another channel than the pack, so that whoever receives it can check it (VERIFY.md in the pack says how).',
+                '',
+            ].join('\n'),
+        );
+        return EXIT.OK;
+    } catch (err) {
+        if (!(err instanceof ShareRefused) && !(err instanceof ShareExists) && !(err instanceof OutputRefusedLocally)) throw err;
+        stderr(`share: ${err.message}\n`);
+        return EXIT.FAILED;
+    }
+}
+
 async function runSupportBundle(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
     const out = arg(argv, '--out');
     const runs = arg(argv, '--runs');
@@ -619,12 +684,18 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     const [command] = argv;
     // The commands that read no configuration.
     // `diff` takes paths of its own, so help is looked for there only as the command.
-    if (command === 'help' || (command !== 'diff' && (argv.includes('--help') || argv.includes('-h')))) {
+    if (command === 'help' || (command !== 'diff' && command !== 'verify' && (argv.includes('--help') || argv.includes('-h')))) {
         process.stdout.write(HELP);
         return 0;
     }
     if (command === 'diff') {
         return runDiff(argv.slice(1), {
+            stdout: (text) => void process.stdout.write(text),
+            stderr: (text) => void process.stderr.write(text),
+        });
+    }
+    if (command === 'verify') {
+        return runVerify(argv.slice(1), {
             stdout: (text) => void process.stdout.write(text),
             stderr: (text) => void process.stderr.write(text),
         });
@@ -635,7 +706,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     const file = arg(argv, '--config');
     if (!command || !file) {
         // A command with usage of its own says that; everything else gets the line scripts know, and where to look.
-        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : USAGE);
+        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : USAGE);
         return 2;
     }
     if (!(command in FLAGS)) {
@@ -700,6 +771,9 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
         process.stdout.write(renderHosts(hostsFor(config), format as HostsFormat));
         return EXIT.OK;
     }
+
+    // No credential is read: a pack is made from a run already written.
+    if (command === 'share') return runShare(argv.slice(1), config);
 
     // Each credential the configuration names, from its variable or its `_FILE`.
     // Resolved once: a rotated secret file takes effect at the next start.

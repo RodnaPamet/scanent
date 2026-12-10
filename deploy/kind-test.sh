@@ -109,6 +109,11 @@ YAML
 
 echo "== 1. the namespace, the signing key, the code, and helm install"
 kubectl create namespace "$NS" > /dev/null
+# The namespace's default service account is made by a controller, a moment
+# after the namespace: a pod created before it exists is refused ("serviceaccount
+# \"default\" not found"). Wait for it, for at most a minute.
+for _ in $(seq 60); do kubectl -n "$NS" get serviceaccount default > /dev/null 2>&1 && break; sleep 1; done
+kubectl -n "$NS" get serviceaccount default > /dev/null 2>&1 || fail "the namespace's default service account was not created"
 mkdir -m 0700 "$WORK/key"
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" -v "$WORK/key:/key" "$IMAGE" keygen --out /key/signing-key.pem > "$WORK/public-key" 2> /dev/null \

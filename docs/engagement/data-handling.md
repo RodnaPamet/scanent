@@ -73,6 +73,7 @@ Other things the scanner can produce:
 |---|---|---|
 | The log | Always. It goes to the container's log, wherever your platform keeps that | Counts, times, system addresses and the labels you gave your sources. No owner and no agent identifier. No credential |
 | A support file | Only if someone runs the support command | A description of the set-up with names replaced by random tokens. No credential |
+| A share pack (`scanent share`) | Only if someone runs it. Written beside the runs, in `shares/`, readable by the scanner's user alone | One run's files, checked against the run's manifest, plus the signing key's fingerprint and how to check the pack. With `--without-local-names`, without the name each system gives an agent and without what your list declared (name, owner, purpose) |
 | A report sent to an Inflect tenant | Only if you configure it. Off by default | The signed report |
 
 Before any file is written, the scanner checks everything it is about to
@@ -173,7 +174,8 @@ even if you also delete the file that held it.
 
 **4. Find the copies**
 
-- [ ] Results attached to tickets or e-mails, or copied to shared drives.
+- [ ] Results attached to tickets or e-mails, or copied to shared drives,
+      share packs (`shares/` in the results folder) included.
 - [ ] Results taken by the engagement team. Delete them by the date agreed in
       the scoping checklist.
 - [ ] Backups of the machine that include the folders above. They follow your
