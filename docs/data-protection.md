@@ -27,7 +27,8 @@ an **owner**, and the owner is a person. The scanner keeps an owner as the
 identifier the source gave, never a profile.
 
 It runs inside your estate and by default sends nothing anywhere: results are
-files in a directory you choose.
+files in a directory you choose. It uses no AI model: nothing it reads is
+given to a model, its own or anybody else's.
 
 ## Personal data the scanner reads
 
@@ -179,6 +180,13 @@ runs as. Nothing is written outside the output directory.
   matter between you and whoever operates the tenant.
 - **No telemetry.** The scanner reports nothing to its authors and checks for
   no update.
+- **No AI model.** The scanner contains no model and calls none. No package it
+  ships is a model provider's SDK, no file of it imports one, and no host it
+  can reach is a model provider's API. The `code` source recognises agents
+  built on those SDKs by reading your code as text; that is a pattern it
+  looks for, never a destination. The summaries in the local results and the
+  inventory starter are written by fixed rules from what was read, not by a
+  model. Held by `packages/scanner/tests/no-ai-model.test.ts`.
 
 ## Retention
 
@@ -247,6 +255,7 @@ secrets or agents.
 | A tenant's operator | Only with the `inflect` output | *(who, where, under which agreement)* |
 | A support contact | Only if you send a support bundle; names are replaced by default | |
 | Transfers outside your jurisdiction | None by the scanner itself | |
+| An AI model or its provider | Never: the scanner uses no model | |
 
 ### 5. Retention
 
