@@ -88,7 +88,12 @@ function breaksRule(kind: AnswerableKind, candidate: Record<string, unknown>, fi
 
 const list = (text: string): string[] => text.split(',').map((s) => s.trim()).filter((s) => s !== '');
 
-export async function collectAnswers(io: PromptIo): Promise<InitAnswers> {
+/**
+ * The wizard. With `draft`, a question for an id that a grant creates (an
+ * Entra application's client id) may be left blank: the answers then hold no
+ * such id, and `init --draft` writes the access pack that creates it.
+ */
+export async function collectAnswers(io: PromptIo, opts: { readonly draft?: boolean } = {}): Promise<InitAnswers> {
     /**
      * One answer: trimmed, never credential-shaped, and passing `rule` (which returns the rule's words, or null).
      * `isName` marks a field that holds a name somebody chose, where a long bare token is refused too.
@@ -111,6 +116,14 @@ export async function collectAnswers(io: PromptIo): Promise<InitAnswers> {
     /** A field of a source, held to that field's rule in the configuration schema. `shape` turns the line into the field's value. */
     const field = (kind: AnswerableKind, sofar: Record<string, unknown>, name: string, question: string, rule: string, shape: (v: string) => unknown = (v) => v) =>
         ask(question, (v) => (v === '' || breaksRule(kind, { ...sofar, [name]: shape(v) }, name) ? rule : null));
+    /** An application's client id: in a draft, blank while the application does not exist yet. */
+    const clientIdOf = async (kind: AnswerableKind, sofar: Record<string, unknown>, question: string): Promise<string | undefined> => {
+        if (opts.draft !== true) return field(kind, sofar, 'clientId', question, 'A GUID: 8-4-4-4-12 hexadecimal digits.');
+        const v = await ask(`${question} (blank if the administrator has not created it yet)`, (value) =>
+            value === '' || !breaksRule(kind, { ...sofar, clientId: value }, 'clientId') ? null : 'A GUID: 8-4-4-4-12 hexadecimal digits, or blank.',
+        );
+        return v === '' ? undefined : v;
+    };
 
     io.say('scanent init: a configuration for one estate. No question asks for a secret; credentials go in environment variables, named as you go.');
     const estate = await ask('Estate name (lower-case letters, digits and hyphens, e.g. acme-prod):', (v) =>
@@ -135,20 +148,20 @@ export async function collectAnswers(io: PromptIo): Promise<InitAnswers> {
         const s: Record<string, unknown> = {};
         if (kind === 'entra-sp') {
             s.directoryId = await field(kind, s, 'directoryId', 'Directory (tenant) ID:', guid);
-            s.clientId = await field(kind, s, 'clientId', 'Application (client) ID of the app registration the scanner reads with:', guid);
+            s.clientId = await clientIdOf(kind, s, 'Application (client) ID of the app registration the scanner reads with:');
             if (await yes(KIND_QUESTION['entra-integrations'])) {
                 const same = await yes('Read them with the same app registration? It then also needs Directory.Read.All');
                 const i: Record<string, unknown> = { directoryId: s.directoryId };
                 // The same application holds the same secret: the two sources then name one variable.
                 if (same) Object.assign(i, { clientId: s.clientId, clientSecretEnv: DEFAULT_ENTRA_SECRET_ENV });
-                else i.clientId = await field('entra-integrations', i, 'clientId', 'Application (client) ID of the app registration the integrations scanner reads with:', guid);
+                else i.clientId = await clientIdOf('entra-integrations', i, 'Application (client) ID of the app registration the integrations scanner reads with:');
                 if (await yes("Also read each application's last sign-in? It needs AuditLog.Read.All and a licence that records sign-ins")) i.readSignInActivity = true;
                 integrations.push({ kind: 'entra-integrations', ...i });
             }
         } else if (kind === 'vault') {
             s.vaultUrls = list(await field(kind, s, 'vaultUrls', 'Vault URLs, comma-separated (https://<name>.vault.azure.net):', 'One to twenty https URLs on vault.azure.net.', list));
             s.directoryTenantId = await field(kind, s, 'directoryTenantId', 'Directory (tenant) ID or verified domain:', 'A directory id or domain.');
-            s.clientId = await field(kind, s, 'clientId', 'Application (client) ID of the app registration the scanner reads with:', guid);
+            s.clientId = await clientIdOf(kind, s, 'Application (client) ID of the app registration the scanner reads with:');
         } else if (kind === 'okta-app') {
             s.orgUrl = await field(kind, s, 'orgUrl', 'Okta org URL (https://<org>.okta.com):', 'An https origin on okta.com or oktapreview.com.');
             // The same org, read with the same Read-only Administrator token by default.
@@ -214,7 +227,7 @@ export async function collectAnswers(io: PromptIo): Promise<InitAnswers> {
         if (await yes(ALONE_QUESTION['entra-integrations'])) {
             const i: Record<string, unknown> = {};
             i.directoryId = await field('entra-integrations', i, 'directoryId', 'Directory (tenant) ID:', guid);
-            i.clientId = await field('entra-integrations', i, 'clientId', 'Application (client) ID of the app registration the integrations scanner reads with:', guid);
+            i.clientId = await clientIdOf('entra-integrations', i, 'Application (client) ID of the app registration the integrations scanner reads with:');
             if (await yes("Also read each application's last sign-in? It needs AuditLog.Read.All and a licence that records sign-ins")) i.readSignInActivity = true;
             integrations.push({ kind: 'entra-integrations', ...i });
         }

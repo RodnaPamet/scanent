@@ -1285,6 +1285,8 @@ runs.
 
 ```
 scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]
+scanent init --draft [--dir <dir>] [--answers <file>] [--force]
+scanent init --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]
 ```
 
 `init` writes three files under `<dir>` (default `./scanent`, created with
@@ -1369,6 +1371,66 @@ What it will not do:
 
 `--print-access` prints the access tables for the chosen sources on stdout and
 writes nothing.
+
+#### `--draft`: scoping, before any access exists
+
+At the scoping meeting nobody has granted anything yet, so the Entra and Key
+Vault client ids do not exist. `init --draft` asks the same questions (or reads
+the same answers file), accepts a blank client id, and writes two things under
+`<dir>` and nothing else: no `config.json`, no `scanent.env`, no signing key.
+
+| File | Mode | What it holds |
+|---|---|---|
+| `answers.json` | 0600 | The answers, with each missing client id held by a placeholder GUID |
+| `access/` | 0700 | The access pack: one request per administrator, scripts where the system has a command line, and the hosts to allow |
+
+The access pack:
+
+| File | For |
+|---|---|
+| `README.md` | Who does what, in order; what each administrator sends back (never a secret); the command that finishes the set-up |
+| `<system>-request.md` | The request for one administrator, with this estate's exact identifiers: what to create, what to grant, what not to grant, where the credential goes |
+| `<system>-grant.sh` / `.ps1` | Azure (Entra and Key Vault), Google Cloud and Okta: the same grant as the request, in Bash and PowerShell 7 |
+| `<system>-remove.sh` / `.ps1` | Undoes what the grant script recorded, in reverse order |
+| `firewall-hosts.txt` | The hosts a scan reaches, as `scanent hosts` prints them |
+
+GitHub, LangSmith, MCP servers, code and Inflect get a request only: their
+credentials are made in a product's own pages.
+
+The scripts:
+
+- **Change nothing unless run with `--apply` (`-Apply`).** Without it they
+  print the commands they would run.
+- **scanent never runs them.** They are text for an administrator to read and
+  run in their own shell (Azure Cloud Shell, Google Cloud Shell, a terminal),
+  with their own sign-in.
+- Find their objects by a fixed name (`scanent-<estate>`), so running one twice
+  changes nothing the second time.
+- Put a secret or a key only in the file named by `--secret-out` (`--key-out`
+  for Google), created mode 0600, and never print it. The Okta script reads the
+  administrator's token from `OKTA_ADMIN_TOKEN` and passes it to `curl` on
+  stdin, never on a command line.
+- Write `<system>-grant-record.json` (ids only), which the removal script reads.
+  The Azure script also writes `<system>-returned-values.json`: the directory
+  id and the new client id, and nothing else.
+- Look Graph application roles up by name at run time, and refuse to run when
+  `az` is signed in to a different directory.
+
+When the grants are done, the same answers become a configuration:
+
+```
+scanent init --answers scanent/answers.json --returned scanent/access/azure-returned-values.json
+```
+
+`--returned` fills the client ids the draft left out, one file per Azure
+group. It refuses a file for a different directory, a file nothing in the
+answers waits for, and answers that still wait for one. Answers with a
+placeholder and no `--returned` are refused (exit 4), naming the source and
+the file to pass.
+
+`--draft` takes neither `--returned`, `--print-access` nor `--no-keygen`
+(exit 2). With `--force` it replaces `answers.json` and the pack's own files;
+it never touches a grant record or a returned-values file.
 
 `scanent.env` names the signing key by the path `init` wrote it to. Run
 `doctor` and `scan` where that path is the same: in a container, run `init`

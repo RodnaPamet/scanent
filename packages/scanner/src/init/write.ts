@@ -20,11 +20,12 @@
  *   • The target is checked BEFORE a question is asked (`checkInitTarget`), so
  *     nobody answers the wizard to be told the directory was in the way.
  */
-import { accessSync, chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'fs';
+import { accessSync, chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { join } from 'path';
 
 import { generateSigningKey } from '../keygen';
+import { ACCESS_PACK_DIR, type PackFile } from './access-pack';
 import { rawPublicKeyHex } from '../report';
 import { loadSigningKey } from '../scan';
 import { renderEnvTemplate, type InitPlan } from './plan';
@@ -34,6 +35,8 @@ export const INIT_FILE_MODE = 0o600;
 export const CONFIG_FILE = 'config.json';
 export const ENV_FILE = 'scanent.env';
 export const SIGNING_KEY_FILE = 'signing-key.pem';
+/** A draft's answers, kept beside the access pack until the grants return their ids. */
+export const ANSWERS_FILE = 'answers.json';
 
 /** `init` would not write: the reason, and the file or directory it is about. */
 export class InitRefused extends Error {
@@ -119,14 +122,14 @@ function write(path: string, content: string, replace: boolean): void {
  * there. Throws `InitRefused`; returns the warnings for what will be kept.
  * `writeInit` runs it again, so a caller that skips it loses nothing.
  */
-export function checkInitTarget(dir: string, opts: { readonly force?: boolean } = {}): readonly string[] {
+export function checkInitTarget(dir: string, opts: { readonly force?: boolean; readonly files?: readonly string[] } = {}): readonly string[] {
     const warnings: string[] = [];
     if (!exists(dir)) return warnings;
     const st = lstatSync(dir);
     if (st.isSymbolicLink()) throw new InitRefused('DIR_IS_LINK', dir);
     if (!st.isDirectory()) throw new InitRefused('DIR_NOT_A_DIRECTORY', dir);
     // Both files are looked for before either is written.
-    if (opts.force !== true) for (const path of [join(dir, CONFIG_FILE), join(dir, ENV_FILE)]) if (exists(path)) throw new InitRefused('EXISTS', path);
+    if (opts.force !== true) for (const name of opts.files ?? [CONFIG_FILE, ENV_FILE]) if (exists(join(dir, name))) throw new InitRefused('EXISTS', join(dir, name));
     if ((st.mode & 0o002) !== 0) throw new InitRefused('DIR_UNSAFE', dir);
     try {
         accessSync(dir, constants.W_OK | constants.X_OK);
@@ -191,4 +194,59 @@ export function writeInit(plan: InitPlan, dir: string, opts: { readonly force?: 
         warnings,
         signingKey,
     };
+}
+
+/** The files of a pack `--force` may replace or remove: never a record or a returned-values file a grant wrote. */
+const PACK_FILE = /^(README\.md|firewall-hosts\.txt|[a-z0-9-]+-(request\.md|grant\.sh|grant\.ps1|remove\.sh|remove\.ps1))$/;
+
+function makeDir(path: string): void {
+    if (exists(path)) {
+        const st = lstatSync(path);
+        if (st.isSymbolicLink()) throw new InitRefused('DIR_IS_LINK', path);
+        if (!st.isDirectory()) throw new InitRefused('DIR_NOT_A_DIRECTORY', path);
+        return;
+    }
+    try {
+        mkdirSync(path, { recursive: true, mode: INIT_DIR_MODE });
+        chmodSync(path, INIT_DIR_MODE);
+    } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        throw new InitRefused('NOT_WRITTEN', path, typeof code === 'string' ? code : undefined);
+    }
+}
+
+export interface WrittenDraft {
+    readonly dir: string;
+    readonly answersPath: string;
+    readonly packDir: string;
+    readonly files: readonly string[];
+    readonly warnings: readonly string[];
+}
+
+/**
+ * Write a draft: `answers.json` and the access pack under `access/`, all 0600
+ * in 0700 directories. No configuration, env file or signing key: those wait
+ * for the ids the grants create. Without `--force` an existing answers file or
+ * pack is refused; with it, the pack's own files are replaced and a stale one
+ * removed, and a grant's record or returned-values file is never touched.
+ */
+export function writeDraft(answersText: string, pack: readonly PackFile[], dir: string, opts: { readonly force?: boolean } = {}): WrittenDraft {
+    const force = opts.force === true;
+    const warnings = checkInitTarget(dir, { force, files: [ANSWERS_FILE, ACCESS_PACK_DIR] });
+    makeDir(dir);
+    const packDir = join(dir, ACCESS_PACK_DIR);
+    makeDir(packDir);
+    const answersPath = join(dir, ANSWERS_FILE);
+    if (force) {
+        const keep = new Set(pack.map((f) => f.name));
+        for (const name of readdirSync(packDir)) if (PACK_FILE.test(name) && !keep.has(name)) unlinkSync(join(packDir, name));
+    }
+    write(answersPath, answersText, force && exists(answersPath));
+    const files: string[] = [answersPath];
+    for (const f of pack) {
+        const path = join(packDir, f.name);
+        write(path, f.content, force && exists(path));
+        files.push(path);
+    }
+    return { dir, answersPath, packDir, files, warnings };
 }
