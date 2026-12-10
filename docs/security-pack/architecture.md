@@ -69,7 +69,7 @@ flowchart LR
     PROXY -.-> NAMED
     SRC --> BUILD
     BUILD --> SCORE
-    SCORE -- "6: six files per run" --> OUT
+    SCORE -- "6: eight or more files per run" --> OUT
     BUILD -. "7: signed report, one POST" .-> TEN
 ```
 

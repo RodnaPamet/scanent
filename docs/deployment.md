@@ -33,7 +33,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 - `./scanent` is the directory `scanent init` wrote. It is mounted read-only.
 - `./scanent-out` is the one writable mount. Create it yourself, mode 0700,
   owned by the user the container runs as: the runs are evidence about your
-  estate. Each run is a directory (0750) of six files (0640).
+  estate. Each run is a directory (0750) of eight files or more (0640).
 - `--user` makes the scanner you, so `init`'s files (0600) can be read and the
   runs are yours to open. Without it the image runs as uid 1000.
 - A `code` source needs each root mounted read-only at the path the

@@ -92,7 +92,7 @@ runs nothing it reads and touches no live system
 
 ## Packaging and distribution
 
-- **One release.** The image is public (owner decision, 2026-11-12, issue 19).
+- **Releases.** The image is public (owner decision, 2026-11-12, issue 19).
   0.13.2 is the first complete release: a public, signed
   image with SBOM and provenance, a signed air-gapped bundle, and the
   contract package on GitHub Packages as `@rodnapamet/scanent-contract`

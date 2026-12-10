@@ -129,7 +129,7 @@ scanent --env-file scanent/scanent.env \
 Expected last line:
 
 ```
-{"ts":"…","level":"info","msg":"results written","scan":"<estate>-<time>-<id>","dir":"runs/<estate>-<time>-<id>","files":6,"removedRuns":0}
+{"ts":"…","level":"info","msg":"results written","scan":"<estate>-<time>-<id>","dir":"runs/<estate>-<time>-<id>","files":8,"removedRuns":0}
 ```
 
 ## 5. Open the results

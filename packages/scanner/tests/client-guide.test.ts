@@ -544,7 +544,7 @@ describe('docs/guide: written for a reader who is not an engineer', () => {
 
     it('says, on its first page and in its questions, what has not been done', () => {
         const flat = (text: string): string => text.replace(/\n\s*/g, ' ');
-        for (const said of ['One release so far.', 'Its signatures have been checked once, by its maker', 'has not yet been run at a client', 'no independent security test', 'the planned 72-hour run has not']) {
+        for (const said of ['Signed releases.', 'Their signatures have been checked by their maker', 'has not yet been run at a client', 'no independent security test', 'the planned 72-hour run has not']) {
             expect(flat(GUIDE['README.md'])).toContain(said);
         }
         expect(flat(GUIDE['faq.md'])).toContain('they were run against 0.13.2 from outside the build system');

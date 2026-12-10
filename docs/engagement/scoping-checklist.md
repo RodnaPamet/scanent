@@ -75,8 +75,7 @@ cluster that can run a container (a packaged program).
       traffic? Such a proxy can see the credentials the scanner uses. Agree
       that with the client's security team first.
 - [ ] Does the site have no internet at all? Then the scanner is brought in as
-      a single archive. No such archive has been published yet; today it has
-      to be built from the source code.
+      a single archive: the signed offline bundle attached to each release.
 - [ ] One run, or regular runs? If regular, how often (for example every 24
       hours).
 
@@ -121,11 +120,12 @@ Say these plainly. They are true today.
 - [ ] The scanner only reads. It cannot change, create or delete anything in
       the systems it reads.
 - [ ] It has been tested against imitations of each system, built from each
-      vendor's documentation. It has not yet been run against a real
-      organisation's systems. Results from the first real runs should be
-      checked by hand.
+      vendor's documentation, and run against one real organisation's
+      systems, its maker's own. It has not yet been run at a client. Results
+      from a first run at a new client should be checked by hand.
 - [ ] It has not had an external penetration test.
-- [ ] No signed release has been published yet.
+- [ ] Each release is published signed, with a software bill of materials
+      and build provenance, and the client can check them before running it.
 - [ ] A scan can show how well an agent is controlled only as far as the
       systems in scope reveal it. The scale has six steps, H0 (lowest) to H5.
       Reaching H1 needs either the client's register in an Inflect tenant or

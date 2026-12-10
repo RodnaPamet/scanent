@@ -80,11 +80,12 @@ function relativeLinks(page: string): { target: string; file: string; fragment: 
 }
 
 describe('the pages exist', () => {
-    it('the engagement kit holds its five pages and an index', () => {
+    it('the engagement kit holds its six pages and an index', () => {
         expect(ENGAGEMENT.map((p) => path.basename(p))).toEqual([
             'README.md',
             'access-request-templates.md',
             'data-handling.md',
+            'journey.md',
             'run-book.md',
             'sample-report.md',
             'scoping-checklist.md',
@@ -306,7 +307,8 @@ describe('docs/security-pack/assurance-status.md', () => {
         // The first is named for a version that was never released: the page says which commit made it. The second is the first release's.
         expect(text).toContain('Files written by an earlier commit of the code');
         expect(text).toContain('the earlier unreleased version 0.12.0');
-        expect(text).toContain('No released version exists to compare with');
+        expect(text).not.toContain('No released version exists to compare with');
+        expect(text).toContain('The released versions are compared with through the');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.12.0` was made from commit `190f3fb`');
         expect(text).toContain('`190f3fb`');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.13.0` was made from commit `8388ff0`');

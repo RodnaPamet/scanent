@@ -169,7 +169,8 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   scan         One scan, delivered to the configuration's outputs.
                --out <dir>   also write the run's files under <dir>/runs/<scanId>/
                              (report.signed.json, results.json, agents.csv,
-                             findings.csv, summary.html, manifest.json)
+                             findings.csv, inventory-starter.csv, summary.html,
+                             report.pdf, manifest.json, and more per source)
                --dry-run     post nothing; print the signed report to stdout
                --strict      exit 3 when the run was delivered but a source was
                              incomplete or no agent was found

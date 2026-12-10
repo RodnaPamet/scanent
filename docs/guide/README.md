@@ -80,19 +80,21 @@ page here points to the one that has the detail.
 
 These are true today and are stated here so nobody has to find them out later.
 
-- **One release so far.** 0.13.2 is the first published, signed download
-  (November 2026). Its signatures have been checked once, by its maker, as
-  you would check them; nobody else has yet.
-- **It has not yet been run at a client.** It has been run once against a
-  real organisation's systems: those of Inflect Ltd., the company that makes
-  it, for four of the nine kinds of system. The other readers are tested only
-  against a stand-in for the product they read, written from that product's
-  public documentation. How often it misses an agent, or reports one wrongly,
+- **Signed releases.** 0.13.2 was the first published, signed download
+  (November 2026), and 0.22.0 the latest. Their signatures have been
+  checked by their maker, as you would check them; nobody else has yet.
+- **It has not yet been run at a client.** It has been run against one real
+  organisation's systems: those of Inflect Ltd., the company that makes it.
+  There it read Microsoft Entra ID, GitHub, Google Cloud, an Inflect register
+  and source code. The readers for Okta, Azure Key Vault, LangSmith and MCP
+  servers are tested only against a stand-in for the product they read,
+  written from that product's public documentation. How often it misses an agent, or reports one wrongly,
   in a real organisation has not been measured.
 - **It has had no independent security test** by an outside firm, and no
   outside code review.
 - **It has not been run continuously for several days.** A 75-minute
-  continuous run has been done; the planned 72-hour run has not.
+  continuous run has been done; the planned 72-hour run has not finished
+  yet.
 
 Plan the first scan as a trial: compare what it finds with what you already
 know, and tell the engagement team what differs.
