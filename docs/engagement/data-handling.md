@@ -138,6 +138,14 @@ Work through the list. Tick each line and keep the list as your record.
 
 **2. Remove the access** (at each system, by its administrator)
 
+Where the access was granted with a script from the access pack, the
+matching removal script (`<system>-remove.sh` or `.ps1`, run with `--apply`)
+undoes what the grant script recorded: for Entra and Key Vault the role
+assignments or access policies and the app registration (its secret goes with
+it), for Google Cloud the key, the role and the service account, for Okta the
+role and the dedicated user, deactivated and deleted (its API token goes with
+it).
+
 - [ ] Microsoft Entra ID: delete the client secret and the app registration.
 - [ ] Azure Key Vault: remove the role assignment from each vault.
 - [ ] Okta: revoke the API token; deactivate the dedicated user.

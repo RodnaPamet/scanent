@@ -24,6 +24,7 @@
     "test:long": "SCANENT_LONG=1 node --expose-gc node_modules/jest/bin/jest.js",
     "soak": "node scripts/soak.js",
     "docs:access": "node scripts/render-access.js",
+    "docs:access-requests": "node scripts/render-access-requests.js",
     "docs:examples": "node scripts/render-examples.js",
     "docs:network": "node scripts/render-network-and-permissions.js"
   },

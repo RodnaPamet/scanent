@@ -44,13 +44,22 @@ Words used on this page:
 
 ### 2. Request access (one week before)
 
-- [ ] For each system in scope, send the matching request from the
-      [access request templates](access-request-templates.md).
+- [ ] Write the access pack from the scoping answers:
+      `scanent init --draft` (or `--draft --answers <file>`). It needs no
+      access and no credential, and writes `answers.json` and `access/`. See
+      [the scanner reference](../scanner.md#--draft-scoping-before-any-access-exists).
+- [ ] Send each administrator their request from `access/`, with the grant
+      and removal scripts beside it where there are any. The scripts change
+      nothing unless run with `--apply`, so the administrator can read what
+      they would do first. The [access request templates](access-request-templates.md)
+      show the same requests for an example estate.
 - [ ] Confirm who on the client side will hold each credential.
-- [ ] If the client has a firewall for outbound traffic, ask the network team
-      to allow the addresses the scanner needs. The operator can print the
-      exact list once set-up is done (step 4). The general list is in
+- [ ] If the client has a firewall for outbound traffic, send the network team
+      `access/firewall-hosts.txt`. The general list is in
       [Network and permissions](../network-and-permissions.md).
+- [ ] Ask the Azure administrator to send back the
+      `azure-returned-values.json` their script wrote (ids only, no secret):
+      the set-up (step 4) needs it.
 
 ### 3. Prepare the machine (a few days before)
 
@@ -68,6 +77,8 @@ Words used on this page:
       are in scope and for their identifiers. It never asks for a credential.
       It writes three files into the set-up folder: the configuration, a file
       that lists the names of the credentials to fill in, and the signing key.
+      After a draft (step 2) it asks nothing:
+      `scanent init --answers answers.json --returned access/azure-returned-values.json`.
 - [ ] The person who holds each credential puts it into that file (quick
       start, step 2). Nobody types a credential into the scanner or sends one
       by e-mail.

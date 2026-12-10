@@ -44,9 +44,11 @@ import { OutputRefusedLocally } from './file-output';
 import { HOSTS_FORMATS, hostsFor, renderHosts, type HostsFormat } from './hosts';
 import { renderAccessText } from './init/access-guide';
 import { InitError, parseInitAnswers, type InitAnswers } from './init/answers';
+import { applyReturned, parseReturnedValues, pendingValuesOf, planDraft } from './init/draft';
 import { planInit } from './init/plan';
 import { collectAnswers, InitAborted, type PromptIo } from './init/prompts';
-import { checkInitTarget, CONFIG_FILE, InitRefused, writeInit } from './init/write';
+import { ACCESS_PACK_DIR, FIREWALL_FILE } from './init/access-pack';
+import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, writeInit } from './init/write';
 import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
@@ -95,7 +97,7 @@ const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readon
     'public-key': { value: ['--config', '--out'], bare: ['--dry-run', '--ml-dsa'] },
     doctor: { value: ['--config', '--out', '--source'], bare: ['--json'] },
     hosts: { value: ['--config', '--format'], bare: [] },
-    init: { value: ['--dir', '--answers'], bare: ['--force', '--no-keygen', '--print-access'] },
+    init: { value: ['--dir', '--answers', '--returned'], bare: ['--force', '--no-keygen', '--print-access', '--draft'] },
     keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
 };
@@ -131,6 +133,8 @@ const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <fil
 export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
 
   scanent init       [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]
+  scanent init       --draft [--dir <dir>] [--answers <file>] [--force]
+  scanent init       --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]
   scanent keygen     --out <file> [--ml-dsa]
   scanent keygen     --add-ml-dsa <file>
   scanent doctor     --config <file> [--json] [--out <dir>] [--source <kind>]...
@@ -150,6 +154,15 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                                (a signing key is never replaced)
                --no-keygen     do not create a signing key
                --print-access  print the access tables and write nothing
+               --draft         scoping, before any access exists: an Entra
+                               application's client id may be left out. Writes
+                               answers.json and the access pack under
+                               <dir>/access/ (a request per administrator,
+                               grant and removal scripts, the firewall hosts),
+                               and no configuration
+               --returned <file>  an *-returned-values.json a grant script
+                               wrote: fills the client ids a draft left out
+                               (repeat it for each)
   keygen       Create an Ed25519 signing key in a new file (mode 0600) and
                print its public key. An existing file is never replaced.
                --ml-dsa            also an ML-DSA-65 key in the same file:
@@ -344,14 +357,59 @@ export function terminalPrompt(
     };
 }
 
-const INIT_USAGE = 'usage: scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]\n';
+const INIT_USAGE =
+    'usage: scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]\n' +
+    '       scanent init --draft [--dir <dir>] [--answers <file>] [--force]\n' +
+    '       scanent init --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]\n';
+
+/** `scanent init --draft`: the answers and the access pack, and nothing else. */
+function writeDraftFiles(answers: InitAnswers, dir: string, force: boolean, refused: (err: InitRefused) => number): number {
+    let draft;
+    try {
+        draft = planDraft(answers);
+    } catch (err) {
+        if (!(err instanceof InitError)) throw err;
+        stderr(`${err.message}\n`);
+        return EXIT.CONFIG;
+    }
+    let written;
+    try {
+        written = writeDraft(`${JSON.stringify(draft.answers, null, 2)}\n`, draft.pack, dir, { force });
+    } catch (err) {
+        if (!(err instanceof InitRefused)) throw err;
+        return refused(err);
+    }
+    const groups = [...new Set(draft.pending.map((p) => p.group))];
+    const lines: string[] = ['', 'Written (a draft: no configuration yet):'];
+    for (const f of written.files) lines.push(`  ${f}`);
+    if (written.warnings.length > 0) lines.push('', ...written.warnings.map((w) => `Warning: ${w}`));
+    lines.push(
+        '',
+        'Next:',
+        `  1. Send each ${written.packDir}/*-request.md, with its scripts, to the administrator it names; ${FIREWALL_FILE} to the network team.`,
+        groups.length === 0
+            ? `  2. When the credentials are in place: scanent init --answers ${written.answersPath} --dir ${dir}`
+            : `  2. When the grants are done: scanent init --answers ${written.answersPath} --dir ${dir}${groups.map((g) => ` --returned ${written.packDir}/${g}-returned-values.json`).join('')}`,
+        '  3. Then scanent doctor, one source at a time as its credential arrives (--source <kind>).',
+        '',
+    );
+    stderr(lines.join('\n'));
+    return EXIT.OK;
+}
 
 /** `scanent init`. Makes no network request and reads no credential. */
 async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
     const cwd = io.cwd ?? process.cwd();
     const missingValue = (['--dir', '--answers'] as const).some((flag) => named(argv, flag) && arg(argv, flag) === null);
     const dirArg = arg(argv, '--dir');
-    if (unknownArgument('init', argv) !== null || missingValue || (dirArg !== null && !isCleanPath(dirArg))) {
+    const draft = argv.includes('--draft');
+    const returnedFiles = args(argv, '--returned');
+    // A draft writes no configuration, so it takes no returned values and makes no key; returned values need the draft's answers.
+    const conflicting =
+        (draft && (returnedFiles.length > 0 || argv.includes('--print-access') || argv.includes('--no-keygen'))) ||
+        (returnedFiles.length > 0 && arg(argv, '--answers') === null) ||
+        (named(argv, '--returned') && returnedFiles.some((f) => f === ''));
+    if (unknownArgument('init', argv) !== null || missingValue || conflicting || (dirArg !== null && !isCleanPath(dirArg))) {
         stderr(INIT_USAGE);
         return EXIT.USAGE;
     }
@@ -366,7 +424,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
     // way is said now, not after the whole wizard has been answered.
     if (!argv.includes('--print-access')) {
         try {
-            checkInitTarget(dir, { force: argv.includes('--force') });
+            checkInitTarget(dir, { force: argv.includes('--force'), ...(draft ? { files: [ANSWERS_FILE, ACCESS_PACK_DIR] } : {}) });
         } catch (err) {
             if (!(err instanceof InitRefused)) throw err;
             return refused(err);
@@ -397,7 +455,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
         const terminal = io.prompt === undefined ? terminalPrompt() : null;
         try {
-            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io);
+            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft });
         } catch (err) {
             if (!(err instanceof InitAborted)) throw err;
             stderr(`${err.message}\n`);
@@ -405,6 +463,35 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         } finally {
             terminal?.close();
         }
+    }
+
+    if (draft) return writeDraftFiles(answers, dir, argv.includes('--force'), refused);
+
+    try {
+        if (returnedFiles.length > 0) {
+            answers = applyReturned(
+                answers,
+                returnedFiles.map((f, i) => {
+                    let json: unknown;
+                    try {
+                        json = JSON.parse(readFileSync(isAbsolute(f) ? f : resolvePath(cwd, f), 'utf8'));
+                    } catch (err) {
+                        const code = (err as NodeJS.ErrnoException).code;
+                        throw new InitError([`--returned ${i + 1}: could not be read: ${typeof code === 'string' ? code : 'not JSON'}`]);
+                    }
+                    return parseReturnedValues(json, `--returned ${i + 1}`);
+                }),
+            );
+        } else {
+            const pending = pendingValuesOf(answers);
+            if (pending.length > 0) {
+                throw new InitError(pending.map((p) => `sources.${p.source}.clientId: not given yet; pass --returned ${ACCESS_PACK_DIR}/${p.group}-returned-values.json, or --draft to write the access pack`));
+            }
+        }
+    } catch (err) {
+        if (!(err instanceof InitError)) throw err;
+        stderr(`${err.message}\n`);
+        return EXIT.CONFIG;
     }
 
     let plan;
