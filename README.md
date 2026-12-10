@@ -38,8 +38,8 @@ The [security intake pack](docs/security-pack/README.md) is the index for a
 reviewer: architecture, a table of each control with the code that enforces it
 and the test that proves it, and a blunt page on what has and has not been
 done to test the scanner. One pilot has been run, on the maker's own estate.
-No pilot at a client, no external penetration test and no signed release
-exist yet.
+No pilot at a client and no external penetration test exist yet. Each release
+is published signed, with an SBOM and build provenance.
 
 **For whoever arranges a scan:** the [engagement kit](docs/engagement/README.md)
 has a scoping checklist, a ready-to-send read-only access request for each
@@ -97,7 +97,7 @@ against fakes of the product's API.
 
 | Package | What it is |
 |---|---|
-| `packages/contract` (`@rodnapamet/scanent-contract`) | The report contract: strict schemas, the harness ladder, the findings planner, canonical JSON and signature verification. The one package a release publishes, to GitHub Packages; [docs/contract.md](docs/contract.md#use-the-reference-implementation) says how a consumer installs it. Not published yet |
+| `packages/contract` (`@rodnapamet/scanent-contract`) | The report contract: strict schemas, the harness ladder, the findings planner, canonical JSON and signature verification. The one package a release publishes, to GitHub Packages; [docs/contract.md](docs/contract.md#use-the-reference-implementation) says how a consumer installs it. Published from 0.13.2, and attached to each release as a file |
 | `packages/scanner` (`@scanent/scanner`) | The scanner and its command line |
 | `packages/report` (`@scanent/report`) | Local results: scores a signed scan against the ladder with no tenant, from the report and an optional operator inventory; renders `results.json`, the two CSV files and `summary.html`, and the data `report.pdf` is drawn from; compares two runs. Pure functions |
 

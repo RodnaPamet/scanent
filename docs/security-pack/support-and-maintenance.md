@@ -8,8 +8,9 @@ report and results formats are versioned, and what a release contains.
 - The repository states **no support contract, no service level and no
   release cadence**. Those are commercial terms and come from the licensor,
   Inflect Ltd. (see [SBOM and licences](sbom-and-licences.md#commercial-terms)).
-- **One release so far.** The process below completed for 0.13.2
-  (2026-11-13), after two tags that stopped part way. See [Assurance status](assurance-status.md).
+- **Releases so far.** The process below first completed for 0.13.2
+  (2026-11-13), after two tags that stopped part way, and for every release
+  since, up to 0.22.0. See [Assurance status](assurance-status.md).
 - The security policy's response times are a statement of intent from a small
   project, and the policy says so.
 
@@ -186,9 +187,10 @@ holds it:
 Compatibility is tested, not promised in words: each release is to add a
 directory of what that version wrote under
 `packages/scanner/tests/fixtures/compat`, and every such directory is read by
-the current code on every test run. One directory exists today, named
-0.12.0. It was made from a commit of that earlier, unreleased version
-(`190f3fb`), not from a release.
+the current code on every test run. The oldest, named 0.12.0, was made from
+a commit of that earlier, unreleased version (`190f3fb`), not from a release.
+The released versions from 0.13.0 to 0.22.0 each have their own, except
+0.14.0 and 0.16.0.
 
 A change that can stop a set-up that scanned before is listed in
 `docs/scanner.md` under "Changes that can stop a setup that scanned before",
@@ -227,8 +229,8 @@ How a client checks each item is in [Verify a release](../verify-a-release.md).
 What the maintainers do before and after a tag is in
 `docs/release-checklist.md`.
 
-The image is to be public (owner decision, 2026-11-12, issue 19). GitHub
-creates a container package private, so after the first release somebody sets
-the package's visibility to Public by hand, once; the release checklist has
+The image is public (owner decision, 2026-11-12, issue 19). GitHub creates a
+container package private, so after the first release its visibility was set
+to Public by hand, once, on 2026-11-13; the release checklist has
 the step, and the release workflow reports whether the image answered without
 a login.

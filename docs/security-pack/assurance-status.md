@@ -1,7 +1,8 @@
 # Assurance status
 
 What has been done to test scanent, and what has not. Read on 2026-11-13, at
-commit `8388ff0` of `main`. This page is meant to be blunt.
+commit `8388ff0` of `main`, and brought up to date on 2026-12-10, at 0.22.0.
+This page is meant to be blunt.
 
 ## The short version
 
@@ -10,11 +11,11 @@ production.**
 
 | | Status |
 |---|---|
-| Run against a real estate | **On the maker's own estate only** (Inflect's). The agent scanner read Entra ID, GitHub Actions, Google Cloud, an Inflect register and one repository of source code. The integrations scanner read Entra ID and a GitHub organisation, and its findings were checked by hand. **Not at a client**, and not for Okta, Azure Key Vault, LangSmith or an MCP server |
+| Run against a real estate | **On the maker's own estate only** (Inflect's). The agent scanner read Entra ID, GitHub Actions, Google Cloud, an Inflect register and one repository of source code. The integrations scanner read Entra ID and a GitHub organisation, and its findings were checked by hand. On 2026-12-10, 0.22.0 read the same estate standalone, with no register, on a separate machine. **Not at a client**, and not for Okta, Azure Key Vault, LangSmith or an MCP server |
 | External penetration test | **Not done** |
 | Independent code review | **Not done** |
-| 72-hour soak | **Not done.** A 75-minute soak has been run. The 72-hour one is required before 1.0 (owner decision, 2026-11-12) |
-| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0 and 0.18.1 were released by the workflow, signed, with SBOMs and provenance. Each was verified once as a client would; 0.18.1 in two sittings (below). Nobody else has verified one |
+| 72-hour soak | **Not done yet.** A 75-minute soak has been run. A 72-hour one started on 2026-12-09 on a separate machine and is still running (issue 21). The 72-hour one is required before 1.0 (owner decision, 2026-11-12) |
+| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0 and 0.22.0 were released by the workflow, signed, with SBOMs and provenance. 0.13.2 to 0.18.1, 0.21.0 and 0.22.0 were each verified once as a client would, 0.18.1 in two sittings (below), and 0.20.1 on a separate clean machine with rootless Podman (issue 21). Nobody else has verified one |
 | Any security certification of the product | **None.** None is claimed |
 
 Do not describe scanent to anyone as battle-tested, pilot-proven,
@@ -73,6 +74,15 @@ What it does not show:
   approves, under the conditions `docs/scanner.md` states.
 - It was the maker's estate, read by the maker. It says nothing about a
   client's directory, its size, its proxy or its approval process.
+
+On 2026-12-10, 0.22.0 read the same organisation again (issue 21), this time
+standalone: no Inflect register, on a separate machine, under rootless Podman,
+with the image checked by its signature first. `doctor` passed 35 checks with
+none failed, and five sources were read in full: Entra ID (`entra-sp`), Google
+Cloud (`gcp-sa`), GitHub Actions (`cicd`), and the integrations scanner's Entra
+ID and GitHub organisation. It reported 66 identities, and wrote an
+`inventory-starter.csv` with one row for each. The same limits apply: the
+maker's own estate, and nothing measured against an independent inventory.
 - An agent built directly on a model provider's SDK was not recognised by the
   `code` source when that scan was made. That estate's own agents are built
   that way: they were found through its register, not in its code. The `code`
@@ -140,7 +150,8 @@ output only, and reaches no network.
 ### Signed releases, checked only by their maker
 
 0.13.2, released on 2026-11-13, was the first complete release; 0.14.0,
-0.15.0, 0.16.0, 0.17.0, 0.18.0 and 0.18.1 followed the same way. Only their maker has checked them as
+0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0 and
+0.22.0 followed the same way. Only their maker has checked them as
 a client would. The first complete release is 0.13.2
 (https://github.com/RodnaPamet/scanent/releases/tag/v0.13.2). Its tag was made
 by `.github/workflows/auto-release.yml` and every job of the release workflow
@@ -353,8 +364,8 @@ and the [threat model](../threat-model.md).
   (`190f3fb`, the earlier unreleased version 0.12.0) are read by the current
   code, with one exception: its two inventory files are
   `scanent-inventory/1`, which the current code refuses with a message
-  saying what changed. No released version exists to compare with. A second
-  directory, `0.13.0`, holds what the code of the first release wrote (commit
+  saying what changed. The released versions are compared with through the
+  directories that follow. A second directory, `0.13.0`, holds what the code of the first release wrote (commit
   `8388ff0`), so that the version after it is tested against it. A third,
   `0.15.0`, holds what the code tagged `v0.15.0` wrote (commit `dedb214`).
   A fourth, `0.17.0`, holds what the code of 0.17.0 wrote, made from the

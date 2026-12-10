@@ -224,7 +224,7 @@ reason `TIME_BOX`. Each system also has a size limit, and reaching it is
 reported the same way.
 
 The one real organisation scanned so far, the maker's own (four systems, 40
-agents), took 14 seconds. A larger one has not been measured.
+identities), took 14 seconds. A larger one has not been measured.
 
 Detail: [../scanner.md](../scanner.md#limits-and-scale).
 

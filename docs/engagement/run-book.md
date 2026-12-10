@@ -56,10 +56,10 @@ Words used on this page:
 
 - [ ] The operator confirms the machine can run containers (Docker or Podman),
       or that a Kubernetes cluster is available.
-- [ ] Get the scanner. **No release has been published yet**, so today the
-      operator builds it from the source code (quick start, step 0). Once a
-      release exists, the operator downloads it and checks its signature as
-      [Verify a release](../verify-a-release.md) describes.
+- [ ] Get the scanner: the operator downloads the published image (quick
+      start, step 0) and checks its signature as
+      [Verify a release](../verify-a-release.md) describes. A site with no
+      internet uses the signed offline bundle attached to the same release.
 - [ ] Create the set-up folder and the results folder, private to the operator.
 
 ### 4. Set up and check (the day before)
@@ -89,8 +89,9 @@ says "Ready" or the only remaining items are understood and written down.
 ### 5. Scan
 
 - [ ] The operator runs one scan (quick start, step 4). The offline example
-      takes a few seconds. The one real estate scanned so far (four systems, 40
-      agents) took 14 seconds; a larger one has not been measured.
+      takes a few seconds. The one real estate scanned so far, the maker's own
+      (four systems, 40 identities), took 14 seconds; a larger one has not
+      been measured.
       The whole scan is given ten minutes unless the set-up changes it.
       Systems are read side by side, and one that is not finished by then is
       marked incomplete, with the reason `TIME_BOX`.
@@ -111,8 +112,8 @@ says "Ready" or the only remaining items are understood and written down.
 
 ### 7. Check the results against what the client knows
 
-The scanner has not yet been run against real organisations' systems. So on
-the first run:
+The scanner has been run against its maker's own systems only, not yet at a
+client. So on the first run:
 
 - [ ] Pick a handful of agents or accounts the client knows well. Confirm
       each appears, with the right owner and credentials.

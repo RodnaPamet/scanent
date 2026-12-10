@@ -716,9 +716,18 @@ describe('what the documents say about the package and the image', () => {
         expect(flat(contractDoc)).toContain('has not been tried yet.');
         expect(flat(read('docs/EXTRACTION.md'))).toContain('**Published from 0.13.2** (2026-11-13).');
         expect(flat(read('docs/EXTRACTION.md'))).toContain('`@scanent/contract` could not be published from a repository of `RodnaPamet`');
-        // One release exists, and no page still says there is none.
-        for (const doc of ['docs/verify-a-release.md', 'docs/deployment.md', 'docs/release-checklist.md', 'docs/roadmap.md', 'docs/security-pack/assurance-status.md', 'docs/security-pack/support-and-maintenance.md', 'docs/guide/run-it.md', 'docs/guide/faq.md', 'docs/scanner.md', 'docs/threat-model.md']) {
-            expect([doc, /no release (has been|exists)|No release\.|No release has been|No finished release/i.test(flat(read(doc)))]).toEqual([doc, false]);
+        // Releases exist, and no page a client or an engagement team reads still says there is none,
+        // that one must be built from source for want of one, or that no real estate has been scanned.
+        const pages = [
+            'docs/verify-a-release.md', 'docs/deployment.md', 'docs/release-checklist.md', 'docs/roadmap.md', 'docs/scanner.md', 'docs/threat-model.md', 'docs/quick-start.md',
+            'docs/security-pack/README.md', 'docs/security-pack/assurance-status.md', 'docs/security-pack/support-and-maintenance.md', 'docs/security-pack/sbom-and-licences.md', 'docs/security-pack/controls.md',
+            'docs/guide/README.md', 'docs/guide/run-it.md', 'docs/guide/faq.md',
+            ...fs.readdirSync(path.join(REPO, 'docs/engagement')).filter((f) => f.endsWith('.md')).map((f) => `docs/engagement/${f}`),
+            'README.md', 'SECURITY.md',
+        ];
+        const stale = /no release (has been|exists)|No release\.|No release has been|No finished release|no (published )?signed release|No such archive has been published|not yet been run against (a )?real organisation|One release so far|no version of it has been published|Not published yet/i;
+        for (const doc of pages) {
+            expect([doc, stale.exec(flat(read(doc)))?.[0] ?? null]).toEqual([doc, null]);
         }
         for (const doc of ['docs/deployment.md', 'docs/release-checklist.md', 'docs/security-pack/assurance-status.md']) {
             expect([doc, flat(read(doc)).includes('0.13.2')]).toEqual([doc, true]);

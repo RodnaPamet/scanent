@@ -84,7 +84,8 @@ Windows-1252 punctuation; any other character is written as a visible
 `@scanent/report` and `@scanent/scanner` show version `0.0.0` because they
 are never published. `@rodnapamet/scanent-contract` is the one package a
 release publishes, to GitHub Packages, and it carries the scanner's version;
-no version of it has been published yet. The scanner's version is a constant
+it has been published from 0.13.2 on, and each release also attaches it as a
+file. The scanner's version is a constant
 in the code (`packages/scanner/src/scanner-surface.ts`, `SCANNER_VERSION`),
 currently
 0.22.0.
@@ -153,12 +154,12 @@ At a release, for each architecture (amd64 and arm64):
    `scanent-<version>-linux-<arch>.cdx.json`, and placed in the air-gapped
    bundle under `sbom/`.
 
-How to fetch and check an SBOM once a release exists is in
+How to fetch and check a release's SBOM is in
 [Verify a release](../verify-a-release.md#the-sbom).
 
-Until then, the table on this page and `node scripts/check-licences.js` are
-the bill of materials for the npm packages, and `deploy/Dockerfile` names the
-base image by digest. To produce an SBOM of an image you built yourself, run
+For an image built from source, the table on this page and
+`node scripts/check-licences.js` are the bill of materials for the npm
+packages, and `deploy/Dockerfile` names the base image by digest. To produce an SBOM of an image you built yourself, run
 an SBOM tool of your choice against it; a bundle you build yourself holds
 none unless you supply one.
 

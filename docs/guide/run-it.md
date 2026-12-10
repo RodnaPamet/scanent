@@ -173,7 +173,7 @@ whether it was read in full (`"status":"COMPLETE"`). The last line says the
 results were written:
 
 ```
-{"ts":"…","level":"info","msg":"results written","scan":"<name>-<time>-<id>","dir":"runs/<name>-<time>-<id>","files":6,"removedRuns":0}
+{"ts":"…","level":"info","msg":"results written","scan":"<name>-<time>-<id>","dir":"runs/<name>-<time>-<id>","files":8,"removedRuns":0}
 ```
 
 That last line alone does not mean everything was read. The report says what
