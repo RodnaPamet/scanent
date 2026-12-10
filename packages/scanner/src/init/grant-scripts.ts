@@ -359,7 +359,7 @@ if ($Apply) {
     ConvertTo-Json -Compress | Set-Content -LiteralPath $Record
   [ordered]@{ returned = 'scanent-returned/1'; kind = 'azure'; pack = ${psq(input.prefix)}; directoryId = $tenant; clientId = $appId } | ConvertTo-Json -Compress | Set-Content -LiteralPath $Returned
   Write-Output "Done. Send $Returned back to whoever set up the scanner: it holds the directory id and the application (client) id, and no secret."
-  Write-Output "Keep $Record: ${input.prefix}-remove.ps1 reads it to remove this access when the scan ends."
+  Write-Output "Keep $($Record): ${input.prefix}-remove.ps1 reads it to remove this access when the scan ends."
 }
 `;
 }
@@ -569,7 +569,7 @@ if ($KeyOut -ne '') {
 if ($Apply) {
   [ordered]@{ record = 'scanent-grant-record/1'; kind = 'gcp'; serviceAccount = $email; serviceAccountProject = $SaProject; projects = @($Projects); keyIds = @($keyIds) } |
     ConvertTo-Json -Compress | Set-Content -LiteralPath $Record
-  Write-Output "Done. Keep $Record: gcp-remove.ps1 reads it to remove this access when the scan ends."
+  Write-Output "Done. Keep $($Record): gcp-remove.ps1 reads it to remove this access when the scan ends."
 }
 `;
 }
@@ -776,7 +776,7 @@ if (-not $userId) {
 if ($Apply) {
   $roleId = (Invoke-Okta POST "/api/v1/users/$userId/roles" @{ type = $Role }).id
   [ordered]@{ record = 'scanent-grant-record/1'; kind = 'okta'; orgUrl = $OrgUrl; userId = $userId; roleAssignmentId = $roleId } | ConvertTo-Json -Compress | Set-Content -LiteralPath $Record
-  Write-Output "Done. Keep $Record: ${input.prefix}-remove.ps1 reads it to remove this access when the scan ends."
+  Write-Output "Done. Keep $($Record): ${input.prefix}-remove.ps1 reads it to remove this access when the scan ends."
 } else { Write-Output "would run: POST /api/v1/users/$userId/roles with {""type"":""$Role""}" }
 
 Write-Output ''

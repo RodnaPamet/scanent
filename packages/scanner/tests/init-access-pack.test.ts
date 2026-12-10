@@ -147,6 +147,21 @@ describe('2. a draft', () => {
             expect([f.name, r.status, r.stderr.toString()]).toEqual([f.name, 0, '']);
         }
     });
+
+    it('writes every PowerShell script so that it parses (where pwsh is installed; always on CI)', () => {
+        const scripts = planDraft(draftAnswers()).pack.filter((p) => p.name.endsWith('.ps1'));
+        expect(scripts.length).toBeGreaterThan(0);
+        const probe = spawnSync('pwsh', ['-NoProfile', '-Command', '1'], { encoding: 'utf8' });
+        if (probe.status !== 0 && process.env.CI === undefined) return;
+        // PowerShell's own parser, over the text: nothing in the script runs.
+        const parse =
+            '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput([Console]::In.ReadToEnd(), [ref]$null, [ref]$e); ' +
+            '$e | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }';
+        for (const f of scripts) {
+            const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', parse], { input: f.content, encoding: 'utf8' });
+            expect([f.name, r.status, r.stdout.trim(), r.stderr]).toEqual([f.name, 0, '', '']);
+        }
+    });
 });
 
 describe('3. the returned values', () => {
@@ -416,12 +431,14 @@ describe.each(shells)('6. the scripts, under $name', ({ name, run }) => {
         ]);
     });
 
-    it('Okta: never puts the administrator\'s token on a command line or in the output', () => {
+    // PowerShell talks to Okta itself (Invoke-RestMethod), which no stand-in on PATH intercepts: given a
+    // token it would reach the org's real host, even to plan. So only Bash is run with one; PowerShell
+    // is run only where it refuses before any request (the next test).
+    (name === 'bash' ? it : it.skip)('Okta: never puts the administrator\'s token on a command line or in the output', () => {
         const access = packIn(dir);
         const stub = standIns(dir, { OKTA_ADMIN_TOKEN: OKTA_ADMIN });
         const r = run(join(access, 'okta-grant.sh'), [flag(name, '--email'), 'scanent-reader@acme.example', flag(name, '--apply')], access, stub.env);
-        // PowerShell talks to Okta itself (Invoke-RestMethod), so its calls are not seen by the curl stand-in.
-        if (name === 'bash') {
+        {
             expect(r.status).toBe(0);
             // A request body spans lines, so the log is split per curl call, not per line.
             const calls = stub.log().join('\n').split(/\n(?=curl )/);
