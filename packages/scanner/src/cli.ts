@@ -12,6 +12,7 @@
  *   diff        <old> <new> [...]                           what changed between two runs (`diff-command.ts`)
  *   verify      <report.signed.json>... [--trust-key ...]   check a signed report offline (`verify-command.ts`)
  *   share       --config <file> [--out <dir>] [...]         one run as one .zip, for the person it is for (`share.ts`)
+ *   assess      --config <file> [--out <dir>] [...]         doctor, then scan, then share, stopping at the first step that is not right
  *   support-bundle --config <file> [--out <file>] [...]     how this deployment is set up and how its last run went, for support (`support-bundle.ts`)
  *   help                                                    the commands
  *
@@ -30,11 +31,12 @@
  * The CLI passes no `fetchImpl`: that seam belongs to the tests.
  */
 import { createPublicKey } from 'crypto';
-import { readFileSync, writeFileSync } from 'fs';
-import { isAbsolute, resolve as resolvePath } from 'path';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { isAbsolute, join, resolve as resolvePath } from 'path';
 import { createInterface } from 'readline';
 
 import { rawPublicKeyHexOf } from '@rodnapamet/scanent-contract/harness-contract';
+import { terminalLine } from '@scanent/report/render/escape';
 import { InventoryRefused } from '@scanent/report/results/inventory';
 
 import { ConfigError, parseScannerConfig, type ScannerConfig } from './config';
@@ -57,7 +59,7 @@ import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
-import { loadSigningKey } from './scan';
+import { loadSigningKey, type RunScan } from './scan';
 import { runOnSchedule } from './schedule';
 import { resolveSecretEnv, SecretFileError } from './secrets';
 import type { ScannerSourceKind } from './scanners';
@@ -105,6 +107,7 @@ const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readon
     keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
     share: { value: ['--config', '--out', '--run'], bare: ['--without-local-names'] },
+    assess: { value: ['--config', '--out'], bare: ['--continue-on-warn', '--without-local-names'] },
 };
 
 /**
@@ -129,11 +132,12 @@ function unknownArgument(command: string, rest: readonly string[]): string | nul
  * commands, so a second line points to `help` and names every command.
  */
 const USAGE_LINE = 'usage: scanent <scan|schedule|public-key> --config <file> [--dry-run]\n';
-export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, verify, share, support-bundle\n";
+export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n";
 const USAGE = `${USAGE_LINE}${USAGE_HINT}`;
 const DOCTOR_USAGE = `usage: scanent doctor --config <file> [--json] [--out <absolute dir>] [--source <kind>]...\n`;
 const HOSTS_USAGE = 'usage: scanent hosts --config <file> [--format lines|json|egress-allow]\n';
 const SHARE_USAGE = 'usage: scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]\n';
+const ASSESS_USAGE = 'usage: scanent assess --config <file> [--out <absolute dir>] [--continue-on-warn] [--without-local-names]\n';
 const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <file>] [--runs <absolute dir>] [--doctor] [--include-identifiers]\n';
 
 export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
@@ -151,6 +155,7 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]
   scanent verify <report.signed.json>... [--trust-key <hex>[:<ml-dsa-65 hex>]] [--json]
   scanent share      --config <file> [--out <dir>] [--run <scanId>] [--without-local-names]
+  scanent assess     --config <file> [--out <dir>] [--continue-on-warn] [--without-local-names]
   scanent support-bundle --config <file> [--out <file>] [--runs <dir>] [--doctor] [--include-identifiers]
   scanent help        (also --help or -h, alone or after any command but diff and verify)
 
@@ -217,6 +222,14 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                --without-local-names   leave out the name each system gives a
                                        principal and what the inventory
                                        declares; the files are rendered again
+  assess       doctor, then one scan, then its share pack: the three commands
+               in order, stopping at the first that is not right. Doctor's
+               report is printed; a scan runs only when doctor says Ready.
+               --continue-on-warn      scan also when doctor only warned (a
+                                       failure or a blocked check still stops)
+               --without-local-names   as for share
+               Exit as doctor when it stops there; else 0, or 3 when a
+               source was incomplete or nothing was found.
   support-bundle
                One scanent-support/1 document for whoever helps with this
                deployment: versions, the shape of the configuration, which
@@ -576,6 +589,43 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
  * resolves no credential and makes no request; with it, the preflight resolves
  * and uses every credential, as `scanent doctor` does.
  */
+/** The directory the file output writes to, with `--out` applied, or null when there is no file output. */
+function fileOutputDir(config: ScannerConfig, out: string | null): string | null {
+    try {
+        const file = resolveOutputs(config, { out }).find((o) => o.kind === 'file');
+        return file?.kind === 'file' ? file.dir : null;
+    } catch (err) {
+        if (!(err instanceof OutputsError)) throw err;
+        return null;
+    }
+}
+
+const NO_FILE_OUTPUT = (command: string) => `${command} packs a run the file output wrote, and the configuration has no file output: pass --out <the directory scan writes to>\n`;
+
+/** Pack one run and write the pack, saying what it holds. Null when the pack was refused (the reason is on stderr). */
+function writeSharePack(dir: string, scanId: string | null, withoutLocalNames: boolean): { readonly path: string } | null {
+    try {
+        const pack = buildSharePack(dir, { scanId, withoutLocalNames });
+        const path = writeShareArchive(dir, pack.name, pack.bytes);
+        stdout(
+            [
+                `Written: ${path} (${pack.entries.length} files, mode 0600)`,
+                ...pack.signers.map((s) => `  ${s.file}: verified, signed by ${s.fingerprint}`),
+                ...(withoutLocalNames
+                    ? [`  local names withheld for ${pack.withheld} agent${pack.withheld === 1 ? '' : 's'}; re-rendered: ${pack.rerendered.length === 0 ? 'nothing' : pack.rerendered.join(', ')}`]
+                    : []),
+                'Send the fingerprint by another channel than the pack, so that whoever receives it can check it (VERIFY.md in the pack says how).',
+                '',
+            ].join('\n'),
+        );
+        return { path };
+    } catch (err) {
+        if (!(err instanceof ShareRefused) && !(err instanceof ShareExists) && !(err instanceof OutputRefusedLocally)) throw err;
+        stderr(`share: ${err.message}\n`);
+        return null;
+    }
+}
+
 /** `scanent share`: the pack of one run of the file output, written under its `shares/`. */
 function runShare(argv: readonly string[], config: ScannerConfig): number {
     const run = arg(argv, '--run');
@@ -584,37 +634,107 @@ function runShare(argv: readonly string[], config: ScannerConfig): number {
         stderr(SHARE_USAGE);
         return EXIT.USAGE;
     }
-    let dir: string | null = null;
-    try {
-        const file = resolveOutputs(config, { out }).find((o) => o.kind === 'file');
-        dir = file?.kind === 'file' ? file.dir : null;
-    } catch (err) {
-        if (!(err instanceof OutputsError)) throw err;
-    }
+    const dir = fileOutputDir(config, out);
     if (dir === null) {
-        stderr(`share packs a run the file output wrote, and the configuration has no file output: pass --out <the directory scan wrote to>\n${SHARE_USAGE}`);
+        stderr(`${NO_FILE_OUTPUT('share')}${SHARE_USAGE}`);
         return EXIT.USAGE;
     }
+    return writeSharePack(dir, run, argv.includes('--without-local-names')) === null ? EXIT.FAILED : EXIT.OK;
+}
+
+/**
+ * Whether a delivered run could not establish everything, for any scanner
+ * that ran: a source INCOMPLETE, or nothing found. Zero is never complete.
+ * What `scan --strict` and `assess` exit 3 on.
+ */
+function scanIncomplete(scan: RunScan): boolean {
+    const { agents, integrations } = scan;
+    if (agents !== null && (agents.body.agents.length === 0 || agents.body.population.sources.some((s) => s.status === 'INCOMPLETE'))) return true;
+    return integrations !== null && (integrations.body.applications.length === 0 || integrations.body.sources.some((s) => s.status === 'INCOMPLETE' || s.signInActivity.status === 'INCOMPLETE'));
+}
+
+/** One line per source a scanner read: its kind, COMPLETE or INCOMPLETE (with the reason), and its rows. */
+function completenessLines(scan: RunScan): string[] {
+    const sources = [
+        ...(scan.agents === null ? [] : scan.agents.body.population.sources.map((s) => ({ scanner: 'agents', ...s }))),
+        ...(scan.integrations === null ? [] : scan.integrations.body.sources.map((s) => ({ scanner: 'integrations', ...s }))),
+    ];
+    return sources.map(
+        (s) => `  ${terminalLine(s.scanner)} ${terminalLine(s.kind)}: ${s.status}${s.status === 'INCOMPLETE' && typeof s.reason === 'string' ? ` (${terminalLine(s.reason)})` : ''}, ${s.rows} row${s.rows === 1 ? '' : 's'}`,
+    );
+}
+
+/**
+ * `scanent assess`: doctor, then one scan, then its share pack, stopping at
+ * the first step that is not right. Each step is the command of its name,
+ * called as it is; nothing here reads a source or writes a file itself.
+ */
+async function runAssess(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, log: ReturnType<typeof jsonLineLog>): Promise<number> {
+    const out = arg(argv, '--out');
+    if (named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out))) {
+        stderr(ASSESS_USAGE);
+        return EXIT.USAGE;
+    }
+    if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+        stderr(TLS_OFF);
+        return EXIT.CONFIG;
+    }
+    // Before any request: assess ends in a pack, and a pack needs the file output.
+    // A configuration that cannot be read is doctor's to report, so that case goes on.
+    let config: ScannerConfig | null;
     try {
-        const pack = buildSharePack(dir, { scanId: run, withoutLocalNames: argv.includes('--without-local-names') });
-        const path = writeShareArchive(dir, pack.name, pack.bytes);
-        stdout(
-            [
-                `Written: ${path} (${pack.entries.length} files, mode 0600)`,
-                ...pack.signers.map((s) => `  ${s.file}: verified, signed by ${s.fingerprint}`),
-                ...(argv.includes('--without-local-names')
-                    ? [`  local names withheld for ${pack.withheld} agent${pack.withheld === 1 ? '' : 's'}; re-rendered: ${pack.rerendered.length === 0 ? 'nothing' : pack.rerendered.join(', ')}`]
-                    : []),
-                'Send the fingerprint by another channel than the pack, so that whoever receives it can check it (VERIFY.md in the pack says how).',
-                '',
-            ].join('\n'),
+        config = loadConfig(file);
+    } catch {
+        config = null;
+    }
+    if (config !== null && fileOutputDir(config, out) === null) {
+        stderr(`${NO_FILE_OUTPUT('assess')}${ASSESS_USAGE}`);
+        return EXIT.USAGE;
+    }
+
+    stderr('assess 1/3: doctor\n');
+    const report = await runDoctor({ configPath: file, env, out });
+    stdout(renderDoctorText(report));
+    const blocked = report.checks.some((c) => c.status === 'SKIPPED' && c.cause === 'BLOCKED');
+    const warnedOnly = report.counts.FAIL === 0 && !blocked && report.counts.WARN > 0;
+    if (!report.ready && !(warnedOnly && argv.includes('--continue-on-warn'))) {
+        stderr(
+            warnedOnly
+                ? 'assess stopped after doctor: fix the warnings, or accept them with --continue-on-warn. Nothing was scanned.\n'
+                : 'assess stopped after doctor: fix what it reports and run assess again. Nothing was scanned.\n',
         );
-        return EXIT.OK;
-    } catch (err) {
-        if (!(err instanceof ShareRefused) && !(err instanceof ShareExists) && !(err instanceof OutputRefusedLocally)) throw err;
-        stderr(`share: ${err.message}\n`);
+        return report.exitCode;
+    }
+
+    stderr(warnedOnly ? 'assess 2/3: scan (doctor warned; --continue-on-warn)\n' : 'assess 2/3: scan\n');
+    const loaded = config ?? loadConfig(file);
+    const outputs = resolveOutputs(loaded, { out });
+    const dir = fileOutputDir(loaded, out) as string;
+    const result = await scanAndDeliver({ config: loaded, env: resolveSecretEnv(loaded, env), log, outputs });
+    if (!result.ok) {
+        const failed = result.delivered.filter((d) => !d.ok).map((d) => d.kind);
+        stderr(`assess stopped after the scan: ${failed.join(', ')} ${failed.length === 1 ? 'was' : 'were'} not delivered (see the log above). Nothing was shared.\n`);
         return EXIT.FAILED;
     }
+
+    stderr('assess 3/3: share\n');
+    const shared = writeSharePack(dir, result.scan.scanId, argv.includes('--without-local-names'));
+    if (shared === null) return EXIT.FAILED;
+
+    const summary = join(dir, 'runs', result.scan.scanId, 'summary.html');
+    const incomplete = scanIncomplete(result.scan);
+    stdout(
+        [
+            '',
+            ...(existsSync(summary) ? [`Results: ${summary}`] : []),
+            `Share pack: ${shared.path}`,
+            'Sources:',
+            ...completenessLines(result.scan),
+            ...(incomplete ? ['Not everything could be established: the report says what is missing and why (exit 3).'] : []),
+            '',
+        ].join('\n'),
+    );
+    return incomplete ? EXIT.INCOMPLETE : EXIT.OK;
 }
 
 async function runSupportBundle(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
@@ -706,7 +826,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     const file = arg(argv, '--config');
     if (!command || !file) {
         // A command with usage of its own says that; everything else gets the line scripts know, and where to look.
-        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : USAGE);
+        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : command === 'assess' ? ASSESS_USAGE : USAGE);
         return 2;
     }
     if (!(command in FLAGS)) {
@@ -749,6 +869,9 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
         process.stdout.write(argv.includes('--json') ? renderDoctorJson(report) : renderDoctorText(report));
         return report.exitCode;
     }
+
+    // Before the configuration is loaded: doctor, its first step, reports a configuration it cannot read.
+    if (command === 'assess') return runAssess(argv.slice(1), file, env, log);
 
     // Before the configuration is loaded: a bundle is most wanted when it cannot be.
     if (command === 'support-bundle') return runSupportBundle(argv.slice(1), file, env, io.cwd ?? process.cwd());
@@ -817,17 +940,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
             if (outputs === null) return 2;
             const result = await scanAndDeliver({ config, env: secrets, log, outputs });
             if (!result.ok) return EXIT.FAILED;
-            if (argv.includes('--strict')) {
-                // Delivered, and not everything could be established, for any scanner that ran: zero is never complete.
-                const { agents, integrations } = result.scan;
-                if (agents !== null && (agents.body.agents.length === 0 || agents.body.population.sources.some((s) => s.status === 'INCOMPLETE'))) return EXIT.INCOMPLETE;
-                if (
-                    integrations !== null &&
-                    (integrations.body.applications.length === 0 || integrations.body.sources.some((s) => s.status === 'INCOMPLETE' || s.signInActivity.status === 'INCOMPLETE'))
-                ) {
-                    return EXIT.INCOMPLETE;
-                }
-            }
+            // Delivered, and not everything could be established, for any scanner that ran: zero is never complete.
+            if (argv.includes('--strict') && scanIncomplete(result.scan)) return EXIT.INCOMPLETE;
             return EXIT.OK;
         }
         default: {

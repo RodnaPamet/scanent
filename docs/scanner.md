@@ -1933,13 +1933,13 @@ stand-in.
 
 | Code | Name | Meaning |
 |---|---|---|
-| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready. `verify`: every file verified. `share`: the pack written |
-| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference. `verify`: a file was refused. `share`: the run could not be packed as it is, or the pack exists |
+| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready. `verify`: every file verified. `share`: the pack written. `assess`: doctor ready, the scan delivered and complete, the pack written |
+| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference. `verify`: a file was refused. `share`: the run could not be packed as it is, or the pack exists. `assess`: the scan was not delivered or the pack not written |
 | 2 | USAGE | Wrong arguments, an unknown flag, nowhere to deliver, a refused overwrite. Nothing was read or written |
-| 3 | INCOMPLETE | Nothing failed, and not everything could be established. `scan --strict`: delivered, but a source was `INCOMPLETE` or no agent (or, for the integrations scanner, no application) was found. `diff`: could not compare everything. `doctor`: warnings or blocked checks |
-| 4 | CONFIG | The configuration, the answers file, the inventory or a secret file was refused; `NODE_TLS_REJECT_UNAUTHORIZED=0` |
-| 5 | CREDENTIAL | `doctor`: a credential is missing or refused |
-| 6 | NETWORK | `doctor`: a host could not be resolved or reached |
+| 3 | INCOMPLETE | Nothing failed, and not everything could be established. `scan --strict`: delivered, but a source was `INCOMPLETE` or no agent (or, for the integrations scanner, no application) was found. `diff`: could not compare everything. `doctor`: warnings or blocked checks. `assess`: stopped at doctor's warnings or blocked checks, or the pack was written but a source was `INCOMPLETE` or nothing was found |
+| 4 | CONFIG | The configuration, the answers file, the inventory or a secret file was refused; `NODE_TLS_REJECT_UNAUTHORIZED=0`. `assess`: as doctor, when it stops there |
+| 5 | CREDENTIAL | `doctor`, and `assess` stopped at doctor: a credential is missing or refused |
+| 6 | NETWORK | `doctor`, and `assess` stopped at doctor: a host could not be resolved or reached |
 | 130 | SIGINT | Interrupted |
 | 143 | SIGTERM | Terminated |
 
@@ -2250,6 +2250,41 @@ carries no local name, and is packed as it is.
 Exit codes: 0 written; 1 the run could not be packed as it is, or the pack
 exists; 2 a usage error, or a configuration with no file output and no
 `--out`.
+
+### Doctor, scan and share in one: assess
+
+```bash
+scanent assess --config <file> [--out <absolute dir>] [--continue-on-warn] [--without-local-names]
+```
+
+Runs three commands in order, each as it runs on its own, and stops at the
+first that is not right:
+
+1. `doctor`, whose report is printed as `scanent doctor` prints it. Unless it
+   says Ready, assess stops here with doctor's exit code, and nothing is
+   scanned. With `--continue-on-warn`, a report whose only problems are
+   warnings goes on to the scan; a failure, or a check blocked behind one,
+   always stops it.
+2. `scan`, delivered to every output in effect, as `scanent scan` delivers it.
+   If an output is not delivered, assess stops with exit 1, and nothing is
+   packed.
+3. `share` of that run (not the newest in the directory, which could be
+   another's), with `--without-local-names` when it is given.
+
+It ends with the path of the run's `summary.html`, the path of the pack, and
+one line for each source each scanner read: `COMPLETE` or `INCOMPLETE` with
+its reason, and how many rows. Progress goes to stderr (`assess 1/3: doctor`
+and so on); the scan's log lines go there too.
+
+Before doctor makes any request, a configuration with no file output and no
+`--out` is refused (exit 2): there would be nothing to pack. A configuration
+that cannot be read is doctor's to report. `NODE_TLS_REJECT_UNAUTHORIZED=0` is
+refused as for `scan`.
+
+Exit codes: as doctor's when it stops there (3, 4, 5 or 6); 1 the scan was not
+delivered or the pack not written; 2 a usage error; 3 the pack was written but
+a source was `INCOMPLETE` or nothing was found, as `scan --strict` does; 0
+otherwise.
 
 ### Verifying a signed report
 

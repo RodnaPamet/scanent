@@ -113,6 +113,28 @@ If you scan only agent code in folders, there is nothing to fill in.
 
 Keep this file private. It now holds credentials that can read your systems.
 
+## The short way: steps 5 and 6, and a pack to send, in one command
+
+```bash
+scanent --env-file scanent/scanent.env \
+  -v "$PWD/scanent:/etc/scanent:ro" -v "$PWD/scanent-out:/out" \
+  "$IMAGE" assess --config /etc/scanent/config.json
+```
+
+This runs the check of step 5; when it says Ready, the scan of step 6; then it
+packs that run into one `.zip` to send to whoever the report is for (see
+[Sharing a run](../scanner.md#sharing-a-run)). It stops at the first step that
+is not right, after printing what that step found, and scans nothing until the
+check is ready. Its last lines say where the report and the pack are, and
+whether each system was read in full. Then go to step 7.
+
+A warning stops it too. To scan anyway, add `--continue-on-warn`; a failure
+always stops it. The note at the top of step 5 about folders applies here as
+well.
+
+The steps below do the same one at a time, which is easier to follow the first
+time something is not ready.
+
 ## 5. Check
 
 **If you scan agent code in folders**, first give each folder to the scanner

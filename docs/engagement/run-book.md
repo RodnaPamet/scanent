@@ -108,6 +108,12 @@ says "Ready" or the only remaining items are understood and written down.
       marked incomplete, with the reason `TIME_BOX`.
 - [ ] The last line of output should say "results written". That line alone
       does not mean everything was read. See the next step.
+- [ ] Once the check is ready, `scanent assess` does step 4's check, this
+      scan and step 10's pack in one command, and stops at the first that is
+      not right. Its last lines say where the results and the pack are, and
+      whether each system was read in full. It scans only when the check says
+      "Ready"; `--continue-on-warn` lets it scan past warnings that have been
+      understood and written down.
 
 ### 6. Look at completeness first
 
