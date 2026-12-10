@@ -1,7 +1,7 @@
 # Assurance status
 
 What has been done to test scanent, and what has not. Read on 2026-11-13, at
-commit `8388ff0` of `main`, and brought up to date on 2026-12-10, at 0.23.0.
+commit `8388ff0` of `main`, and brought up to date on 2026-12-10, at 0.24.1.
 This page is meant to be blunt.
 
 ## The short version
@@ -15,7 +15,7 @@ production.**
 | External penetration test | **Not done** |
 | Independent code review | **Not done** |
 | 72-hour soak | **Not done yet.** A 75-minute soak has been run. A 72-hour one started on 2026-12-09 on a separate machine and is still running (issue 21). The 72-hour one is required before 1.0 (owner decision, 2026-11-12) |
-| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0 and 0.23.0 were released by the workflow, signed, with SBOMs and provenance. 0.13.2 to 0.18.1, 0.21.0, 0.22.0 and 0.23.0 were each verified once as a client would, 0.18.1 in two sittings (below), and 0.20.1 on a separate clean machine with rootless Podman (issue 21). Nobody else has verified one |
+| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0, 0.23.0 and 0.24.1 were released by the workflow, signed, with SBOMs and provenance. 0.13.2 to 0.18.1, 0.21.0, 0.22.0, 0.23.0 and 0.24.1 were each verified once as a client would, 0.18.1 in two sittings (below), and 0.20.1 on a separate clean machine with rootless Podman (issue 21). Nobody else has verified one |
 | Any security certification of the product | **None.** None is claimed |
 
 Do not describe scanent to anyone as battle-tested, pilot-proven,
@@ -150,8 +150,8 @@ output only, and reaches no network.
 ### Signed releases, checked only by their maker
 
 0.13.2, released on 2026-11-13, was the first complete release; 0.14.0,
-0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0
-and 0.23.0 followed the same way. Only their maker has checked them as
+0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0,
+0.23.0 and 0.24.1 followed the same way. Only their maker has checked them as
 a client would. The first complete release is 0.13.2
 (https://github.com/RodnaPamet/scanent/releases/tag/v0.13.2). Its tag was made
 by `.github/workflows/auto-release.yml` and every job of the release workflow
@@ -164,6 +164,15 @@ part way, and a version is never released twice:
 - `v0.13.1` pushed and signed its images, then failed to publish the
   contract package (npm read the tarball's path as a GitHub shorthand). It
   has no contract package and no GitHub release.
+
+`v0.24.0` stopped part way too. Its publishing job pushed both images and the
+manifest, then read the tags back before the registry answered for them, and
+failed before signing anything. It has no signature, no contract package and
+no GitHub release, and the release workflow refuses a version that is already
+in the registry, so the same code was released as 0.24.1. The registry still
+holds the unsigned 0.24.0 images; `cosign verify` finds no signature on them.
+The publishing job now pushes the manifest by digest and waits for the
+registry to answer before it reads anything back (pull request 111).
 
 What was checked on 0.13.2 as a client would, from outside GitHub Actions,
 on 2026-11-13, with `cosign` 3.1.4 and the commands of
