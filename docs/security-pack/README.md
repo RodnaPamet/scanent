@@ -49,7 +49,8 @@ For the people arranging a scan, not reviewing the software, there is the
    reference. One listing that carries secret values (LangSmith deployments)
    is off by default; see the threat model, residual risk 10.
 3. **It sends nothing by default.** Results are files in a directory the
-   operator chooses. Posting to a tenant is optional. There is no telemetry.
+   operator chooses. Posting to a tenant is optional. There is no telemetry,
+   and no AI model: nothing it reads is given to one.
 4. **A partial read is reported as partial.** A source that could not be read
    in full is `INCOMPLETE` with a reason, and nothing about it is reported as
    resolved.

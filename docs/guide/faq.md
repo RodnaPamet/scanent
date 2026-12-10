@@ -76,6 +76,23 @@ when it is deleted.
 
 Detail: [../data-protection.md](../data-protection.md#what-it-writes-and-where).
 
+## Does it use an AI model? Which model sees our data?
+
+None. scanent contains no AI model and calls none, so nothing it reads is
+given to one: not during a scan, not during the checks before it, and not to
+write the short descriptions in the results. Those descriptions are put
+together by fixed rules from what was read, such as a workflow's triggers and
+the steps it runs.
+
+It does look for agents built with AI models in your code. It does that by
+reading the code as text, the way a person reads it, without running it and
+without contacting the model's provider.
+
+A test in the scanner's own checks fails if a model provider's software is
+ever added, or if any address the scanner can reach is a model provider's.
+
+Detail: [../data-protection.md](../data-protection.md#transfers).
+
 ## What leaves our network?
 
 - **Requests to the systems you chose**, each carrying the read-only
