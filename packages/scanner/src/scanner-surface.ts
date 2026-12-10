@@ -92,13 +92,17 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * name in the local files only, never in a report; a run also writes
  * `inventory-starter.csv`. No request was added, but the version names the
  * image, so the manifest hash moved with it.
+ * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
+ * from what each source already read saying what the agent presumably does,
+ * and the inventory reads that column and ignores it. No request was added,
+ * but the version names the image, so the manifest hash moved with it.
  * 0.23.0: three commands that read no source of their own: `verify` checks a
  * signed report offline, `share` packs a run as one .zip, and `assess` runs
  * doctor, scan and share in order; `init --draft` writes an access pack with
  * grant and removal scripts for an administrator to run. No request was
  * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.23.0';
+export const SCANNER_VERSION = '0.24.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';
