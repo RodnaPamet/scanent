@@ -170,6 +170,12 @@ and what to do about it.
 - [ ] The results folder stays with the client.
 - [ ] If the engagement team takes a copy, take only the files agreed in the
       scoping checklist, and record what was taken and where it is held.
+      `scanent share` makes one .zip of a run, checked against the run's
+      manifest; `--without-local-names` leaves out the names the scan read
+      and what the inventory declares, where the scoping said so.
+- [ ] Read out the signer's fingerprint (`SIGNER.txt` in the pack) to the
+      recipient by another channel than the pack, for example on the
+      walk-through call. `VERIFY.md` in the pack tells them how to check it.
 - [ ] If a result will be used as evidence, keep `report.signed.json` with it.
       It is the one file that carries a signature.
 

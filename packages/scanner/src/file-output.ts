@@ -35,6 +35,10 @@
  * refuses the whole run and names the member or the file, never the value
  * (`OutputRefusedLocally`).
  *
+ * A share pack (`scanent share`) is written here too, beside the runs:
+ *
+ *   <dir>/shares/<scanId>[-without-local-names].zip   mode 0600, never replaced
+ *
  * This is the only module of the scanner that writes a file.
  */
 import { createHash } from 'crypto';
@@ -250,6 +254,52 @@ export function writeNewFile(path: string, content: string | Uint8Array): void {
     } finally {
         closeSync(fd);
     }
+}
+
+/** Where share packs go, under the output directory. */
+export const SHARE_DIR = 'shares';
+/** A share pack is for the person it is handed to, not for the group that reads the runs. */
+export const SHARE_FILE_MODE = 0o600;
+const SHARE_DIR_MODE = 0o700;
+/** The only names a share pack takes: a scan id, perhaps a suffix, `.zip`. */
+const SHARE_NAME = /^[a-z0-9][A-Za-z0-9-]{0,127}\.zip$/;
+
+/** A pack that already exists: it is never replaced, so the operator removes it first. */
+export class ShareExists extends Error {
+    constructor(readonly path: string) {
+        super(`${path} already exists; nothing was replaced. Remove it first to write it again`);
+        this.name = 'ShareExists';
+    }
+}
+
+/**
+ * Write one share pack, `<dir>/shares/<name>`, mode 0600. A pack that exists
+ * is refused, never replaced; a `shares` that is a link is refused. Returns
+ * the path written.
+ */
+export function writeShareArchive(dir: string, name: string, bytes: Uint8Array): string {
+    if (!SHARE_NAME.test(name)) throw new Error('not a share pack name; nothing was written');
+    const shares = join(dir, SHARE_DIR);
+    ensureDirectory(shares, (path) => mkdirSync(path, { mode: SHARE_DIR_MODE }));
+    if (!isRealDirectory(shares)) throw new Error('shares is not a directory of this output; nothing was written');
+    const path = join(shares, name);
+    let fd: number;
+    try {
+        fd = openSync(path, 'wx', SHARE_FILE_MODE);
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new ShareExists(path);
+        throw err;
+    }
+    try {
+        writeSync(fd, bytes);
+        fsyncSync(fd);
+    } catch (err) {
+        closeSync(fd);
+        rmSync(path, { force: true });
+        throw err;
+    }
+    closeSync(fd);
+    return path;
 }
 
 /** Sync a directory's entry list. Best effort: not every file system allows it. */

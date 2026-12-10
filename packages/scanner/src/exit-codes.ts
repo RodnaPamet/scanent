@@ -23,8 +23,8 @@ export type ExitName = keyof typeof EXIT;
 
 /** Each code with what it means, in the order the documentation lists them. */
 export const EXIT_CODE_TABLE: readonly { readonly code: number; readonly name: ExitName; readonly meaning: string }[] = Object.freeze([
-    { code: EXIT.OK, name: 'OK', meaning: 'The command did what it was asked. scan: every output delivered. diff: no difference. doctor: ready.' },
-    { code: EXIT.FAILED, name: 'FAILED', meaning: 'The command failed: an output was not delivered, the ingest refused the report, a missing signing key, or an error with no class of its own. diff: a difference.' },
+    { code: EXIT.OK, name: 'OK', meaning: 'The command did what it was asked. scan: every output delivered. diff: no difference. doctor: ready. verify: every file verified. share: the pack written.' },
+    { code: EXIT.FAILED, name: 'FAILED', meaning: 'The command failed: an output was not delivered, the ingest refused the report, a missing signing key, or an error with no class of its own. diff: a difference. verify: a file was refused. share: the run could not be packed as it is, or the pack exists.' },
     { code: EXIT.USAGE, name: 'USAGE', meaning: 'Wrong arguments, an unknown flag, nowhere to deliver, a refused overwrite. Nothing was read or written.' },
     { code: EXIT.INCOMPLETE, name: 'INCOMPLETE', meaning: 'Nothing failed, and not everything could be established. scan --strict: delivered, but a source was INCOMPLETE or the scan found no agent. diff: could not compare everything. doctor: warnings or blocked checks.' },
     { code: EXIT.CONFIG, name: 'CONFIG', meaning: 'The configuration, the answers file, the inventory or a secret file was refused; NODE_TLS_REJECT_UNAUTHORIZED=0.' },
