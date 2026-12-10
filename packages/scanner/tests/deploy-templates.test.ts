@@ -1672,6 +1672,14 @@ describe('the release workflow', () => {
         expect(scripts(release.jobs.build)).toContain('skopeo inspect --config "docker-archive:scanent-${VERSION}-linux-${ARCH}.tar"');
         expect(publish).not.toMatch(/docker build /);
         expect(publish).toContain('docker buildx imagetools create');
+        // Built from what skopeo pushed, by digest, once the registry answers for each: GHCR
+        // reported a just-pushed image "not found" on 0.24.0's first run.
+        expect(publish).toContain('--digestfile "pushed-${arch}.digest"');
+        expect(publish).toContain('docker buildx imagetools inspect "${IMAGE_REPOSITORY}@${digest}"');
+        expect(publish).toContain('refs+=("${IMAGE_REPOSITORY}@${digest}")');
+        expect(publish).not.toContain('"${IMAGE_REPOSITORY}:${VERSION}-arm64"');
+        expect(publish).toContain('for tag in "${VERSION}" "${VERSION%.*}"; do');
+        expect(publish).toContain('docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${tag}"');
         expect(publish).toContain('[ "$platforms" = "linux/amd64,linux/arm64" ]');
         expect(publish).toContain('--password-stdin');
         expect(read('.github/workflows/release.yml')).not.toMatch(/:latest|-t "?\$\{IMAGE_REPOSITORY\}:latest/);
