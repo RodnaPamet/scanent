@@ -31,9 +31,13 @@ const ALLOWED = Object.freeze(['0BSD', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clau
  * instead. Each entry names the exact version read, the file, and text that
  * file must contain; the licence must itself be on the allowlist.
  *
- *   png-js 2.0.0   a dependency of pdfkit (report.pdf). Its package.json has no
- *                  `license` field; its LICENSE file is the MIT License,
- *                  "Copyright (c) 2017 Devon Govett".
+ *   png-js 2.0.0   a dependency of pdfkit 0.20 (report.pdf). Its package.json
+ *                  has no `license` field; its LICENSE file is the MIT License,
+ *                  "Copyright (c) 2017 Devon Govett". pdfkit 0.21 brings
+ *                  png-js 3.0.0, whose manifest states MIT, so this entry
+ *                  matches no installed version today. It is kept because it
+ *                  is pinned to the version that was read, and the tests use it
+ *                  as the worked example of the mechanism.
  */
 const LICENCE_READ_FROM_FILE = Object.freeze({
     'png-js': Object.freeze({
