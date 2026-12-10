@@ -22,7 +22,7 @@
  * error, or a file that could not be read.
  */
 import { createHash } from 'crypto';
-import { readFileSync, statSync } from 'fs';
+import { closeSync, fstatSync, openSync, readSync } from 'fs';
 
 import { AGENT_RULES_CONTRACT_IDS, verifyAndParseAgentRulesReport } from '@rodnapamet/scanent-contract/agent-rules-contract';
 import {
@@ -161,9 +161,26 @@ export interface VerifyIo {
     readonly readFile?: (path: string) => string;
 }
 
+/** The file's text, read through ONE descriptor, so that what is measured is what is read; never more than the cap. */
 function readCapped(path: string): string {
-    if (statSync(path).size > MAX_VERIFY_INPUT_BYTES) throw new Error('TOO_LARGE');
-    return readFileSync(path, 'utf8');
+    const fd = openSync(path, 'r');
+    try {
+        if (fstatSync(fd).size > MAX_VERIFY_INPUT_BYTES) throw new Error('TOO_LARGE');
+        const chunks: Buffer[] = [];
+        let total = 0;
+        for (;;) {
+            const chunk = Buffer.alloc(64 * 1024);
+            const n = readSync(fd, chunk, 0, chunk.byteLength, null);
+            if (n === 0) break;
+            total += n;
+            // A file that grew after it was measured is held to the same cap.
+            if (total > MAX_VERIFY_INPUT_BYTES) throw new Error('TOO_LARGE');
+            chunks.push(chunk.subarray(0, n));
+        }
+        return Buffer.concat(chunks, total).toString('utf8');
+    } finally {
+        closeSync(fd);
+    }
 }
 
 interface VerifyArgs {

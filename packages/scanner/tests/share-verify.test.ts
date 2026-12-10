@@ -247,9 +247,13 @@ describe('3. share', () => {
         const { config, run } = await scanWithInventory();
         expect(await main(['share', '--config', config], {})).toBe(0);
         const zip = path.join(outDir, 'shares', `${run}.zip`);
-        expect(fs.statSync(zip).mode & 0o777).toBe(0o600);
+        // Measured and read through one descriptor: the mode is the file's whose bytes are read.
+        const fd = fs.openSync(zip, 'r');
+        const [mode, bytes] = [fs.fstatSync(fd).mode, fs.readFileSync(fd)];
+        fs.closeSync(fd);
+        expect(mode & 0o777).toBe(0o600);
         expect(fs.statSync(path.dirname(zip)).mode & 0o777).toBe(0o700);
-        const entries = unzip(fs.readFileSync(zip));
+        const entries = unzip(bytes);
         const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'runs', run, RUN_FILE_NAMES.manifest), 'utf8')) as { files: { name: string }[] };
         expect(entries.map((e) => e.name)).toEqual([...manifest.files.map((f) => `${run}/${f.name}`), `${run}/manifest.json`, `${run}/SIGNER.txt`, `${run}/VERIFY.md`, `${run}/SHA256SUMS`]);
         for (const e of entries.filter((x) => !/SIGNER|VERIFY|SHA256SUMS/.test(x.name))) {
