@@ -54,12 +54,14 @@ import {
     type HarnessSource,
     type Observation,
     withObservedName,
+    withObservedSummary,
     type ObservedCredential,
     type ProbeStep,
     type SourceContext,
     type SourceRead,
     type WriteObservation,
 } from '../source';
+import { gcpAccountSummary } from '../summaries/principal-summary';
 import { GCP_WRITE_PERMISSIONS } from '../http';
 
 /** The one host this source reads from. */
@@ -313,6 +315,7 @@ export function gcpServiceAccountSource(opts: GcpServiceAccountSourceOptions): H
                             discoveredId: `gcp:sa:${uniqueId}`,
                             // The account's email: what a person knows it by (#92; local files only).
                             ...withObservedName(email),
+                            ...withObservedSummary(gcpAccountSummary(email, project, credentials.length)),
                             owner: null,
                             credentials,
                             // A service account acts as itself: every credential it

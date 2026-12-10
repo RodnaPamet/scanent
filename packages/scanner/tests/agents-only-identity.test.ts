@@ -34,6 +34,13 @@
  * `report.pdf` and `manifest.json` carry new hashes, and `inventory-starter.csv`
  * is new. Those entries were replaced and nothing else: each recording's
  * signed report (`raw`) is still 0.14.0's, which is what #92 promised.
+ *
+ * A THIRD. 0.24.0 writes what each principal presumably does
+ * (`observedSummary`) into the local results and a `summary` column into
+ * `inventory-starter.csv`, so `results.json`, `inventory-starter.csv` and
+ * `manifest.json` carry new hashes. Those entries were replaced and nothing
+ * else: the signed reports, `agents.csv`, the page and the PDF are unchanged,
+ * which is the proof that the summary never reaches the signed report.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

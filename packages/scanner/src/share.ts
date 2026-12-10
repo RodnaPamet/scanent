@@ -179,9 +179,18 @@ function parseManifest(bytes: Buffer, scanId: string): ManifestEntry[] {
 export function withoutLocalNames(results: LocalResults): { readonly results: LocalResults; readonly withheld: number } {
     let withheld = 0;
     const agents = results.agents.map((a) => {
-        const had = (a.observedName !== undefined && a.observedName !== null) || a.declared !== null;
+        const had =
+            (a.observedName !== undefined && a.observedName !== null) ||
+            (a.observedSummary !== undefined && a.observedSummary !== null) ||
+            a.declared !== null;
         if (had) withheld++;
-        return { ...a, declared: null, ...(a.observedName === undefined ? {} : { observedName: null }) };
+        // A summary is withheld with the names: it quotes a workflow's name, a project and an address.
+        return {
+            ...a,
+            declared: null,
+            ...(a.observedName === undefined ? {} : { observedName: null }),
+            ...(a.observedSummary === undefined ? {} : { observedSummary: null }),
+        };
     });
     return { results: { ...results, agents }, withheld };
 }

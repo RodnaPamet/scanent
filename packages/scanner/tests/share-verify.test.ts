@@ -21,7 +21,7 @@ import { main } from '../src/cli';
 import { buildIntegrationsReportBody, signIntegrationsReport } from '../src/integrations-report';
 import { loadSigningKey } from '../src/scan';
 import { rawPublicKeyHex } from '../src/report';
-import { buildSharePack, ShareRefused } from '../src/share';
+import { buildSharePack, ShareRefused, withoutLocalNames } from '../src/share';
 import { runVerify, verifySignedReport } from '../src/verify-command';
 import { dosDateTime, zipArchive, ZipRefused } from '../src/zip';
 import { configJson, ENV, EXAMPLE_AGENT, pdfTextOf, PEM, PUBLIC_HEX } from './helpers/output-fixtures';
@@ -299,6 +299,18 @@ describe('3. share', () => {
         expect(verifyMd).toContain('Withheld before sharing');
         expect(verifyMd).toContain('`summary.html`');
         expect(out.join('')).toContain('local names withheld for 1 agent;');
+    });
+
+    it('--without-local-names withholds what a principal presumably does with its name: a summary quotes workflows, projects and addresses', async () => {
+        const { run } = await scanWithInventory();
+        const results = JSON.parse(fs.readFileSync(path.join(outDir, 'runs', run, RUN_FILE_NAMES.results), 'utf8')) as Parameters<typeof withoutLocalNames>[0];
+        const first = results.agents[0];
+        const marked = { ...results, agents: [{ ...first, declared: null, observedName: null, observedSummary: 'Presumably deploys MARKER-PROJECT to Cloud Run.' }, ...results.agents.slice(1)] };
+        const out = withoutLocalNames(marked);
+        expect(out.results.agents[0].observedSummary).toBeNull();
+        expect(JSON.stringify(out.results)).not.toContain('MARKER-PROJECT');
+        // An agent with only a summary still counts as one whose local names were withheld.
+        expect(out.withheld).toBeGreaterThanOrEqual(1);
     });
 
     it('refuses a run whose file was changed after it was written, and writes nothing', async () => {

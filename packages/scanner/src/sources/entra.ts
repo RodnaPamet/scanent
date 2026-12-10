@@ -72,7 +72,9 @@ import {
     type SourceRead,
     type WriteObservation,
     withObservedName,
+    withObservedSummary,
 } from '../source';
+import { entraPrincipalSummary } from '../summaries/principal-summary';
 import { AZURE_LOGIN_ORIGIN } from './azure-key-vault';
 
 /** Microsoft Graph, public cloud. A sovereign cloud is refused by the configuration rather than guessed at. */
@@ -316,6 +318,7 @@ export function entraSource(opts: EntraSourceOptions): HarnessSource {
                         observations.push({
                             discoveredId: `entra:sp:${id}`,
                             ...withObservedName(item.displayName),
+                            ...withObservedSummary(entraPrincipalSummary(managed ? 'managed' : ownApp ? 'own-application' : 'third-party', credentials)),
                             owner: owner === null ? null : { kind: 'user', id: owner, source: 'entra-owner' },
                             credentials,
                             verdicts:
