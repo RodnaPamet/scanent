@@ -9,8 +9,12 @@
  *   • ONE ROW PER PRINCIPAL NOTHING NAMES: no register link and no inventory
  *     row (`registration.basis` NONE). With no inventory that is every
  *     principal; with one, only the new ones, as rows to add to it.
- *   • THE HEADER IS `scanent-inventory/2`'s (`discoveredId,name,owner,purpose`),
+ *   • THE HEADER IS `scanent-inventory/2`'s (`discoveredId,name,summary,owner,purpose`),
  *     so a filled-in copy loads as the next run's `inventory` unchanged.
+ *   • `summary` is what the principal PRESUMABLY does: the line its source
+ *     built from what it read (a workflow's steps and triggers, a principal's
+ *     type and credentials), else one built here from what the scan counted.
+ *     A guess to help the person write the purpose; the inventory ignores it.
  *   • `name` is the name the estate gives the principal, or, where no source
  *     read one, its id without the kind prefix: never blank, so the operator is
  *     never asked to invent a label for a row they cannot recognise.
@@ -27,7 +31,7 @@
 import { csvFile } from './csv';
 import type { LocalAgentResult, LocalResults } from '../results/types';
 
-export const INVENTORY_STARTER_COLUMNS = ['discoveredId', 'name', 'owner', 'purpose'] as const;
+export const INVENTORY_STARTER_COLUMNS = ['discoveredId', 'name', 'summary', 'owner', 'purpose'] as const;
 
 /** One under the inventory's 256 UTF-16 units: the CSV writer may prefix a formula guard. */
 const MAX_CELL = 255;
@@ -49,10 +53,44 @@ export function starterNameFromId(discoveredId: string): string {
     return bounded(tail.trim().length === 0 ? discoveredId : tail);
 }
 
+const SOURCE_WORDS: Readonly<Record<string, string>> = {
+    code: 'agent code',
+    runtime: 'a tracing system',
+    mcp: 'an MCP server',
+    'entra-sp': 'Entra',
+    okta: 'Okta',
+    vault: 'a key vault',
+    cicd: 'GitHub Actions',
+    'gcp-sa': 'Google Cloud',
+    openshell: 'OpenShell',
+    'inflect-register': 'the register',
+};
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * The summary for a principal whose source built none: where it was found,
+ * and what the scan counted on it. Every clause is a count the results hold.
+ */
+export function starterSummaryFromCounts(agent: LocalAgentResult): string {
+    const where = [...new Set(agent.discoveredVia.map((k) => SOURCE_WORDS[k] ?? k))].join(', ');
+    const clauses = [`Found in ${where}.`];
+    const signs = agent.modelSigns ?? [];
+    if (signs.length > 0 || (agent.counts.models ?? 0) > 0) clauses.push('Presumably runs a model.');
+    if (agent.counts.tools > 0) {
+        const writes = agent.counts.writeCapableTools;
+        clauses.push(`Lists ${plural(agent.counts.tools, 'tool')}${writes > 0 ? `, ${writes} able to write` : ''}.`);
+    }
+    if ((agent.counts.models ?? 0) > 0) clauses.push(`Uses ${plural(agent.counts.models ?? 0, 'model endpoint')}.`);
+    if (agent.counts.credentials > 0) clauses.push(`Holds ${plural(agent.counts.credentials, 'credential')}.`);
+    return clauses.join(' ');
+}
+
 function starterRow(agent: LocalAgentResult): string[] {
     const name = agent.observedName ?? null;
     const owner = agent.observedOwner === null ? '' : bounded(`${agent.observedOwner.kind} ${agent.observedOwner.ref}`);
-    return [agent.discoveredId, name === null ? starterNameFromId(agent.discoveredId) : bounded(name), owner, ''];
+    const summary = bounded(agent.observedSummary ?? starterSummaryFromCounts(agent));
+    return [agent.discoveredId, name === null ? starterNameFromId(agent.discoveredId) : bounded(name), summary, owner, ''];
 }
 
 /** The principals the starter lists: those no register and no inventory names, in the results' order. */

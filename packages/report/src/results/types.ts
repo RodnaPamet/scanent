@@ -86,6 +86,8 @@ export interface ScoreInput {
      * local files only: the signed report carries none.
      */
     readonly observedNames?: ReadonlyMap<string, string>;
+    /** What each principal presumably does, by `discoveredId`, as its source summarised it. Local files only. */
+    readonly observedSummaries?: ReadonlyMap<string, string>;
 }
 
 /** One place a source did not read, as the operator would look for it. */
@@ -211,6 +213,14 @@ export interface LocalAgentResult {
      * OPTIONAL, because a file written before the member existed has none.
      */
     readonly observedName?: string | null;
+    /**
+     * What the principal PRESUMABLY does, in one line its source built from
+     * what it read (0.24.0). Local only, like `observedName`, and deciding
+     * nothing. Null when the source built none.
+     *
+     * OPTIONAL, because a file written before the member existed has none.
+     */
+    readonly observedSummary?: string | null;
     /** The owner a source read from the estate. */
     readonly observedOwner: null | { readonly kind: 'user' | 'group'; readonly ref: string };
     readonly registration: {

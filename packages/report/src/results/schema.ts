@@ -141,6 +141,14 @@ const AgentSchema = z
             .refine((v) => ![...v].some((ch) => isLineOrControl(ch.codePointAt(0) as number)), 'a control character')
             .nullable()
             .optional(),
+        // Added in 0.24.0, and optional: a results file written before it carries none.
+        observedSummary: z
+            .string()
+            .min(1)
+            .max(OBSERVED_NAME_MAX)
+            .refine((v) => ![...v].some((ch) => isLineOrControl(ch.codePointAt(0) as number)), 'a control character')
+            .nullable()
+            .optional(),
         observedOwner: z.object({ kind: z.enum(['user', 'group']), ref: id }).strict().nullable(),
         registration: z.object({ basis: z.enum(['NONE', 'DECLARED_INVENTORY', 'OBSERVED_REGISTER']), ref: id.nullable() }).strict(),
         judgement: JudgementSchema,

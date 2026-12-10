@@ -221,7 +221,10 @@ an inventory.
 
 The run has already started one for you: `inventory-starter.csv`, beside
 `agents.csv`. It lists every agent nothing registers, with the name your
-systems give it and the owner a source saw, where there was one. Copy it to
+systems give it, a one-line guess at what it does (`summary`, built from what
+the scan read: a workflow's steps, a principal's type and keys), and the owner
+a source saw, where there was one. The summary is there to help you write the
+purpose; the scanner reads it and ignores it. Copy it to
 `scanent/inventory.csv`, check each name, fill in each `owner` and `purpose`,
 and delete the lines for anything you do not recognise. Until those columns
 are filled in, the scanner refuses the file and names the line.

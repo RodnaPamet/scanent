@@ -17,7 +17,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { csvFile } from '@scanent/report/render/csv';
-import { INVENTORY_STARTER_COLUMNS, renderInventoryStarterCsv, starterNameFromId } from '@scanent/report/render/inventory-starter';
+import { INVENTORY_STARTER_COLUMNS, renderInventoryStarterCsv, starterNameFromId, starterSummaryFromCounts } from '@scanent/report/render/inventory-starter';
 import { InventoryRefused } from '@scanent/report/results/inventory';
 import type { LocalResults } from '@scanent/report/results/types';
 
@@ -79,10 +79,13 @@ describe('1. a run writes the starter', () => {
         const unnamed = results.agents.filter((a) => a.registration.basis === 'NONE');
         expect(unnamed.length).toBeGreaterThan(3);
         expect(rows.map((r) => r[0])).toEqual(unnamed.map((a) => a.discoveredId));
-        for (const [id, name, owner, purpose] of rows) {
+        for (const [id, name, summary, owner, purpose] of rows) {
             const agent = unnamed.find((a) => a.discoveredId === id);
             expect(name.length).toBeGreaterThan(0);
             expect(name).toBe(agent?.observedName ?? starterNameFromId(id));
+            // Never blank: the source's own line, else one built from what the scan counted.
+            expect(summary.length).toBeGreaterThan(0);
+            expect(summary).toBe(agent?.observedSummary ?? (agent === undefined ? '' : starterSummaryFromCounts(agent)));
             expect(owner).toBe(agent?.observedOwner === null || agent?.observedOwner === undefined ? '' : `${agent.observedOwner.kind} ${agent.observedOwner.ref}`);
             expect(purpose).toBe('');
         }
@@ -90,6 +93,10 @@ describe('1. a run writes the starter', () => {
         expect(results.agents.find((a) => a.discoveredId === `entra:sp:${ENTRA.spSupport}`)?.observedName).toBe(ENTRA_MARKERS.servicePrincipalName);
         // At least one row is named by what the estate calls it, and not by its id.
         expect(rows.some(([id, name]) => name !== starterNameFromId(id))).toBe(true);
+        // The Entra principal's summary is the source's own line, and says what it did not read.
+        const entraSummary = results.agents.find((a) => a.discoveredId === `entra:sp:${ENTRA.spSupport}`)?.observedSummary ?? '';
+        expect(entraSummary).toMatch(/^Application registered in this directory: presumably /);
+        expect(entraSummary).toContain('permissions are not read');
         // A principal a register names is not in the starter.
         for (const a of results.agents.filter((x) => x.registration.basis !== 'NONE')) expect(rows.map((r) => r[0])).not.toContain(a.discoveredId);
     });
@@ -99,6 +106,19 @@ describe('1. a run writes the starter', () => {
         expect(readFileSync(join(runDir, 'agents.csv'), 'utf8')).toContain(ENTRA_MARKERS.servicePrincipalName);
         expect(readFileSync(join(runDir, 'results.json'), 'utf8')).toContain(ENTRA_MARKERS.servicePrincipalName);
         expect(readFileSync(join(runDir, 'report.signed.json'), 'utf8')).not.toContain(ENTRA_MARKERS.servicePrincipalName);
+        // So is what it presumably does: in the results and the starter, never in the signed report.
+        const results = JSON.parse(readFileSync(join(runDir, 'results.json'), 'utf8')) as {
+            agents: { observedSummary?: string | null; registration: { basis: string } }[];
+        };
+        const withSummary = results.agents.filter((a) => typeof a.observedSummary === 'string');
+        expect(withSummary.length).toBeGreaterThan(0);
+        const signed = readFileSync(join(runDir, 'report.signed.json'), 'utf8');
+        const starterText = readFileSync(join(runDir, 'inventory-starter.csv'), 'utf8');
+        for (const a of withSummary) {
+            expect(signed).not.toContain(a.observedSummary);
+            // The starter lists only the principals nothing names.
+            if (a.registration.basis === 'NONE') expect(starterText).toContain(a.observedSummary);
+        }
         const manifest = JSON.parse(readFileSync(join(runDir, 'manifest.json'), 'utf8')) as { files: { name: string }[] };
         expect(manifest.files.map((f) => f.name)).toContain('inventory-starter.csv');
     });
@@ -124,7 +144,8 @@ describe('3. filled in, it is the next run\'s inventory', () => {
         const [, ...rows] = first.starter;
         const filled = csvFile(
             INVENTORY_STARTER_COLUMNS,
-            rows.map(([id, name, owner]) => [id, name, owner === '' ? 'platform-team' : owner, 'Reviewed in the pilot']),
+            // The summary column is kept as written: the inventory reads it and ignores it.
+            rows.map(([id, name, summary, owner]) => [id, name, summary, owner === '' ? 'platform-team' : owner, 'Reviewed in the pilot']),
         );
         const path = join(base, 'inventory.csv');
         writeFileSync(path, filled, { mode: 0o600 });
@@ -183,6 +204,6 @@ describe('5. the pieces', () => {
     });
 
     it('an estate with nothing unnamed gets a header and no row', () => {
-        expect(renderInventoryStarterCsv({ agents: [] })).toBe('﻿"discoveredId","name","owner","purpose"\r\n');
+        expect(renderInventoryStarterCsv({ agents: [] })).toBe('﻿"discoveredId","name","summary","owner","purpose"\r\n');
     });
 });

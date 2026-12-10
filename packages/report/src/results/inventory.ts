@@ -117,6 +117,12 @@ const InventoryRowSchema = z
         name: text(256),
         owner: text(256),
         purpose: text(512),
+        /**
+         * What `inventory-starter.csv` presumed the agent does (0.24.0), kept
+         * beside the purpose for the person who wrote it. Read and ignored:
+         * it evidences nothing, and nothing is judged on it.
+         */
+        summary: text(512).optional(),
         axes: z
             .object({
                 autonomyLevel: z.number().int().min(INVENTORY_AUTONOMY_LEVEL_MIN).max(INVENTORY_AUTONOMY_LEVEL_MAX),

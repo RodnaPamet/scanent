@@ -1136,7 +1136,7 @@ extension), at most 5 MiB and 5,000 rows. JSON:
 
 CSV is RFC 4180, UTF-8, with a header row holding
 `discoveredId,name,owner,purpose` and any of
-`autonomyLevel,dataAccessScope,reversibility,provenance,riskTier,riskAssessedOn`.
+`summary,autonomyLevel,dataAccessScope,reversibility,provenance,riskTier,riskAssessedOn`.
 An empty optional cell is an absent value. `autonomyLevel` is written as its
 digits (`2`): a cell such as `02`, `2.0` or `two` is refused.
 
@@ -1145,6 +1145,7 @@ digits (`2`): a cell such as `02`, `2.0` or `two` is refused.
 | `discoveredId` | yes | The id the scan reports, 1 to 256 characters, once in the file |
 | `name`, `owner` | yes | 1 to 256 characters, no control character |
 | `purpose` | yes | 1 to 512 characters, no control character |
+| `summary` | no | 1 to 512 characters, no control character. What `inventory-starter.csv` presumed the agent does (0.24.0); read, kept beside the purpose and judged on nothing |
 | `axes` | no | All four or none. `autonomyLevel`: a whole number from 0 to 6. `dataAccessScope`: `NONE`, `READ_METADATA`, `READ_TENANT_DATA`, `WRITE_TENANT_DATA`, `EXTERNAL_EGRESS`. `reversibility`: `REVERSIBLE`, `COMPENSABLE`, `TERMINAL`. `provenance`: `FIRST_PARTY`, `THIRD_PARTY` |
 | `riskTier` | no | `LOW`, `MODERATE`, `HIGH`, `CRITICAL`, with `riskAssessedOn` or not at all |
 | `riskAssessedOn` | no | `YYYY-MM-DD` |
@@ -1209,12 +1210,33 @@ It is used by the file output's local results (below) and by nothing else.
 **Making one from a run.** Every run with a file output writes
 `inventory-starter.csv`: one row per agent that nothing registers (no
 register link and no inventory row), in the inventory's CSV format with the
-header `discoveredId,name,owner,purpose`.
+header `discoveredId,name,summary,owner,purpose`.
 
 - `name` is the name the estate gives the agent where a source read one (an
   Entra service principal's display name, a Google service account's e-mail
   address, an Okta app's label or API token's name), else a name made from
   the id.
+- `summary` (from 0.24.0) is what the agent PRESUMABLY does, in one line of
+  at most 255 characters, to help whoever writes the purpose. It is built
+  from what the scan already read, by fixed tables, never by a model:
+  - a GitHub Actions workflow: what its steps' actions and a few script
+    commands presumably do (`docker/build-push-action` builds a container
+    image, `google-github-actions/deploy-cloudrun` deploys to Cloud Run,
+    `npm publish` publishes an npm package, and so on), its `name:`, its
+    triggers, what its token may write and how many secrets it uses. Actions
+    the table does not hold are counted, not described, and a workflow whose
+    steps show no purpose says so;
+  - an Entra principal: whether it is a managed identity, an application
+    registered in the directory or another organisation's, and what it signs
+    in with;
+  - a Google service account: the default accounts recognised by their
+    address (Compute Engine, App Engine, Firebase Admin SDK), and whether it
+    has downloadable keys;
+  - any other agent: where it was found and what the scan counted on it
+    (tools, model endpoints, credentials).
+
+  Neither the Entra nor the Google source reads permissions or roles, and the
+  line says so. It is a guess: the inventory reads the column and ignores it.
 - `owner` is the owner a source observed, written as its kind and reference
   (`user 00000000-…`), or empty.
 - `purpose` is always empty.
@@ -1774,6 +1796,13 @@ any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
 
+**`inventory-starter.csv` gains a `summary` column, from 0.24.0.** Its header
+is `discoveredId,name,summary,owner,purpose`, and the inventory reads an
+optional `summary` column (and member) and ignores it. A starter filled in
+from 0.24.0 onwards is refused by an older scanner, which knows no such
+column: delete the column, or run 0.24.0 or later. `results.json` gains an
+optional `observedSummary` per agent; the signed reports are unchanged.
+
 **A run writes one more file, and `agents.csv` one more column, from 0.22.0.**
 `inventory-starter.csv` joins the output directory and the manifest, and
 `agents.csv` gains `observedName` after `discoveredId`. A script that expects
@@ -2235,8 +2264,10 @@ The same run gives the same archive, byte for byte: every entry carries the
 scan's own time.
 
 **`--without-local-names`.** The run's local files can carry names the signed
-reports never do: the name each system gives a principal (`observedName`), and
-what the operator's inventory declares (name, owner, purpose). With the flag
+reports never do: the name each system gives a principal (`observedName`),
+what it presumably does (`observedSummary`, which quotes workflow names,
+projects and addresses), and what the operator's inventory declares (name,
+owner, purpose). With the flag
 they are withheld: `results.json`, the CSV files, `summary.html` and
 `report.pdf` are rendered again, by the run's own renderers and the same
 secret-shape checks, with those members null; `inventory-starter.csv` is left

@@ -141,6 +141,7 @@ export async function scanAndDeliver(deps: DeliverDeps): Promise<DeliveryResult>
                         inventory,
                         sourceNotes: agents.sourceNotes,
                         ...(agents.observedNames === undefined ? {} : { observedNames: agents.observedNames }),
+                        ...(agents.observedSummaries === undefined ? {} : { observedSummaries: agents.observedSummaries }),
                         ...(integrations === null ? {} : { integrations }),
                         ...(scan.agentRules === null ? {} : { agentRules: scan.agentRules }),
                     });

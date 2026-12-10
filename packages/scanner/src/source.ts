@@ -106,6 +106,16 @@ export interface Observation {
      * administrator wrote, so it labels a row for a person and decides nothing.
      */
     readonly observedName?: string;
+    /**
+     * What the principal PRESUMABLY does, in one line built by the source from
+     * what it already read (a workflow's triggers and steps, a principal's
+     * type and credentials), never from a model and never from free text the
+     * source chose not to read. LOCAL ONLY, like `observedName`: it reaches the
+     * local results and `inventory-starter.csv`, never the signed report or the
+     * log. A guess for the person filling in the inventory, which decides
+     * nothing.
+     */
+    readonly observedSummary?: string;
 }
 
 /** The longest observed name kept: one under the inventory's 256, room for the CSV writer's formula guard. */
@@ -134,6 +144,12 @@ export function observedNameOf(value: unknown): string | undefined {
     }
     if (text.length === 0 || looksLikeSecret(text)) return undefined;
     return text;
+}
+
+/** `{ observedSummary }` for a usable summary (the same cleaning and bound as a name), `{}` otherwise. */
+export function withObservedSummary(value: unknown): { readonly observedSummary?: string } {
+    const summary = observedNameOf(value);
+    return summary === undefined ? {} : { observedSummary: summary };
 }
 
 /** `{ observedName }` for a usable name, `{}` otherwise: spread into an observation. */

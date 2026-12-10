@@ -32,7 +32,7 @@ import { INVENTORY_AXES, INVENTORY_SCHEMA_ID, InventoryRefused, parseInventory, 
 export const MAX_INVENTORY_BYTES = 5 * 1024 * 1024;
 
 export const INVENTORY_CSV_REQUIRED_COLUMNS = ['discoveredId', 'name', 'owner', 'purpose'] as const;
-export const INVENTORY_CSV_OPTIONAL_COLUMNS = [...INVENTORY_AXES, 'riskTier', 'riskAssessedOn'] as const;
+export const INVENTORY_CSV_OPTIONAL_COLUMNS = ['summary', ...INVENTORY_AXES, 'riskTier', 'riskAssessedOn'] as const;
 const AXIS_COLUMNS: readonly string[] = INVENTORY_AXES;
 /** The one column whose value is a number. A cell of digits only is read as one; anything else is left for the schema to refuse. */
 const NUMBER_COLUMN = 'autonomyLevel';

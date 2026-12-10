@@ -204,6 +204,9 @@ describe('1. what the GCP service-account source finds', () => {
             discoveredId: `gcp:sa:${id(12)}`,
             // Its email, lower-cased: the name a person knows it by, for the local files only (#92).
             observedName: `${MARKERS.email}@acme-prod-319.iam.gserviceaccount.com`,
+            // What it presumably is, from its key count; its roles are not read.
+            observedSummary:
+                'Service account in project acme-prod-319: a workload or a pipeline presumably acts as it. 1 downloadable key, so it is presumably also used from outside Google. Its roles are not read.',
             owner: null,
             // The disabled key authenticates nothing and is not reported.
             credentials: [

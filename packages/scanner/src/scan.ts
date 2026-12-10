@@ -321,6 +321,8 @@ export interface AgentScan {
      * the local results only. The signed report never carries it.
      */
     readonly observedNames?: ReadonlyMap<string, string>;
+    /** What each principal presumably does, by `discoveredId`: the local files only, like the names. */
+    readonly observedSummaries?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -329,14 +331,24 @@ export interface AgentScan {
  * principal alike whichever source answered first.
  */
 export function observedNamesOf(reads: readonly SourceRead[]): ReadonlyMap<string, string> {
-    const names = new Map<string, string>();
+    return firstObservedOf(reads, (o) => o.observedName);
+}
+
+/** Each principal's observed summary, by the same first-in-source-order rule as its name. */
+export function observedSummariesOf(reads: readonly SourceRead[]): ReadonlyMap<string, string> {
+    return firstObservedOf(reads, (o) => o.observedSummary);
+}
+
+function firstObservedOf(reads: readonly SourceRead[], pick: (o: SourceRead['observations'][number]) => string | undefined): ReadonlyMap<string, string> {
+    const found = new Map<string, string>();
     const ordered = [...reads].sort((a, b) => SOURCE_KINDS_V3.indexOf(a.kind) - SOURCE_KINDS_V3.indexOf(b.kind));
     for (const read of ordered) {
         for (const o of read.observations) {
-            if (o.observedName !== undefined && !names.has(o.discoveredId)) names.set(o.discoveredId, o.observedName);
+            const value = pick(o);
+            if (value !== undefined && !found.has(o.discoveredId)) found.set(o.discoveredId, value);
         }
     }
-    return names;
+    return found;
 }
 
 export interface ScanResult extends AgentScan {
@@ -494,7 +506,9 @@ export async function runScanAll(deps: ScanDeps): Promise<RunScan> {
         const body = buildReportBody(identity, [...reads, ...unreadable]);
         const raw = signReport(body, keys);
         log.info('report signed', { scan: body.scan.id, agents: body.agents.length, sources: body.population.sources.length });
-        agents = { raw, body, sourceNotes: sourceNotesOf([...reads, ...unreadable]), observedNames: observedNamesOf([...reads, ...unreadable]) };
+        agents = { raw, body, sourceNotes: sourceNotesOf([...reads, ...unreadable]), observedNames: observedNamesOf([...reads, ...unreadable]),
+            observedSummaries: observedSummariesOf([...reads, ...unreadable]),
+        };
     }
     // The agent-surface rules ran inside the `mcp` and `code` sources; their report is the third, with the same key and scan id.
     let agentRules: AgentRulesScan | null = null;
