@@ -41,6 +41,11 @@
  * `manifest.json` carry new hashes. Those entries were replaced and nothing
  * else: the signed reports, `agents.csv`, the page and the PDF are unchanged,
  * which is the proof that the summary never reaches the signed report.
+ *
+ * A FOURTH. pdfkit 0.20.2 → 0.21.0 (#72) writes the same pages with the same
+ * text, fonts and layout, in slightly different bytes, so the two estate
+ * scenarios' `report.pdf` and `manifest.json` (which hashes it) carry new
+ * hashes. Those eight entries were replaced and nothing else.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
