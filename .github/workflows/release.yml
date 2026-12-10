@@ -356,7 +356,9 @@ jobs:
     # `sign-bundle` verifies, loads and scans with what a site would receive; a version whose bundle fails is not published.
     needs: [build, bundle, sign-bundle]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 15 minutes of work, and up to 20 more waiting for the registry to answer
+    # for what it accepted (see "Create the manifest").
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: write
@@ -411,20 +413,49 @@ jobs:
           set -euo pipefail
           for arch in amd64 arm64; do
             skopeo copy --retry-times 3 --dest-authfile "$HOME/.docker/config.json" \
+              --digestfile "pushed-${arch}.digest" \
               "docker-archive:scanent-${VERSION}-linux-${arch}.tar" \
               "docker://${IMAGE_REPOSITORY}:${VERSION}-${arch}"
           done
 
       # One manifest over the two, under the version and under MAJOR.MINOR.
-      # Never `latest`: a client names a version.
+      # Never `latest`: a client names a version. It is built from each image
+      # BY THE DIGEST skopeo pushed, never by the per-architecture tag, so it
+      # lists exactly the bytes that were tested. GHCR can answer "not found"
+      # for some minutes after it accepted a write: 0.24.0's first run failed
+      # here with `0.24.0-arm64: not found` seconds after the push, and the
+      # image answered later. So each image is read back first, for up to ten
+      # minutes, and the manifest is built only once both answer.
       - name: Create the manifest
         run: |
           set -euo pipefail
+          is_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
+          refs=()
+          for arch in amd64 arm64; do
+            digest="$(cat "pushed-${arch}.digest")"
+            is_digest "$digest" || { echo "skopeo wrote no digest for the $arch image" >&2; exit 1; }
+            for attempt in $(seq 1 60); do
+              if docker buildx imagetools inspect "${IMAGE_REPOSITORY}@${digest}" > /dev/null 2>&1; then break; fi
+              [ "$attempt" -lt 60 ] || { echo "the $arch image ($digest) was not readable ten minutes after its push" >&2; exit 1; }
+              sleep 10
+            done
+            refs+=("${IMAGE_REPOSITORY}@${digest}")
+          done
           docker buildx imagetools create \
             -t "${IMAGE_REPOSITORY}:${VERSION}" \
             -t "${IMAGE_REPOSITORY}:${VERSION%.*}" \
-            "${IMAGE_REPOSITORY}:${VERSION}-amd64" \
-            "${IMAGE_REPOSITORY}:${VERSION}-arm64"
+            "${refs[@]}"
+          # Every later step reads the manifest by its tag. 0.24.0's second
+          # run pushed both tags and read "not found" at once, and the tags
+          # answered some minutes later. So each tag is read back, for up to
+          # ten minutes, before anything goes on.
+          for tag in "${VERSION}" "${VERSION%.*}"; do
+            for attempt in $(seq 1 60); do
+              if docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${tag}" > /dev/null 2>&1; then break; fi
+              [ "$attempt" -lt 60 ] || { echo "${IMAGE_REPOSITORY}:${tag} was not readable ten minutes after the manifest was pushed" >&2; exit 1; }
+              sleep 10
+            done
+          done
 
       - name: The manifest lists exactly linux/amd64 and linux/arm64
         run: |
