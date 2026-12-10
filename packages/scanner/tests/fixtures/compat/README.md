@@ -99,5 +99,13 @@ version and the manifest hash moved. The release adds commands that read no
 source of their own (`verify`, `share`, `assess`) and the draft set-up's
 access pack, none of which changes what a run writes.
 
+`0.24.0` was made from the commit that raises the version to 0.24.0, with an
+Ed25519 key alone, as 0.23.0's was. Its run has the same ten files.
+`inventory-starter.csv` has a `summary` column, which the offline example
+leaves empty because its one agent is in the inventory. Each agent in
+`results.json` may carry `observedSummary`, though the offline example's `code`
+source writes none. Its doctor report is 0.23.0's, with the version and the
+manifest hash moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
