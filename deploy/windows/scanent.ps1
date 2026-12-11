@@ -34,6 +34,13 @@ the machine's code page.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
+# The two modules this uses, from this PowerShell's own folder. Started from a
+# PowerShell 7 window, Windows PowerShell 5.1 inherits 7's PSModulePath and
+# would otherwise try to autoload 7's copy of them, which it cannot load.
+foreach ($m in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Security')) {
+    Import-Module (Join-Path $PSHOME "Modules\$m\$m.psd1")
+}
+
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Node = Join-Path $Root 'node\node.exe'
 $Cli = Join-Path $Root 'app\packages\scanner\dist\cli.js'

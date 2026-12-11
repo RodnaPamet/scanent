@@ -198,6 +198,13 @@ describe('the launcher', () => {
         expect(cmd).toContain('exit /b %ERRORLEVEL%');
     });
 
+    it('works when started from a PowerShell 7 window: its own modules, not 7\'s', () => {
+        // 5.1 inherits 7's PSModulePath and cannot load 7's Microsoft.PowerShell.Security (Get-Acl): CI's first run.
+        expect(cmd).toMatch(/^setlocal\r?\nset "PSModulePath="\r?\npowershell\.exe /m);
+        expect(ps1).toContain('Import-Module (Join-Path $PSHOME "Modules\\$m\\$m.psd1")');
+        expect(ps1.indexOf('Import-Module')).toBeLessThan(ps1.indexOf('Get-Acl'));
+    });
+
     it('parses (where pwsh is installed; always on CI)', () => {
         const probe = spawnSync('pwsh', ['-NoProfile', '-Command', '1'], { encoding: 'utf8' });
         if (probe.status !== 0 && process.env.CI === undefined) return;
