@@ -8,8 +8,10 @@ You need:
 
 - a computer with Docker, that can reach the systems you want scanned;
 - a Linux or macOS terminal. On Windows, use WSL (Windows Subsystem for
-  Linux, which gives you a Linux terminal). The commands are written for the
-  `bash` or `zsh` shell, which is what those terminals run;
+  Linux, which gives you a Linux terminal), or the Windows zip, which needs
+  no Docker ([On Windows, without Docker](#on-windows-without-docker)). The
+  commands are written for the `bash` or `zsh` shell, which is what those
+  terminals run;
 - `git`, for step 1 only;
 - the read-only access for each system you want scanned. Asking for it is
   usually the slow part: see [what-it-reads.md](what-it-reads.md).
@@ -284,6 +286,69 @@ scanent --network none -v "$PWD/scanent-out:/out:ro" "$IMAGE" \
 [read-the-report.md](read-the-report.md#comparing-two-runs) says how to read
 the answer.
 
+## On Windows, without Docker
+
+From 0.25.0 each release carries `scanent-<version>-windows-x64.zip`: Node.js
+for Windows, the scanner, and a launcher, `scanent.cmd`. Nothing is installed
+and no administrator is needed. It runs on 64-bit Windows 10 or later, or
+Windows Server 2016 or later, in Windows PowerShell, which every Windows has.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl` from the release, and check them
+   as [../verify-a-release.md](../verify-a-release.md#the-windows-zip) says.
+2. **Unpack it into a folder of your own**, under your user profile, after
+   clearing the "downloaded from the internet" mark:
+
+   ```powershell
+   Unblock-File .\scanent-<version>-windows-x64.zip
+   Expand-Archive .\scanent-<version>-windows-x64.zip -DestinationPath $HOME\scanent
+   cd $HOME\scanent\scanent-<version>-windows-x64
+   ```
+
+   Keep the folder near the top of your profile: a few of the paths inside
+   are long, and Windows refuses paths over 260 characters unless long paths
+   are turned on.
+3. **Set up**, as in step 3 above, but with Windows paths. A folder of agent
+   code is given as its own path, for example `C:\agents`, and results go to
+   an `out` folder beside the settings unless you name another:
+
+   ```powershell
+   .\scanent.cmd init --dir $HOME\scanent\estate
+   ```
+
+4. **Fill in the values** in `$HOME\scanent\estate\scanent.env`, as in step 4.
+   The launcher reads that file on each run that names `--config`. A variable
+   already set in your PowerShell session wins over the file.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```powershell
+   .\scanent.cmd assess --config $HOME\scanent\estate\config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way, each
+   through `.\scanent.cmd`. The report is under `$HOME\scanent\estate\out\runs\`,
+   as in step 7.
+
+**What the launcher checks first.** Windows keeps no permission bits on files,
+so the scanner cannot check who else can change its settings the way it does
+on Linux. Before every run the launcher reads the access lists of its own
+folder and of the settings folder instead. If anybody other than you, SYSTEM
+or the Administrators group can change either, it refuses to run, with exit
+code 4, and prints the `icacls` command that gives the folder back to you
+alone. A folder under your own profile passes as it is.
+
+**What it does not have that the container has.** The container runs the
+scanner with a file system it cannot change, with no special permissions and,
+when you say `--network none`, no network at all. The zip runs it as an
+ordinary program in your account: what limits its network is the computer's
+firewall and proxy. The scanner makes the same requests either way, and
+`scanent.cmd hosts --config …` lists them.
+
+**The launcher scripts are not code-signed.** `scanent.cmd` starts Windows
+PowerShell with `-ExecutionPolicy Bypass` for its one script, and nothing
+else. Read both files before the first run. If your endpoint protection asks,
+the scanner runs as `node.exe` from the `node` folder of the unpacked zip.
+
 ## Other ways to run it
 
 The steps above are one scan, by hand, with Docker. The technical pages cover
@@ -291,6 +356,7 @@ the rest:
 
 | You want | Read |
 |---|---|
+| On Windows, with no Docker | [On Windows, without Docker](#on-windows-without-docker) |
 | The same steps with Podman instead of Docker | [../deployment.md](../deployment.md#rootless-docker-and-podman) |
 | A scan every day, by itself, with Docker Compose | [../deployment.md](../deployment.md#on-a-schedule-with-compose) |
 | To run it in Kubernetes | [../deployment.md](../deployment.md#kubernetes-with-helm) |
