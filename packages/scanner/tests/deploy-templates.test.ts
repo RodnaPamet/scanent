@@ -1889,7 +1889,8 @@ describe('the release workflow', () => {
         const known = new Set(usesOf(ci));
         const extra = [...new Set(usesOf(release))].filter((u) => !known.has(u));
         // Phase 4 adds the three a signed release needs: the SBOM generator, the cosign installer, and GitHub's provenance attestation.
-        expect(extra.sort()).toEqual(['actions/attest-build-provenance', 'actions/download-artifact', 'anchore/sbom-action', 'sigstore/cosign-installer']);
+        // (download-artifact was a fourth until CI's Windows zip job used it too, #106.)
+        expect(extra.sort()).toEqual(['actions/attest-build-provenance', 'anchore/sbom-action', 'sigstore/cosign-installer']);
     });
 });
 
@@ -2058,7 +2059,7 @@ describe('the CI gates', () => {
     const runOf = (job: Json): string => steps(job).map((s) => String(s.run ?? '')).join('\n');
 
     it('has these jobs, runs on pull requests, pushes to main and weekly, and may only read', () => {
-        expect(Object.keys(ci.jobs)).toEqual(['checks', 'image', 'image-probe', 'image-podman', 'chart', 'chart-install']);
+        expect(Object.keys(ci.jobs)).toEqual(['checks', 'image', 'image-probe', 'image-podman', 'chart', 'chart-install', 'windows-zip', 'windows-zip-run']);
         const on = (ci.on ?? ci.true) as Json;
         expect(Object.keys(on).sort()).toEqual(['pull_request', 'push', 'schedule']);
         expect(on.push).toEqual({ branches: ['main'] });

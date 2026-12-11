@@ -70,8 +70,31 @@ export const LOCAL_CHECK_IDS = [
 /** What a Windows run says in place of a permission-bit check: Windows keeps none (#106). */
 export const WINDOWS_ACCESS_LIST = "the folder's access list, which the Windows launcher checks";
 
-export function checkConfigMode(fs: DoctorFs, path: string): Check {
+/**
+ * The variable the Windows launcher (`scanent.ps1`) sets once it has checked
+ * the access lists of its own folder and of the configuration's folder and the
+ * files directly in it, and found that nobody but the person running it,
+ * SYSTEM, Administrators and TrustedInstaller can change them.
+ */
+export const LAUNCHER_ACL_ENV = 'SCANENT_LAUNCHER_ACL';
+export const LAUNCHER_ACL_CHECKED = 'checked';
+
+/**
+ * Whether the configuration may be changed by somebody else. On Windows the
+ * answer is the launcher's: with its marker set the detail says so, and the
+ * check STAYS SKIPPED. Any process can set an environment variable, so the
+ * marker is a statement the launcher made, not something this check observed,
+ * and it is never counted as a pass. Off Windows the marker is ignored.
+ */
+export function checkConfigMode(fs: DoctorFs, path: string, env: Env = {}): Check {
     if (pathPlatform() === 'win32') {
+        if (env[LAUNCHER_ACL_ENV] === LAUNCHER_ACL_CHECKED) {
+            return skip(
+                'config.mode',
+                'NOT_OBSERVABLE',
+                "Windows keeps no permission bits; the Windows launcher checked the configuration folder's access list before this run and found nobody else able to change it. That is the launcher's check, not one made here",
+            );
+        }
         return skip('config.mode', 'NOT_OBSERVABLE', `Windows keeps no permission bits; who can change the configuration is ${WINDOWS_ACCESS_LIST}`);
     }
     let mode: number;

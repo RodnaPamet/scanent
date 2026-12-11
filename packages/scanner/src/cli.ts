@@ -51,7 +51,7 @@ import { HOSTS_FORMATS, hostsFor, renderHosts, type HostsFormat } from './hosts'
 import { renderAccessText } from './init/access-guide';
 import { InitError, parseInitAnswers, type InitAnswers } from './init/answers';
 import { applyReturned, parseReturnedValues, pendingValuesOf, planDraft } from './init/draft';
-import { planInit } from './init/plan';
+import { defaultOutputDirFor, planInit } from './init/plan';
 import { collectAnswers, InitAborted, type PromptIo } from './init/prompts';
 import { ACCESS_PACK_DIR, FIREWALL_FILE } from './init/access-pack';
 import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, writeInit } from './init/write';
@@ -402,7 +402,7 @@ const INIT_USAGE =
 function writeDraftFiles(answers: InitAnswers, dir: string, force: boolean, refused: (err: InitRefused) => number): number {
     let draft;
     try {
-        draft = planDraft(answers);
+        draft = planDraft(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform()) });
     } catch (err) {
         if (!(err instanceof InitError)) throw err;
         stderr(`${err.message}\n`);
@@ -491,7 +491,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
         const terminal = io.prompt === undefined ? terminalPrompt() : null;
         try {
-            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft });
+            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft, defaultOutputDir: defaultOutputDirFor(dir, pathPlatform()) });
         } catch (err) {
             if (!(err instanceof InitAborted)) throw err;
             stderr(`${err.message}\n`);
@@ -532,7 +532,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
 
     let plan;
     try {
-        plan = planInit(answers);
+        plan = planInit(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform()) });
     } catch (err) {
         if (!(err instanceof InitError)) throw err;
         stderr(`${err.message}\n`);

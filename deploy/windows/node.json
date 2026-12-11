@@ -1,0 +1,7 @@
+{
+  "comment": "The Node.js the Windows zip ships. Written by scripts/update-windows-node.sh after it checked the GPG signature on Node's SHASUMS256.txt; the build only compares the download with this sha256. Same major as deploy/Dockerfile's image.",
+  "version": "24.24.0",
+  "file": "node-v24.24.0-win-x64.zip",
+  "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+  "signedBy": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356"
+}

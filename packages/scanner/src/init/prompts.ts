@@ -94,7 +94,7 @@ const list = (text: string): string[] => text.split(',').map((s) => s.trim()).fi
  * Entra application's client id) may be left blank: the answers then hold no
  * such id, and `init --draft` writes the access pack that creates it.
  */
-export async function collectAnswers(io: PromptIo, opts: { readonly draft?: boolean } = {}): Promise<InitAnswers> {
+export async function collectAnswers(io: PromptIo, opts: { readonly draft?: boolean; readonly defaultOutputDir?: string } = {}): Promise<InitAnswers> {
     /**
      * One answer: trimmed, never credential-shaped, and passing `rule` (which returns the rule's words, or null).
      * `isName` marks a field that holds a name somebody chose, where a long bare token is refused too.
@@ -248,7 +248,8 @@ export async function collectAnswers(io: PromptIo, opts: { readonly draft?: bool
     }
 
     const absolute = (v: string) => (v === '' || isAbsoluteCleanPath(v, { max: 1024 }) ? null : 'An absolute path with no .. segment.');
-    const outputDir = (await ask(`Directory the results are written under [${DEFAULT_OUTPUT_DIR}]:`, absolute)) || DEFAULT_OUTPUT_DIR;
+    const defaultOutputDir = opts.defaultOutputDir ?? DEFAULT_OUTPUT_DIR;
+    const outputDir = (await ask(`Directory the results are written under [${defaultOutputDir}]:`, absolute)) || defaultOutputDir;
     const everyText = await ask(`Scan every how many hours, when run on a schedule? [${DEFAULT_EVERY_HOURS}]`, (v) =>
         v === '' || (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 720) ? null : 'A whole number from 1 to 720.',
     );

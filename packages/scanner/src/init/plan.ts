@@ -10,12 +10,34 @@
  * documented default name, and the env template lists those names with
  * nothing after the `=` (or a path, for a secret kept in a file).
  */
+import { win32 } from 'path';
+
 import { ConfigError, credentialEnvNames, parseScannerConfig, type ScannerConfig } from '../config';
+import type { PathPlatform } from '../paths';
 import { isAgentSourceKind } from '../scanners';
 import { accessTablesFor, type AccessTable } from './access-guide';
 import { InitError, type InitAnswers, type SourceAnswer } from './answers';
 
+/** The container's results directory, the default where there is a container to mount it in. */
 export const DEFAULT_OUTPUT_DIR = '/out';
+
+/**
+ * The results directory `init` writes when it is not asked for one. In the
+ * container it is `/out`, the volume the documentation mounts. On Windows there
+ * is no container and `/out` is not even an absolute path there (#106), so it
+ * is `out` inside the set-up folder: a folder the person running `init` already
+ * chose and owns. The platform is passed in, so this module still reads no
+ * environment.
+ */
+export function defaultOutputDirFor(initDir: string, platform: PathPlatform): string {
+    return platform === 'win32' ? win32.join(initDir, 'out') : DEFAULT_OUTPUT_DIR;
+}
+
+/** What `planInit` fills in where the answers are silent. */
+export interface InitDefaults {
+    /** The results directory; `DEFAULT_OUTPUT_DIR` when not given. */
+    readonly outputDir?: string;
+}
 export const DEFAULT_EVERY_HOURS = 24;
 export const DEFAULT_SIGNING_KEY_ENV = 'SCANNER_SIGNING_KEY';
 export const DEFAULT_INGEST_KEY_ENV = 'INFLECT_INGEST_KEY';
@@ -150,8 +172,8 @@ export function renderEnvTemplate(credentialNames: readonly CredentialName[], si
 }
 
 /** The configuration, the env template, the access tables and the next steps for one set of answers. Throws `InitError`. */
-export function planInit(answers: InitAnswers): InitPlan {
-    const outputDir = answers.outputDir ?? DEFAULT_OUTPUT_DIR;
+export function planInit(answers: InitAnswers, defaults: InitDefaults = {}): InitPlan {
+    const outputDir = answers.outputDir ?? defaults.outputDir ?? DEFAULT_OUTPUT_DIR;
     const inflect = answers.inflect ?? null;
     const sources = answers.sources.map(sourceConfigOf);
     const agentSourceAnswered = answers.sources.some((a) => isAgentSourceKind(a.kind));
