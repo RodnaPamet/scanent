@@ -18,6 +18,7 @@
  * never the value. The rules are the configuration schema's own.
  */
 import { runsAgentRules, ScannerConfigSchema, SourceConfigSchema } from '../config';
+import { isAbsoluteCleanPath } from '../paths';
 import { ANSWERABLE_KINDS, INIT_ANSWERS_SCHEMA, type AnswerableKind, type InitAnswers, type SourceAnswer } from './answers';
 import { ACCESS_GUIDE, credentialVariable } from './access-guide';
 import { DEFAULT_AGENT_RULES_INGEST_KEY_ENV, DEFAULT_ENTRA_SECRET_ENV, DEFAULT_EVERY_HOURS, DEFAULT_INGEST_KEY_ENV, DEFAULT_INTEGRATIONS_INGEST_KEY_ENV, DEFAULT_OUTPUT_DIR, mcpTokenEnvName } from './plan';
@@ -246,7 +247,7 @@ export async function collectAnswers(io: PromptIo, opts: { readonly draft?: bool
         sources.push(i);
     }
 
-    const absolute = (v: string) => (v === '' || (v.startsWith('/') && !v.split('/').includes('..')) ? null : 'An absolute path with no .. segment.');
+    const absolute = (v: string) => (v === '' || isAbsoluteCleanPath(v, { max: 1024 }) ? null : 'An absolute path with no .. segment.');
     const outputDir = (await ask(`Directory the results are written under [${DEFAULT_OUTPUT_DIR}]:`, absolute)) || DEFAULT_OUTPUT_DIR;
     const everyText = await ask(`Scan every how many hours, when run on a schedule? [${DEFAULT_EVERY_HOURS}]`, (v) =>
         v === '' || (/^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= 720) ? null : 'A whole number from 1 to 720.',

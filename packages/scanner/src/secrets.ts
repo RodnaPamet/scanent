@@ -25,6 +25,7 @@
 import { readFileSync, statSync } from 'fs';
 
 import { credentialEnvNames, type ScannerConfig } from './config';
+import { isAbsoluteCleanPath } from './paths';
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -76,7 +77,7 @@ function errnoOf(err: unknown): string | undefined {
 
 /** Whether `path` is one a secret may be read from: absolute, no `..`, no control character. */
 export function isSecretFilePath(path: string): boolean {
-    return path.length <= 4096 && path.startsWith('/') && !path.split('/').includes('..') && ![...path].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
+    return isAbsoluteCleanPath(path, { max: 4096 });
 }
 
 /** The value one secret file holds, for the variable `variable`. Throws `SecretFileError`. */

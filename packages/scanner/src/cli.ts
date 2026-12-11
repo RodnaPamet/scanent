@@ -58,6 +58,7 @@ import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, wr
 import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
+import { isAbsoluteCleanPath, isCleanPath } from './paths';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
 import { loadSigningKey, type RunScan } from './scan';
 import { runOnSchedule } from './schedule';
@@ -307,8 +308,6 @@ export function exitCodeForError(err: unknown): number {
 
 const stdout = (text: string) => void process.stdout.write(text);
 const stderr = (text: string) => void process.stderr.write(text);
-
-const isCleanPath = (v: string): boolean => !v.split('/').includes('..') && ![...v].some((ch) => ch.charCodeAt(0) < 0x20);
 
 const KEYGEN_USAGE = 'usage: scanent keygen --out <file> [--ml-dsa]\n       scanent keygen --add-ml-dsa <file>\n';
 
@@ -630,7 +629,7 @@ function writeSharePack(dir: string, scanId: string | null, withoutLocalNames: b
 function runShare(argv: readonly string[], config: ScannerConfig): number {
     const run = arg(argv, '--run');
     const out = arg(argv, '--out');
-    if ((named(argv, '--run') && run === null) || (named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out)))) {
+    if ((named(argv, '--run') && run === null) || (named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 })))) {
         stderr(SHARE_USAGE);
         return EXIT.USAGE;
     }
@@ -671,7 +670,7 @@ function completenessLines(scan: RunScan): string[] {
  */
 async function runAssess(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, log: ReturnType<typeof jsonLineLog>): Promise<number> {
     const out = arg(argv, '--out');
-    if (named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out))) {
+    if (named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }))) {
         stderr(ASSESS_USAGE);
         return EXIT.USAGE;
     }
@@ -741,7 +740,7 @@ async function runSupportBundle(argv: readonly string[], file: string, env: Node
     const out = arg(argv, '--out');
     const runs = arg(argv, '--runs');
     const badOut = named(argv, '--out') && (out === null || !isCleanPath(out));
-    const badRuns = named(argv, '--runs') && (runs === null || !runs.startsWith('/') || !isCleanPath(runs));
+    const badRuns = named(argv, '--runs') && (runs === null || !isAbsoluteCleanPath(runs, { max: 1024 }));
     if (badOut || badRuns) {
         stderr(SUPPORT_USAGE);
         return EXIT.USAGE;
@@ -843,7 +842,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     if (command === 'doctor') {
         const out = arg(argv, '--out');
         const only = args(argv, '--source');
-        const badOut = named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out));
+        const badOut = named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }));
         if (badOut || only.some((k) => !(DOCTOR_KINDS as readonly string[]).includes(k)) || (named(argv, '--source') && only.length === 0)) {
             process.stderr.write(`${DOCTOR_USAGE}  kinds: ${DOCTOR_KINDS.join(', ')}\n`);
             return EXIT.USAGE;

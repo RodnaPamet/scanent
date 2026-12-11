@@ -44,6 +44,7 @@ import { DEFAULT_UNUSED_DAYS, MAX_UNUSED_DAYS, MIN_UNUSED_DAYS } from '@rodnapam
 
 import { customerOriginProblem, parsePrivateCidrAllowlist } from './customer-host';
 import { httpsOrigin } from './http';
+import { isAbsoluteCleanPath } from './paths';
 import { AZURE_KEY_VAULT_HOST_SUFFIX, AZURE_KEY_VAULT_RESOURCE_ID } from './sources/azure-key-vault';
 import { GCP_PROJECT_ID } from './sources/gcp-service-accounts';
 import { GITHUB_REPOSITORY } from './sources/github-actions';
@@ -240,12 +241,12 @@ const GcpServiceAccountSourceConfigSchema = z
     })
     .strict();
 
-/** An absolute local path: no `..` segment, no control character. */
+/** An absolute local path for the platform the scanner runs on: no `..` segment, no control character (`paths.ts`). */
 const absolutePath = z
     .string()
     .max(1024)
     .refine(
-        (v) => v.startsWith('/') && !v.split('/').includes('..') && ![...v].some((ch) => ch.charCodeAt(0) < 0x20),
+        (v) => isAbsoluteCleanPath(v, { max: 1024 }),
         'an absolute path with no .. segment',
     );
 
