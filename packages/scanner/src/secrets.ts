@@ -25,7 +25,7 @@
 import { readFileSync, statSync } from 'fs';
 
 import { credentialEnvNames, type ScannerConfig } from './config';
-import { isAbsoluteCleanPath } from './paths';
+import { isAbsoluteCleanPath, pathPlatform } from './paths';
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -88,8 +88,13 @@ export function readSecretFile(variable: string, path: string, fs: SecretFs = NO
         const stat = fs.statSync(path);
         if (!stat.isFile()) throw new SecretFileError(variable, 'NOT_A_FILE');
         if (stat.size > MAX_SECRET_FILE_BYTES) throw new SecretFileError(variable, 'TOO_LARGE');
-        if ((stat.mode & 0o002) !== 0) throw new SecretFileError(variable, 'WORLD_WRITABLE');
-        if ((stat.mode & 0o020) !== 0) throw new SecretFileError(variable, 'GROUP_WRITABLE');
+        // Windows keeps no permission bits: every file reads 0o666 there, so
+        // the bits would refuse every secret file. Who can write it is the
+        // folder's access list, which the Windows launcher checks (#106).
+        if (pathPlatform() !== 'win32') {
+            if ((stat.mode & 0o002) !== 0) throw new SecretFileError(variable, 'WORLD_WRITABLE');
+            if ((stat.mode & 0o020) !== 0) throw new SecretFileError(variable, 'GROUP_WRITABLE');
+        }
         bytes = fs.readFileSync(path);
     } catch (err) {
         if (err instanceof SecretFileError) throw err;

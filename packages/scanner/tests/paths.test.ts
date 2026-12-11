@@ -11,20 +11,9 @@ import { parseScannerConfig } from '../src/config';
 import { resolveOutputs } from '../src/outputs';
 import { isAbsoluteCleanPath, isCleanPath, pathPlatform, type PathPlatform } from '../src/paths';
 import { isSecretFilePath } from '../src/secrets';
+import { onPlatform } from './helpers/platform';
 
 const abs = (v: string, platform: PathPlatform, max = 1024) => isAbsoluteCleanPath(v, { max, platform });
-
-/** Run `fn` with `process.platform` set to `platform`, and put it back. */
-function onPlatform<T>(platform: NodeJS.Platform, fn: () => T): T {
-    const original = Object.getOwnPropertyDescriptor(process, 'platform');
-    if (original === undefined) throw new Error('process.platform has no descriptor');
-    Object.defineProperty(process, 'platform', { ...original, value: platform });
-    try {
-        return fn();
-    } finally {
-        Object.defineProperty(process, 'platform', original);
-    }
-}
 
 describe('isAbsoluteCleanPath on POSIX: unchanged', () => {
     it.each(['/', '/etc/scanent', '/var/lib/scanent/out', '/a/b..c/d', '/a/.b/c'])('accepts %j', (v) => {

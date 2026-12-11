@@ -58,7 +58,7 @@ import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, wr
 import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
-import { isAbsoluteCleanPath, isCleanPath } from './paths';
+import { isAbsoluteCleanPath, isCleanPath, pathPlatform } from './paths';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
 import { loadSigningKey, type RunScan } from './scan';
 import { runOnSchedule } from './schedule';
@@ -552,7 +552,8 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         return refused(err);
     }
     const lines: string[] = ['', 'Written:'];
-    for (const f of written.files) lines.push(`  ${f.path}  (mode 0${f.mode.toString(8)})`);
+    // Windows keeps no permission bits, so a mode there would be a number nothing enforces.
+    for (const f of written.files) lines.push(pathPlatform() === 'win32' ? `  ${f.path}` : `  ${f.path}  (mode 0${f.mode.toString(8)})`);
     if (written.signingKey === null) {
         lines.push('', 'No signing key was created. Create one with: scanent keygen --out <file>');
     } else {
