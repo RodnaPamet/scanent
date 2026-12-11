@@ -1796,6 +1796,17 @@ any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
 
+**A path in the configuration may not hold DEL, from 0.25.0.** The paths of
+code roots and of the inventory were refused for a control character below
+0x20; they are now also refused for DEL (0x7f), as a `*_FILE` secret path
+already was. Nothing else about a path on Linux or macOS changed. On Windows a
+path is judged as a Windows path (a drive or UNC path, no `..`, no device
+name, no alternate data stream), a configuration made for Windows needs
+Windows paths, `init`'s default results folder is `out` inside its own
+folder rather than `/out`, and `doctor` judges no permission bits: it reports
+`config.mode` as not checked, and says when the Windows launcher checked the
+folder's access list instead.
+
 **`inventory-starter.csv` gains a `summary` column, from 0.24.0.** Its header
 is `discoveredId,name,summary,owner,purpose`, and the inventory reads an
 optional `summary` column (and member) and ignores it. A starter filled in
