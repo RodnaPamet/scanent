@@ -320,6 +320,13 @@ patched base instead. Neither left an exemption.
   with one seed are what that shows.
 - Under rootless Podman, CI runs the image's smoke test without its last
   step (the egress overlay), because that step needs Compose.
+- The Windows zip has run only on GitHub's `windows-latest` runner, in CI
+  (`windows-zip-run` in `.github/workflows/ci.yml`: set-up, `doctor`,
+  `assess` and `verify` through `scanent.cmd`, results compared with the same
+  scan on Linux, and the launcher's refusal of a folder Everyone can change).
+  It has not run on a client's computer, under any endpoint-protection
+  product, on a locked-down workstation, or against any live source. That job
+  is not a required check. The first release to carry the zip is 0.25.0.
 - CodeQL and Scorecard have each run and finished. Their findings, if any,
   have not been reviewed for this page, and no Scorecard score is claimed.
 

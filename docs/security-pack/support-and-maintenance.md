@@ -210,9 +210,10 @@ says what was checked.
 | The image for amd64 and arm64 under one manifest, `ghcr.io/rodnapamet/scanent:<version>`. Public: a pull needs no login. No `latest` tag; a published version is never pushed again | The container registry |
 | A keyless signature on the manifest and on each architecture's image, by digest | With the image |
 | A CycloneDX SBOM per architecture, as a signed attestation | With the image, and attached to the release |
-| Build provenance for the manifest, each image and the bundle | Attestations, and attached to the release as files |
+| Build provenance for the manifest, each image, the bundle and (from 0.25.0) the Windows zip | Attestations, and attached to the release as files |
 | The air-gapped bundle: one image archive per architecture, `load.sh`, `verify.sh`, the Compose files, the Helm chart, example configurations, the operating documents, the SBOMs, `LICENSE` and `NOTICE`, with a SHA-256 for every file | Attached to the release as `scanent-<version>-airgap.tar` |
 | The bundle's SHA-256, its list of checksums, and the signature over that list | Attached to the release |
+| From 0.25.0, the Windows zip: Node.js for Windows, the compiled scanner and its production dependencies, and the `scanent.cmd` / `scanent.ps1` launchers, with its SHA-256, a keyless signature over the zip, its SBOM and its build provenance | Attached to the release as `scanent-<version>-windows-x64.zip` and its `.sha256`, `.sigstore.json`, `.cdx.json` and `.provenance.jsonl` |
 | The report contract as an npm package, `@rodnapamet/scanent-contract@<version>`: compiled code, type declarations, `LICENSE` and `NOTICE`, with build provenance for the tarball. A published version is never published again | GitHub Packages, where an install needs a token ([the contract page](../contract.md#install-it-from-github-packages)), and from 0.15.0 the GitHub release, where it needs none ([from a release](../contract.md#install-it-from-a-release-with-no-token)) |
 
 Before anything is built, the workflow holds the tagged commit to what a

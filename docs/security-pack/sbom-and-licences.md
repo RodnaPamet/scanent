@@ -97,6 +97,15 @@ distroless Debian base pinned by digest in `deploy/Dockerfile`. The base
 holds no shell and no package manager. The base's own packages are not listed
 on this page; the release SBOM lists them (below).
 
+### What else is in the Windows zip
+
+From 0.25.0 the Windows zip carries the same npm packages as the image, and in
+place of the image's base, Node.js for Windows: `node.exe` and Node.js's own
+`LICENSE` (MIT, followed by the licences of the components Node.js bundles),
+unchanged from the Node.js release pinned in `deploy/windows/node.json`. It
+holds no other program. Its SBOM is attached to the release as
+`scanent-<version>-windows-x64.cdx.json`.
+
 ### The licence gate
 
 `scripts/check-licences.js` runs in CI on every push and pull request. It
@@ -152,6 +161,12 @@ At a release, for each architecture (amd64 and arm64):
 5. The same document is attached to the GitHub release as
    `scanent-<version>-linux-<arch>.cdx.json`, and placed in the air-gapped
    bundle under `sbom/`.
+
+From 0.25.0, the Windows zip has its own: Syft reads the folder the zip
+unpacks to, the same three packages are required of it, and it is attached
+to the release as `scanent-<version>-windows-x64.cdx.json`. It is not an
+attestation (there is no registry entry to attach it to); its integrity comes
+from the release and from the zip's own signature and provenance.
 
 How to fetch and check a release's SBOM is in
 [Verify a release](../verify-a-release.md#the-sbom).

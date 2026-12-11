@@ -200,13 +200,21 @@ Then verify what was published, as a client would, with the commands of
 - [ ] `gh attestation verify oci://ghcr.io/rodnapamet/scanent:<version> --repo RodnaPamet/scanent`
       passes, and so does the same for each architecture's digest and
       `gh attestation verify scanent-<version>-airgap.tar --repo RodnaPamet/scanent`.
-- [ ] The release carries ten files: the bundle, its `.sha256`, the two SBOMs,
-      the bundle's `SHA256SUMS` and its `.sigstore.json`, and four
-      `.provenance.jsonl` files (the manifest, each image, the bundle). Each
-      provenance file holds one attestation, for its own subject; if a file
-      holds more than one, correct `docs/verify-a-release.md`.
-- [ ] `gh attestation verify --bundle <file>` passes for each of the four
+- [ ] The release carries eighteen files: the bundle, its `.sha256`, the two
+      SBOMs, the bundle's `SHA256SUMS` and its `.sigstore.json`; the Windows
+      zip, its `.sha256`, `.sigstore.json` and `.cdx.json`; the contract
+      tarball and its `.sha256`; and six `.provenance.jsonl` files (the
+      manifest, each image, the bundle, the Windows zip, the contract
+      tarball). Each provenance file holds one attestation, for its own
+      subject; if a file holds more than one, correct
+      `docs/verify-a-release.md`.
+- [ ] `gh attestation verify --bundle <file>` passes for each of the six
       provenance files.
+- [ ] The Windows zip: `sha256sum -c` of its `.sha256` and `cosign
+      verify-blob` of the zip with its `.sigstore.json` pass, as
+      `docs/verify-a-release.md` says. Its SBOM lists `zod`, `js-yaml` and
+      `typescript`. The `windows-zip-run` job of CI passed on the tagged
+      commit.
 - [ ] `sha256sum -c` of the bundle passes, and `cosign verify-blob` of the
       checksum list passes.
 - [ ] **On a machine with no network**: unpack the bundle, `./verify.sh`,

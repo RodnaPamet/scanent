@@ -100,6 +100,29 @@ documentation, not against real services: see
 | The chart creates no Secret, Role or Ingress, reads no credential into the environment, and installs a NetworkPolicy | `deploy/helm/scanent/templates/networkpolicy.yaml`, `deploy/helm/scanent/values.schema.json` | `packages/scanner/tests/deploy-templates.test.ts`, `deploy/kind-test.sh` | A NetworkPolicy matches addresses, not names: exact hosts need the egress proxy or the Cilium policy |
 | The egress overlay puts the scanner on a network with no route out except the proxy | `deploy/compose.egress.yaml` | `packages/scanner/tests/deploy-templates.test.ts`, step 11 of `deploy/smoke.sh` | |
 
+### The Windows zip
+
+From 0.25.0 a release also carries a zip that runs the scanner on Windows with
+no container: Node.js for Windows, the compiled scanner and its production
+dependencies, and two launcher scripts. None of the container's controls above
+applies to it: the scanner runs as an ordinary program of the account that
+starts it, with that account's file access and the computer's own network.
+What stands in for some of them:
+
+| Control | Enforced in | Proven by | Limit |
+|---|---|---|---|
+| Before every run, the launcher reads the access lists (by SID) of its own folder, `node.exe`, the scanner's entry point and, when `--config` is given, the configuration's folder and its files. If any principal but the current user, SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER may write them, it refuses to run (exit 4) and prints the `icacls` command that fixes it | `deploy/windows/scanent.ps1` | `packages/scanner/tests/windows-zip.test.ts`; the `windows-zip-run` job of `.github/workflows/ci.yml` grants Everyone write and expects the refusal | Read access by others is a warning, not a refusal. The check is the launcher's: running `node.exe` directly skips it |
+| Windows keeps no permission bits, so the scanner judges none there and never reports them as passed; `doctor` says the launcher checked the folder | `packages/scanner/src/secrets.ts`, `packages/scanner/src/doctor/local.ts`, `packages/scanner/src/init/write.ts` | `packages/scanner/tests/windows-permissions.test.ts`, `packages/scanner/tests/windows-zip.test.ts` | |
+| Paths are judged as Windows paths: drive and UNC paths only, no `..`, no device names, no alternate data streams, no `\\?\` or `\\.\` prefix | `packages/scanner/src/paths.ts` | `packages/scanner/tests/paths.test.ts` | |
+| The launcher clears `PSModulePath` and loads its two PowerShell modules from Windows PowerShell's own folder, so a module of the same name elsewhere is not loaded | `deploy/windows/scanent.cmd`, `deploy/windows/scanent.ps1` | `packages/scanner/tests/windows-zip.test.ts` | |
+| `scanent.cmd` starts Windows PowerShell with `-ExecutionPolicy Bypass` for its one script, never for the session, and passes the scanner's exit code back | `deploy/windows/scanent.cmd` | `packages/scanner/tests/windows-zip.test.ts` | The scripts carry no Authenticode signature. The zip's own keyless signature covers them, but Windows does not read it |
+
+What the zip does not have: a read-only file system, dropped capabilities and
+a network namespace. The scanner's reach on the computer is the account's, and
+its network is the computer's firewall and proxy. Run it under an account that
+can change nothing it does not need to, and limit its outbound hosts to the
+ones `scanent.cmd hosts --config <file>` lists.
+
 `deploy/smoke.sh` and `deploy/kind-test.sh` run in CI against the image the
 job has just built (the `image`, `image-podman` and `chart-install` jobs of
 `.github/workflows/ci.yml`). They are scripts, not unit tests, and need a
@@ -115,7 +138,8 @@ container runtime.
 | `npm audit` on production dependencies (moderate and above); Trivy and Grype on the image (high and above) | `.github/workflows/ci.yml` | The gates themselves, which run on every push and pull request | A gate reports known vulnerabilities only |
 | Static analysis (CodeQL) and OpenSSF Scorecard | `.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml` | The workflows themselves | |
 | The compiled JavaScript is reproducible: two builds of one commit give the same files | `scripts/check-reproducible-build.js` | `packages/scanner/tests/supply-chain.test.ts`; CI runs the script | The image digest is not reproducible |
-| Releases: keyless signature by digest, a CycloneDX SBOM per image as an attestation, build provenance, a signed checksum list for the air-gapped bundle | `.github/workflows/release.yml`, `deploy/airgap/verify.sh`, `deploy/airgap/sign-bundle.sh` | `packages/scanner/tests/deploy-templates.test.ts` holds how the workflow and scripts are written | Run for 0.13.2 (2026-11-13) and verified as a client would; see Assurance status. Risk 8 |
+| Releases: keyless signature by digest, a CycloneDX SBOM per image as an attestation, build provenance, a signed checksum list for the air-gapped bundle; from 0.25.0 a keyless signature, an SBOM and build provenance for the Windows zip | `.github/workflows/release.yml`, `deploy/airgap/verify.sh`, `deploy/airgap/sign-bundle.sh` | `packages/scanner/tests/deploy-templates.test.ts` holds how the workflow and scripts are written | Run for 0.13.2 (2026-11-13) and verified as a client would; see Assurance status. Risk 8 |
 | The published contract package holds the compiled contract, its manifest, `README.md`, `LICENSE` and `NOTICE`, and nothing else: no source map, no test, no source, no path of the build machine. It is published as the tarball that was checked, with build provenance | `packages/contract/package.json`, `scripts/check-contract-package.js` (`checkTarball`), `.github/workflows/release.yml` | `packages/scanner/tests/contract-package.test.ts` runs `npm pack` and the check on every change | Published for 0.13.2 (2026-11-13); installing it needs a GitHub Packages token |
 | A tag is held to what main is held to before anything is built or signed | `.github/workflows/release.yml` | `packages/scanner/tests/deploy-templates.test.ts` | Never run on GitHub. Branch and tag protection are repository settings and are not on today: see [Assurance status](assurance-status.md) |
+| The Node.js in the Windows zip is pinned by version and SHA-256, and the pin is written only after Node.js's signed list of checksums verifies against a key in Node.js's published release-key list. The zip is built twice and the bytes compared before it is signed | `deploy/windows/node.json`, `scripts/update-windows-node.sh`, `scripts/build-windows-zip.js`, `.github/workflows/release.yml` | `packages/scanner/tests/windows-zip.test.ts`, `packages/scanner/tests/deploy-templates.test.ts` | Dependabot does not propose updates to the pin: moving it is a maintainer's run of the script |
 | Dependency and base-image updates are proposed weekly | `.github/dependabot.yml` | | |
