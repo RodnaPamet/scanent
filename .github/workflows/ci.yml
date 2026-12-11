@@ -12,6 +12,11 @@
 #                  the deployment-template tests with Helm required
 #   chart-install  install the chart into a kind cluster, run one scan as a
 #                  Job, read the run back, and probe the NetworkPolicy
+#   windows-zip    build the Windows zip twice and compare the bytes, then scan
+#                  an offline estate with the zip's own app/ on Linux
+#   windows-zip-run  unpack that zip on Windows and run it through its
+#                  launcher: init, doctor, assess, verify; the findings equal
+#                  Linux's; a folder others can change is refused
 #
 # `npm test` holds the bounded hostile-input, scale, partial-failure and
 # schedule suites (200 cases a property, 500 agents, 200 scheduled scans). The
@@ -326,3 +331,130 @@ jobs:
 
       - name: Install the chart, run one scan, read it back, probe the NetworkPolicy
         run: deploy/kind-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"
+
+  # The Windows zip (#106). Built on Linux, as the release builds it: the
+  # dependencies are plain JavaScript. Two builds of the same commit must be
+  # the same bytes. The same zip's app/ then scans CI's offline estate under
+  # Linux's Node, for the Windows job to compare against.
+  windows-zip:
+    name: Windows zip, built twice
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install and build
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+
+      - name: Build the zip twice and compare
+        run: |
+          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/a"
+          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/b"
+          cmp "$RUNNER_TEMP"/a/*.zip "$RUNNER_TEMP"/b/*.zip
+          mkdir -p winzip && cp "$RUNNER_TEMP"/a/*.zip winzip/
+
+      - name: Scan the offline estate with the zip's app/ under Linux
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/linux"
+          mkdir -p "$w" && cd "$w"
+          unzip -q "$GITHUB_WORKSPACE"/winzip/*.zip
+          cli="$(echo "$w"/scanent-*-windows-x64)/app/packages/scanner/dist/cli.js"
+          node "$GITHUB_WORKSPACE/deploy/windows/ci-estate.js" estate "$w/estate"
+          printf '{"answers":"scanent-init-answers/1","estate":"ci-windows","outputDir":"%s","sources":[{"kind":"code","roots":[{"label":"agents","path":"%s"}]}]}\n' "$w/out" "$w/estate" > answers.json
+          NODE_ENV=production node "$cli" init --dir "$w/setup" --answers answers.json > /dev/null
+          NODE_ENV=production SCANNER_SIGNING_KEY_FILE="$w/setup/signing-key.pem" node "$cli" assess --config "$w/setup/config.json" --continue-on-warn > /dev/null
+          node "$GITHUB_WORKSPACE/deploy/windows/ci-estate.js" digest "$(ls "$w"/out/runs/*/results.json)" > "$GITHUB_WORKSPACE/winzip/linux-digest.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-zip
+          path: winzip/
+          retention-days: 7
+
+  # The zip on Windows, as a client runs it: unpacked under the user's profile,
+  # started through scanent.cmd (so through Windows PowerShell 5.1), with no
+  # Node of the runner's involved. Not a required check: adding one is a
+  # ruleset change for the owner.
+  windows-zip-run:
+    name: Windows zip, run on Windows
+    needs: windows-zip
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-zip
+          path: winzip
+
+      - name: Unpack under the profile, write the estate, init
+        run: |
+          $w = Join-Path $HOME 'scanent-ci'
+          New-Item -ItemType Directory -Path $w | Out-Null
+          $zip = (Get-ChildItem winzip -Filter '*.zip').FullName
+          Expand-Archive -LiteralPath $zip -DestinationPath $w
+          $app = (Get-ChildItem $w -Directory -Filter 'scanent-*-windows-x64').FullName
+          & "$app\node\node.exe" deploy\windows\ci-estate.js estate "$w\estate"
+          # No outputDir: the Windows default, <set-up folder>\out, is under test.
+          @{ answers = 'scanent-init-answers/1'; estate = 'ci-windows'; sources = @(@{ kind = 'code'; roots = @(@{ label = 'agents'; path = "$w\estate" }) }) } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$w\answers.json"
+          Push-Location $w
+          & "$app\scanent.cmd" init --dir "$w\setup" --answers answers.json
+          if ($LASTEXITCODE -ne 0) { throw "init exited $LASTEXITCODE" }
+          Pop-Location
+          "SCANENT_APP=$app" >> $env:GITHUB_ENV
+          "SCANENT_WORK=$w" >> $env:GITHUB_ENV
+          exit 0
+
+      - name: Doctor says the launcher checked the folder
+        run: |
+          $out = & "$env:SCANENT_APP\scanent.cmd" doctor --config "$env:SCANENT_WORK\setup\config.json" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 0 -and $code -ne 3) { throw "doctor exited $code" }
+          if ($out -notmatch "the Windows launcher checked the configuration folder's access list") { throw 'doctor did not report the launcher check' }
+          exit 0
+
+      - name: Assess, with the signing key from scanent.env, then verify
+        run: |
+          & "$env:SCANENT_APP\scanent.cmd" assess --config "$env:SCANENT_WORK\setup\config.json" --continue-on-warn
+          if ($LASTEXITCODE -ne 0) { throw "assess exited $LASTEXITCODE" }
+          $run = (Get-ChildItem "$env:SCANENT_WORK\setup\out\runs" -Directory | Select-Object -First 1).FullName
+          & "$env:SCANENT_APP\scanent.cmd" verify "$run\report.signed.json"
+          if ($LASTEXITCODE -ne 0) { throw "verify exited $LASTEXITCODE" }
+          if (-not (Get-ChildItem "$env:SCANENT_WORK\setup\out\shares" -Filter '*.zip')) { throw 'no share pack' }
+          & "$env:SCANENT_APP\node\node.exe" deploy\windows\ci-estate.js digest "$run\results.json" | Set-Content -Encoding utf8 "$env:SCANENT_WORK\windows-digest.json"
+          exit 0
+
+      - name: The findings equal Linux's
+        run: |
+          $win = (Get-Content -Raw "$env:SCANENT_WORK\windows-digest.json") -replace "`r`n", "`n"
+          $lin = (Get-Content -Raw winzip\linux-digest.json) -replace "`r`n", "`n"
+          if ($win.Trim() -ne $lin.Trim()) { "Windows:"; $win; "Linux:"; $lin; throw 'the Windows scan differs from the Linux scan' }
+          exit 0
+
+      - name: A configuration folder others can change is refused
+        run: |
+          icacls "$env:SCANENT_WORK\setup" /grant "*S-1-1-0:(OI)(CI)M" | Out-Null
+          $out = & "$env:SCANENT_APP\scanent.cmd" doctor --config "$env:SCANENT_WORK\setup\config.json" 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out
+          if ($code -ne 4) { throw "expected exit 4, got $code" }
+          if ($out -notmatch 'scanent: refused: .* can be changed by S-1-1-0') { throw 'the refusal did not name Everyone' }
+          if ($out -match 'Ready|passed') { throw 'doctor ran after the refusal' }
+          exit 0

@@ -20,7 +20,7 @@ import { z } from 'zod';
 
 import { renderAccessPack, azureGroupsOf, RETURNED_SCHEMA, type AzureSourceView, type PackFile, type PendingValue } from './access-pack';
 import { InitError, parseInitAnswers, type InitAnswers } from './answers';
-import { planInit } from './plan';
+import { planInit, type InitDefaults } from './plan';
 
 /** A version-4 GUID nobody's directory holds, standing in for a client id while it is pending. Never written to a configuration. */
 export const PENDING_CLIENT_ID = '00000000-0000-4000-8000-000000000000';
@@ -66,14 +66,14 @@ export interface DraftPlan {
 }
 
 /** Check a draft's answers and make its access pack. Throws `InitError`. */
-export function planDraft(answers: InitAnswers): DraftPlan {
+export function planDraft(answers: InitAnswers, defaults: InitDefaults = {}): DraftPlan {
     const pending = pendingValuesOf(answers);
     const filled = {
         ...answers,
         sources: answers.sources.map((s, i) => (pending.some((p) => p.source === i) ? { ...s, clientId: PENDING_CLIENT_ID } : s)),
     } as InitAnswers;
     // The whole configuration's rules, with a placeholder where an id will come from a grant.
-    const plan = planInit(filled);
+    const plan = planInit(filled, defaults);
     return { answers, pending, pack: renderAccessPack(plan.config, pending) };
 }
 
