@@ -2072,7 +2072,12 @@ describe('what a release signs and attests', () => {
             'upload-release-assets': false,
             'dependency-snapshot': false,
         });
-        expect(named(build, 'The SBOM is a CycloneDX').run).toContain('for name in zod js-yaml typescript; do');
+        // A directory is cataloged as a source tree, which finds no installed npm package: the image catalogers do.
+        expect(sbom.env).toEqual({ SYFT_DEFAULT_CATALOGERS: 'image' });
+        const sbomCheck = named(build, 'The SBOM is a CycloneDX').run as string;
+        expect(sbomCheck).toContain('for name in zod js-yaml typescript; do');
+        expect(sbomCheck).toContain('node="$(jq -r .version deploy/windows/node.json)"');
+        expect(sbomCheck).toContain('select(.name == "Node.js" and .version == $v)');
         // `bundle` puts every sbom-* artifact into the bundle, so the zip's SBOM is named otherwise.
         expect(named(build, "Upload the zip's CycloneDX document").with.name).not.toMatch(/^sbom-/);
 
