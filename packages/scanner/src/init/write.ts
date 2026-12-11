@@ -25,6 +25,7 @@ import { randomBytes } from 'crypto';
 import { join } from 'path';
 
 import { generateSigningKey } from '../keygen';
+import { pathPlatform } from '../paths';
 import { ACCESS_PACK_DIR, type PackFile } from './access-pack';
 import { rawPublicKeyHex } from '../report';
 import { loadSigningKey } from '../scan';
@@ -130,22 +131,29 @@ export function checkInitTarget(dir: string, opts: { readonly force?: boolean; r
     if (!st.isDirectory()) throw new InitRefused('DIR_NOT_A_DIRECTORY', dir);
     // Both files are looked for before either is written.
     if (opts.force !== true) for (const name of opts.files ?? [CONFIG_FILE, ENV_FILE]) if (exists(join(dir, name))) throw new InitRefused('EXISTS', join(dir, name));
-    if ((st.mode & 0o002) !== 0) throw new InitRefused('DIR_UNSAFE', dir);
+    // Windows keeps no permission bits: every directory reads 0o777 and every
+    // file 0o666 there, so the bits would refuse every target (#106).
+    const windows = pathPlatform() === 'win32';
+    if (!windows && (st.mode & 0o002) !== 0) throw new InitRefused('DIR_UNSAFE', dir);
     try {
         accessSync(dir, constants.W_OK | constants.X_OK);
     } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         throw new InitRefused('NOT_WRITTEN', dir, typeof code === 'string' ? code : undefined);
     }
-    if ((st.mode & 0o020) !== 0) warnings.push(`${dir} is writable by its group; init makes its own directory 0700. Run: chmod 700 ${dir}`);
+    if (windows) {
+        warnings.push(`Windows keeps no permission bits, so who can read or replace the files in ${dir} was not checked; keep the folder to your own account.`);
+    } else if ((st.mode & 0o020) !== 0) {
+        warnings.push(`${dir} is writable by its group; init makes its own directory 0700. Run: chmod 700 ${dir}`);
+    }
 
     const keyPath = join(dir, SIGNING_KEY_FILE);
     if (exists(keyPath)) {
         const key = lstatSync(keyPath);
         if (key.isSymbolicLink()) throw new InitRefused('KEY_UNSAFE', keyPath, 'a symbolic link');
         if (!key.isFile()) throw new InitRefused('KEY_UNSAFE', keyPath, 'not a regular file');
-        if ((key.mode & 0o022) !== 0) throw new InitRefused('KEY_UNSAFE', keyPath, 'writable by other users');
-        if ((key.mode & 0o044) !== 0) warnings.push(`${keyPath} can be read by other users; init writes a key 0600. Run: chmod 600 ${keyPath}`);
+        if (!windows && (key.mode & 0o022) !== 0) throw new InitRefused('KEY_UNSAFE', keyPath, 'writable by other users');
+        if (!windows && (key.mode & 0o044) !== 0) warnings.push(`${keyPath} can be read by other users; init writes a key 0600. Run: chmod 600 ${keyPath}`);
     }
     return warnings;
 }
