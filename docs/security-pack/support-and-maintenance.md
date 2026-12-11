@@ -10,7 +10,7 @@ report and results formats are versioned, and what a release contains.
   Inflect Ltd. (see [SBOM and licences](sbom-and-licences.md#commercial-terms)).
 - **Releases so far.** The process below first completed for 0.13.2
   (2026-11-13), after two tags that stopped part way, and for every release
-  since, up to 0.23.0. See [Assurance status](assurance-status.md).
+  since, up to 0.24.1. See [Assurance status](assurance-status.md).
 - The security policy's response times are a statement of intent from a small
   project, and the policy says so.
 
@@ -189,7 +189,7 @@ directory of what that version wrote under
 `packages/scanner/tests/fixtures/compat`, and every such directory is read by
 the current code on every test run. The oldest, named 0.12.0, was made from
 a commit of that earlier, unreleased version (`190f3fb`), not from a release.
-The released versions from 0.13.0 to 0.23.0 each have their own, except
+The released versions from 0.13.0 to 0.24.1 each have their own, except
 0.14.0 and 0.16.0.
 
 A change that can stop a set-up that scanned before is listed in
