@@ -2359,12 +2359,13 @@ describe('the CI gates', () => {
 describe('the other workflows', () => {
     const load = (name: string): Json => yaml.load(read(`.github/workflows/${name}`)) as Json;
 
-    it('are exactly these seven', () => {
+    it('are exactly these eight', () => {
         // auto-release.yml is held in auto-release.test.ts.
         expect(fs.readdirSync(abs('.github/workflows')).sort()).toEqual([
             'auto-release.yml',
             'ci.yml',
             'codeql.yml',
+            'delete-old-images.yml',
             'long-tests.yml',
             'node-pin.yml',
             'release.yml',
@@ -2391,6 +2392,23 @@ describe('the other workflows', () => {
         expect(open.run.indexOf('grep -Fxq')).toBeLessThan(open.run.indexOf('gh api -X POST'));
         // It reports, and never moves the pin.
         expect(read('.github/workflows/node-pin.yml')).not.toMatch(/update-node\.sh\s+[0-9$]|git (commit|push)|contents: write|pull-requests/);
+    });
+
+    it('deleting old images runs by hand only, lists by default, and deletes only when asked', () => {
+        const wf = load('delete-old-images.yml');
+        const on = (wf.on ?? wf.true) as Json;
+        expect(Object.keys(on)).toEqual(['workflow_dispatch']);
+        expect(on.workflow_dispatch.inputs.keep_from).toEqual(expect.objectContaining({ required: true, type: 'string' }));
+        expect(on.workflow_dispatch.inputs.delete).toEqual(expect.objectContaining({ type: 'boolean', default: false }));
+        expect(wf.permissions).toEqual({});
+        expect(Object.keys(wf.jobs)).toEqual(['prune']);
+        expect(wf.jobs.prune.permissions).toEqual({ contents: 'read', packages: 'write' });
+        const step = (wf.jobs.prune.steps as Json[]).find((s) => String(s.run ?? '').includes('scripts/delete-old-images.sh')) as Json;
+        expect(step.env).toEqual({ GH_TOKEN: '${{ github.token }}', KEEP_FROM: '${{ inputs.keep_from }}', DELETE: '${{ inputs.delete }}' });
+        // --delete is added only for the exact value true; any other value lists.
+        expect(step.run).toContain('if [ "$DELETE" = "true" ]; then args+=(--delete); fi');
+        expect(step.run).toContain('scripts/delete-old-images.sh "${args[@]}" | tee plan.txt');
+        expect(step.run).toMatch(/^set -euo pipefail$/m);
     });
 
     it('CodeQL analyses the TypeScript on pull requests, pushes to main and weekly, and may write security events only', () => {

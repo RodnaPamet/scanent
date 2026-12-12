@@ -1,0 +1,66 @@
+# Removes old versions of the published image, by hand only.
+#
+# scripts/delete-old-images.sh lists every version of
+# ghcr.io/rodnapamet/scanent and keeps each release from `keep_from` on, the
+# floating x.y tags from its line on, the signatures and attestations of kept
+# versions, and every untagged version. It deletes every other tagged version,
+# and only when `delete` is ticked; otherwise the run is a dry run that prints
+# the plan, with a link to each version. A plan that would keep no release is
+# refused, and so is a listing that fails: nothing is deleted then.
+#
+# It uses the repository's own token. That token can delete a version of an
+# organisation's package only while this repository's Actions hold the Admin
+# role on the package (Package settings, Manage Actions access); without it
+# the listing or the first deletion fails, and the run fails with it.
+#
+# A deleted version cannot be restored, and an image pinned by its digest
+# stops being pullable: before deleting, check that nothing still pins a
+# version the plan lists.
+#
+# Every action is pinned to a full commit SHA, as in ci.yml.
+name: Delete old images
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_from:
+        description: Oldest release to keep, x.y.z (it and every later one are kept)
+        required: true
+        type: string
+      delete:
+        description: Delete the listed versions (unticked, the run only lists them)
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: delete-old-images
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete image versions older than the release named
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # To list and delete versions of the image, and nothing else.
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List, and when asked delete, the versions older than keep_from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_FROM: ${{ inputs.keep_from }}
+          DELETE: ${{ inputs.delete }}
+        run: |
+          set -euo pipefail
+          args=(--keep-from "$KEEP_FROM")
+          if [ "$DELETE" = "true" ]; then args+=(--delete); fi
+          scripts/delete-old-images.sh "${args[@]}" | tee plan.txt
+          { echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

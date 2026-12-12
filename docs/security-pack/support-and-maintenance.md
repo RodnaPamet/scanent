@@ -13,6 +13,12 @@ report and results formats are versioned, and what a release contains.
   since, up to 0.26.0. See [Assurance status](assurance-status.md).
 - The security policy's response times are a statement of intent from a small
   project, and the policy says so.
+- **Old images.** Versions of the published image older than a release the
+  maintainers name can be removed from the registry, by hand, through
+  `.github/workflows/delete-old-images.yml` (`scripts/delete-old-images.sh`).
+  It keeps that release and every later one, their signatures and every
+  untagged version; an image pinned by the digest of a removed version can no
+  longer be pulled. A release's offline bundle stays on its GitHub release.
 
 ## Reporting a vulnerability
 
