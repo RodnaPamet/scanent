@@ -33,6 +33,9 @@ jest.setTimeout(120_000);
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const abs = (rel: string): string => path.join(REPO_ROOT, rel);
 const read = (rel: string): string => fs.readFileSync(abs(rel), 'utf8');
+// The portable zips' platforms, as the build script names them (#106, #105).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const PORTABLE_PLATFORMS = (require(abs('scripts/build-portable-zip.js')) as { PLATFORM_NAMES: readonly string[] }).PLATFORM_NAMES;
 const CHART = 'deploy/helm/scanent';
 const IMAGE_REPOSITORY = 'ghcr.io/rodnapamet/scanent';
 /**
@@ -1588,7 +1591,7 @@ describe('the release workflow', () => {
         // A login that only contains the bot's name is not it.
         expect(admits({ event: 'workflow_dispatch', refType: 'tag', actor: `x-${BOT}` })).toBe(false);
         // Seven places, all the same condition: the two release-tag steps of `gates`, the four publishing jobs, and
-        // `sign-windows-zip` (#106).
+        // `sign-portable-zip` (#106, one matrix job for every platform since #105).
         const text = read('.github/workflows/release.yml');
         expect(text.split(`if: ${RELEASE_TAG}\n`).length - 1).toBe(7);
         // Decided on `github.actor`, which a re-run keeps; `github.triggering_actor` is whoever started the re-run.
@@ -1611,8 +1614,8 @@ describe('the release workflow', () => {
             const granted = (job.permissions ?? {}) as Record<string, string>;
             if (granted['id-token'] !== undefined || granted.attestations !== undefined) {
                 // `publish-contract` joined with the contract package: it attests the tarball it publishes.
-                // `sign-windows-zip` joined with the Windows zip (#106): it signs and attests the zip.
-                expect(['publish', 'sign-bundle', 'sign-windows-zip', 'publish-contract']).toContain(name);
+                // `sign-portable-zip` joined with the Windows zip (#106): it signs and attests each portable zip.
+                expect(['publish', 'sign-bundle', 'sign-portable-zip', 'publish-contract']).toContain(name);
                 expect(job.if).toBe(RELEASE_TAG);
             }
         }
@@ -1628,22 +1631,23 @@ describe('the release workflow', () => {
         // The Phase 4 review added `gates` (what main is held to, before anything is built) and `sign-bundle`.
         // The contract package added two: `contract-package` packs and checks with no more than a read of the
         // repository, and `publish-contract` holds what `publish` holds and publishes that tarball.
-        // The Windows zip (#106) added two more, split as the bundle is: `windows-zip` builds with a read of the
-        // repository only, and `sign-windows-zip`, on a release tag only, signs and attests what it built.
+        // The Windows zip (#106) added two more, split as the bundle is: `portable-zip` builds with a read of the
+        // repository only, and `sign-portable-zip`, on a release tag only, signs and attests what it built. Each is
+        // one matrix job over every platform's zip since #105 (Linux and macOS).
         expect(Object.keys(release.jobs)).toEqual([
             'gates',
             'build',
             'publish',
             'bundle',
             'sign-bundle',
-            'windows-zip',
-            'sign-windows-zip',
+            'portable-zip',
+            'sign-portable-zip',
             'contract-package',
             'publish-contract',
             'release',
         ]);
-        expect(release.jobs['windows-zip'].permissions).toEqual({ contents: 'read' });
-        expect(release.jobs['sign-windows-zip'].permissions).toEqual(release.jobs['sign-bundle'].permissions);
+        expect(release.jobs['portable-zip'].permissions).toEqual({ contents: 'read' });
+        expect(release.jobs['sign-portable-zip'].permissions).toEqual(release.jobs['sign-bundle'].permissions);
         expect(release.jobs['contract-package'].permissions).toEqual({ contents: 'read' });
         expect(release.jobs['publish-contract'].permissions).toEqual(release.jobs.publish.permissions);
         expect(release.jobs.release.permissions).toEqual({ contents: 'write' });
@@ -1664,8 +1668,9 @@ describe('the release workflow', () => {
         const build = scripts(release.jobs.build);
         expect(build).toContain('docker build --provenance=false --sbom=false -f deploy/Dockerfile');
         expect(build).toContain('deploy/smoke.sh');
-        // No emulation: nothing sets up QEMU or builds for a platform other than the runner's.
-        expect(read('.github/workflows/release.yml')).not.toMatch(/qemu|--platform/i);
+        // No emulation: nothing sets up QEMU or builds an image for a platform other than the runner's. (The
+        // portable zips' build script takes a `--platform` of its own: it picks which Node.js goes in the zip.)
+        expect(read('.github/workflows/release.yml').replaceAll('build-portable-zip.js --platform', '')).not.toMatch(/qemu|--platform/i);
     });
 
     it('fails when the tag is not the scanner version, and reads that version the way this test does', () => {
@@ -1705,8 +1710,8 @@ describe('the release workflow', () => {
 
     it('never pushes a version twice, and publishes only once the bundle check has passed', () => {
         // `sign-bundle` joined the list with the Phase 4 review: it is the job that checks the bundle a site receives.
-        // And the Windows zip's two (#106): nothing is pushed unless the zip was built, checked and signed too.
-        expect(release.jobs.publish.needs).toEqual(['build', 'bundle', 'sign-bundle', 'windows-zip', 'sign-windows-zip']);
+        // And the portable zips' two (#106, #105): nothing is pushed unless every zip was built, checked and signed too.
+        expect(release.jobs.publish.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip']);
         const names = steps(release.jobs.publish).map((s) => (s.name as string | undefined) ?? '');
         const at = (needle: string) => names.findIndex((n) => n.includes(needle));
         expect(at('already published')).toBeGreaterThan(at('Log in'));
@@ -1719,7 +1724,7 @@ describe('the release workflow', () => {
     it('releases the bundle and the checksum the documents tell a site to compare', () => {
         const job = release.jobs.release;
         // `publish-contract` joined the list with the contract package: a release names what was published, all of it.
-        expect(job.needs).toEqual(['build', 'bundle', 'sign-bundle', 'windows-zip', 'sign-windows-zip', 'publish', 'publish-contract']);
+        expect(job.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip', 'publish', 'publish-contract']);
         // The artifact it attaches is the one the signing job checked and uploaded: the signed bundle, never the unsigned one.
         const upload = steps(release.jobs['sign-bundle']).find((s) => String(s.name ?? '') === 'Upload the bundle');
         expect(upload?.with.name).toBe('scanent-${{ needs.build.outputs.version }}-airgap');
@@ -1732,7 +1737,7 @@ describe('the release workflow', () => {
         expect(text).toMatch(/gh release create "\$REF_NAME" --verify-tag[\s\S]*"scanent-\$\{VERSION\}-airgap\.tar" "scanent-\$\{VERSION\}-airgap\.tar\.sha256"/);
         // No third-party action, and the token is the job's own. (Eight downloads: the bundle, its signed checksums, the SBOMs,
         // the provenance attestations, the contract package's tarball, the one `publish-contract` attested and published,
-        // and the Windows zip with its SBOM and its signature.)
+        // and the portable zips with their SBOMs and their signatures.)
         expect(steps(job).filter((s) => s.uses !== undefined).map((s) => String(s.uses).split('@')[0])).toEqual(Array(8).fill('actions/download-artifact'));
         const contract = steps(job).find((s) => String(s.uses ?? '').startsWith('actions/download-artifact') && s.with?.name === 'contract-package');
         const packUpload = steps(release.jobs['contract-package']).find((s) => String(s.name ?? '') === 'Upload the package');
@@ -1752,16 +1757,22 @@ describe('the release workflow', () => {
             // The contract package, installable from the release with no registry token, and its checksum.
             '"rodnapamet-scanent-contract-${VERSION}.tgz"',
             '"rodnapamet-scanent-contract-${VERSION}.tgz.sha256"',
-            // The Windows zip (#106), its checksum, signature, SBOM and provenance.
-            '"scanent-${VERSION}-windows-x64.zip"',
-            '"scanent-${VERSION}-windows-x64.zip.sha256"',
-            '"scanent-${VERSION}-windows-x64.zip.sigstore.json"',
-            '"scanent-${VERSION}-windows-x64.cdx.json"',
-            '"provenance/scanent-${VERSION}-windows-x64.provenance.jsonl"',
+            // Each portable zip (#106, #105), its checksum, signature, SBOM and provenance. A zip's SBOM and provenance
+            // are named after the zip, so that the Linux arm64 zip's are not the image's.
+            ...PORTABLE_PLATFORMS.flatMap((p) => [
+                `"scanent-\${VERSION}-${p}.zip"`,
+                `"scanent-\${VERSION}-${p}.zip.sha256"`,
+                `"scanent-\${VERSION}-${p}.zip.sigstore.json"`,
+                `"scanent-\${VERSION}-${p}.zip.cdx.json"`,
+                `"provenance/scanent-\${VERSION}-${p}.zip.provenance.jsonl"`,
+            ]),
         ]) {
             expect(create).toContain(file);
         }
-        expect(text).toContain('for name in image linux-amd64 linux-arm64 airgap windows-x64; do\n  test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"');
+        expect(text).toContain('for name in image linux-amd64 linux-arm64 airgap; do\n  test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"');
+        expect(text).toContain(`for platform in ${PORTABLE_PLATFORMS.join(' ')}; do\n  test -s "provenance/scanent-\${VERSION}-\${platform}.zip.provenance.jsonl"`);
+        // Twenty files for the four zips, each named once.
+        for (const p of PORTABLE_PLATFORMS) expect(create.split(`"scanent-\${VERSION}-${p}.zip"`).length - 1).toBe(1);
         expect(create).not.toMatch(/not signed|signed yet/i);
         expect(create).toContain('docs/verify-a-release.md');
         // Both documents now say where that checksum is.
@@ -1908,7 +1919,7 @@ describe('the release workflow', () => {
         const known = new Set(usesOf(ci));
         const extra = [...new Set(usesOf(release))].filter((u) => !known.has(u));
         // Phase 4 adds the three a signed release needs: the SBOM generator, the cosign installer, and GitHub's provenance attestation.
-        // (download-artifact was a fourth until CI's Windows zip job used it too, #106.)
+        // (download-artifact was a fourth until CI's portable zip job used it too, #106.)
         expect(extra.sort()).toEqual(['actions/attest-build-provenance', 'anchore/sbom-action', 'sigstore/cosign-installer']);
     });
 });
@@ -2051,22 +2062,29 @@ describe('what a release signs and attests', () => {
         }
     });
 
-    it('builds the Windows zip twice with no identity, signs and attests those bytes on a release tag only, and verifies the signature as a site does', () => {
-        const build = release.jobs['windows-zip'] as Json;
-        const sign = release.jobs['sign-windows-zip'] as Json;
+    it('builds each portable zip twice with no identity, signs and attests those bytes on a release tag only, and verifies the signature as a site does', () => {
+        const build = release.jobs['portable-zip'] as Json;
+        const sign = release.jobs['sign-portable-zip'] as Json;
+        // One matrix over every platform the builder knows, in both jobs.
+        expect(build.strategy.matrix).toEqual({ platform: [...PORTABLE_PLATFORMS] });
+        expect(sign.strategy.matrix).toEqual(build.strategy.matrix);
+        expect(build.env.PLATFORM).toBe('${{ matrix.platform }}');
+        expect(sign.env.PLATFORM).toBe('${{ matrix.platform }}');
         expect(build.if).toBeUndefined();
         expect(build.needs).toBe('build');
         expect(JSON.stringify(build)).not.toMatch(/cosign|id-token|attest-build-provenance/);
-        order(build, ['Install and build', 'Build the zip twice', 'Unpack the zip', 'SBOM of the Windows zip', 'The SBOM is a CycloneDX', 'Upload the Windows zip', "Upload the zip's CycloneDX document"]);
+        order(build, ['Install and build', 'Build the zip twice', 'Unpack the zip', 'SBOM of the zip', 'The SBOM is a CycloneDX', 'Upload the built zip', "Upload the zip's CycloneDX document"]);
         const twice = named(build, 'Build the zip twice');
+        expect(twice.run).toContain('node scripts/build-portable-zip.js --platform "$PLATFORM" --out "$RUNNER_TEMP/a"');
+        expect(twice.run).toContain('node scripts/build-portable-zip.js --platform "$PLATFORM" --out "$RUNNER_TEMP/b"');
         expect(twice.run).toContain('cmp "$RUNNER_TEMP/a/$zip" "$RUNNER_TEMP/b/$zip"');
-        expect(twice.run).toContain('zip="scanent-${VERSION}-windows-x64.zip"');
-        const sbom = named(build, 'SBOM of the Windows zip');
+        expect(twice.run).toContain('zip="scanent-${VERSION}-${PLATFORM}.zip"');
+        const sbom = named(build, 'SBOM of the zip');
         expect(String(sbom.uses)).toBe(String(named(release.jobs.build as Json, 'SBOM of the image').uses));
         expect(sbom.with).toEqual({
-            path: '${{ runner.temp }}/unpacked/scanent-${{ needs.build.outputs.version }}-windows-x64',
+            path: '${{ runner.temp }}/unpacked/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}',
             format: 'cyclonedx-json',
-            'output-file': 'sbom/windows-x64.cdx.json',
+            'output-file': 'sbom/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}.zip.cdx.json',
             'syft-version': '${{ env.SYFT_VERSION }}',
             'upload-artifact': false,
             'upload-release-assets': false,
@@ -2076,36 +2094,43 @@ describe('what a release signs and attests', () => {
         expect(sbom.env).toEqual({ SYFT_DEFAULT_CATALOGERS: 'image' });
         const sbomCheck = named(build, 'The SBOM is a CycloneDX').run as string;
         expect(sbomCheck).toContain('for name in zod js-yaml typescript; do');
-        expect(sbomCheck).toContain('node="$(jq -r .version deploy/windows/node.json)"');
+        expect(sbomCheck).toContain('node="$(jq -r .version deploy/portable/node.json)"');
         expect(sbomCheck).toContain('select(.name == "Node.js" and .version == $v)');
-        // `bundle` puts every sbom-* artifact into the bundle, so the zip's SBOM is named otherwise.
+        // `bundle` puts every sbom-* artifact into the bundle, so the zip's SBOM is named otherwise; and the release
+        // gathers the zips by a pattern no other artifact matches (`scanent-<v>-airgap-unsigned` would match one
+        // built from the zip's own file name).
         expect(named(build, "Upload the zip's CycloneDX document").with.name).not.toMatch(/^sbom-/);
+        expect(named(build, 'Upload the built zip').with.name).toBe('zip-${{ matrix.platform }}');
+        const artifacts = JSON.stringify(release).match(/"name":"[^"]+"/g) ?? [];
+        expect(artifacts.filter((n) => n.startsWith('"name":"zip-'))).toEqual(['"name":"zip-${{ matrix.platform }}"', '"name":"zip-${{ matrix.platform }}"']);
 
         expect(sign.if).toBe(RELEASE_TAG);
-        expect(sign.needs).toEqual(['build', 'windows-zip']);
+        expect(sign.needs).toEqual(['build', 'portable-zip']);
         // It runs nothing of the repository's.
         expect(steps(sign).some((s) => String(s.uses ?? '').startsWith('actions/checkout@'))).toBe(false);
         const download = steps(sign).find((s) => String(s.uses ?? '').startsWith('actions/download-artifact')) as Json;
-        expect(download.with.name).toBe(named(build, 'Upload the Windows zip').with.name);
+        expect(download.with.name).toBe(named(build, 'Upload the built zip').with.name);
         expect(steps(sign).find((s) => String(s.uses ?? '').startsWith('sigstore/cosign-installer@'))?.with).toEqual({ 'cosign-release': '${{ env.COSIGN_VERSION }}' });
         order(sign, ['Sign the zip', 'Verify the zip', "Attest the zip's provenance", 'Keep the provenance', "Upload the zip's signature", "Upload the zip's provenance"]);
-        expect(named(sign, 'Sign the zip').run).toContain(
-            'cosign sign-blob --yes --bundle "winzip/scanent-${VERSION}-windows-x64.zip.sigstore.json" "winzip/scanent-${VERSION}-windows-x64.zip"',
-        );
+        expect(named(sign, 'Sign the zip').run).toContain('zip="portable/scanent-${VERSION}-${PLATFORM}.zip"');
+        expect(named(sign, 'Sign the zip').run).toContain('cosign sign-blob --yes --bundle "$zip.sigstore.json" "$zip"');
         const verify = named(sign, 'Verify the zip');
         expect(verify.run).toContain('identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v${VERSION}"');
         expect(verify.run).toContain('issuer="https://token.actions.githubusercontent.com"');
         expect(verify.run).toContain('--certificate-identity "$identity" --certificate-oidc-issuer "$issuer"');
         const provenance = named(sign, "Attest the zip's provenance");
         expect(String(provenance.uses)).toBe(String(named(release.jobs.publish as Json, 'Attest the build').uses));
-        expect(provenance.with).toEqual({ 'subject-path': 'winzip/scanent-${{ needs.build.outputs.version }}-windows-x64.zip' });
-        expect(named(sign, 'Keep the provenance').run).toContain('cp "$BUNDLE" "provenance/scanent-${VERSION}-windows-x64.provenance.jsonl"');
-        expect(named(sign, "Upload the zip's provenance").with.name).toBe('provenance-windows-x64');
-        // The document a site follows checks the same file with the same identity.
+        expect(provenance.with).toEqual({ 'subject-path': 'portable/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}.zip' });
+        expect(named(sign, 'Keep the provenance').run).toContain('cp "$BUNDLE" "provenance/scanent-${VERSION}-${PLATFORM}.zip.provenance.jsonl"');
+        // The release collects every provenance-* artifact.
+        expect(named(sign, "Upload the zip's provenance").with.name).toBe('provenance-zip-${{ matrix.platform }}');
+        // The document a site follows checks the same files with the same identity.
         const doc = read('docs/verify-a-release.md');
-        expect(doc).toContain('cosign verify-blob "scanent-$VERSION-windows-x64.zip"');
-        expect(doc).toContain('--bundle "scanent-$VERSION-windows-x64.zip.sigstore.json"');
-        expect(doc).toContain('gh attestation verify "scanent-$VERSION-windows-x64.zip"');
+        expect(doc).toContain('cosign verify-blob "scanent-$VERSION-$PLATFORM.zip"');
+        expect(doc).toContain('--bundle "scanent-$VERSION-$PLATFORM.zip.sigstore.json"');
+        expect(doc).toContain('gh attestation verify "scanent-$VERSION-$PLATFORM.zip"');
+        expect(doc).toContain('--bundle "scanent-$VERSION-$PLATFORM.zip.provenance.jsonl"');
+        for (const p of PORTABLE_PLATFORMS) expect(doc).toContain(`\`${p}\``);
     });
 
     it('verify.sh, the workflow and the document name one identity', () => {
@@ -2135,7 +2160,18 @@ describe('the CI gates', () => {
     const runOf = (job: Json): string => steps(job).map((s) => String(s.run ?? '')).join('\n');
 
     it('has these jobs, runs on pull requests, pushes to main and weekly, and may only read', () => {
-        expect(Object.keys(ci.jobs)).toEqual(['checks', 'image', 'image-probe', 'image-podman', 'chart', 'chart-install', 'windows-zip', 'windows-zip-run']);
+        expect(Object.keys(ci.jobs)).toEqual([
+            'checks',
+            'image',
+            'image-probe',
+            'image-podman',
+            'chart',
+            'chart-install',
+            'portable-zip',
+            'windows-zip-run',
+            'portable-zip-run',
+            'portable-zip-vs-image',
+        ]);
         const on = (ci.on ?? ci.true) as Json;
         expect(Object.keys(on).sort()).toEqual(['pull_request', 'push', 'schedule']);
         expect(on.push).toEqual({ branches: ['main'] });

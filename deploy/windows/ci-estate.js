@@ -8,7 +8,7 @@
 //       prints what a scan of it found, with nothing that differs between two
 //       runs or two machines: no time, scan id, key, path or ordering
 //
-// The `windows-zip` job scans the same estate with the zip's own app/ on Linux
+// The `portable-zip` job scans the same estate with the zip's own app/ on Linux
 // and on Windows, and the two digests must be equal: identifiers, findings and
 // coverage do not depend on the platform (#106).
 'use strict';

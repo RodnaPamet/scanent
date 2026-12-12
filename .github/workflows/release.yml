@@ -1,4 +1,5 @@
-# The release of scanent's image, air-gapped bundle and contract package.
+# The release of scanent's image, air-gapped bundle, portable zips and contract
+# package.
 #
 #   gates        what ci.yml's `checks` job holds a commit to, run again on the
 #                commit being released: the dependency gates (npm audit, the
@@ -21,6 +22,13 @@
 #                three by digest, attach each SBOM as an attestation, and
 #                attest the build's provenance for the manifest and for each
 #                image. A version already in the registry is never pushed again
+#   portable-zip one zip per platform (Windows x64, Linux x64 and arm64, macOS
+#                on Apple silicon): Node.js for it, the scanner and a launcher,
+#                built twice and compared, with its SBOM. It cannot ask for the
+#                signing identity
+#   sign-portable-zip
+#                a release tag only: sign each zip, verify the signature as a
+#                site would, and attest its provenance
 #   contract-package
 #                the report contract as an npm package: packed, and the tarball
 #                held to its compiled files, its manifest, README, LICENSE and
@@ -32,7 +40,8 @@
 #                Packages as @rodnapamet/scanent-contract. A version already in
 #                the registry is never published again
 #   release      a release tag only: a GitHub release holding the bundle and its
-#                SHA-256, the SBOMs, the signed SHA256SUMS, and the provenance
+#                SHA-256, the SBOMs, the signed SHA256SUMS, each portable zip
+#                with its SHA-256, signature and SBOM, and the provenance
 #                attestations
 #
 # A RELEASE TAG publishes: a run on a tag `v<MAJOR>.<MINOR>.<PATCH>` that was
@@ -354,7 +363,7 @@ jobs:
     # bundles, and pushes nothing.
     if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
     # `sign-bundle` verifies, loads and scans with what a site would receive; a version whose bundle fails is not published.
-    needs: [build, bundle, sign-bundle, windows-zip, sign-windows-zip]
+    needs: [build, bundle, sign-bundle, portable-zip, sign-portable-zip]
     runs-on: ubuntu-24.04
     # 15 minutes of work, and up to 20 more waiting for the registry to answer
     # for what it accepted (see "Create the manifest").
@@ -765,20 +774,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The Windows zip (#106): Node for Windows, the scanner and its production
-  # dependencies, and the scanent.cmd / scanent.ps1 launchers, for a site that
-  # runs the scanner with no container. Built and checked with no identity
-  # token, on every run: this job runs the repository's own build script.
-  # `sign-windows-zip` signs it, on a release tag only.
-  windows-zip:
-    name: Windows zip
+  # The portable zips: Node for the platform, the scanner and its production
+  # dependencies, and a launcher, for a site that runs the scanner with no
+  # container. Windows x64 (#106: scanent.cmd / scanent.ps1), Linux x64 and
+  # arm64 and macOS on Apple silicon (#105: ./scanent). All four are built on
+  # Linux: the dependencies are plain JavaScript and only Node differs. Built
+  # and checked with no identity token, on every run: this job runs the
+  # repository's own build script. `sign-portable-zip` signs each, on a
+  # release tag only.
+  #
+  # A zip's SBOM and provenance are named after the zip itself
+  # (`<zip>.cdx.json`, `<zip>.provenance.jsonl`): the image's own files are
+  # `scanent-<version>-linux-arm64.cdx.json` and so on, and the zips' names
+  # would otherwise collide with them.
+  portable-zip:
+    name: Portable zip (${{ matrix.platform }})
     needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        platform: [windows-x64, linux-x64, linux-arm64, darwin-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -793,21 +815,21 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
       # Two builds give the same bytes: the archive's times are the commit's,
-      # and Node's own zip is pinned by its SHA-256 (deploy/windows/node.json).
-      # The build script unpacks what it wrote and runs the scanner from it.
-      # The zip's name carries the scanner's version, which `build` already
-      # held to the tag.
+      # and Node's own archive is pinned by its SHA-256
+      # (deploy/portable/node.json). The build script unpacks what it wrote and
+      # runs the scanner from it. The zip's name carries the scanner's version,
+      # which `build` already held to the tag.
       - name: Build the zip twice and compare
         run: |
           set -euo pipefail
-          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/a"
-          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/b"
-          zip="scanent-${VERSION}-windows-x64.zip"
+          node scripts/build-portable-zip.js --platform "$PLATFORM" --out "$RUNNER_TEMP/a"
+          node scripts/build-portable-zip.js --platform "$PLATFORM" --out "$RUNNER_TEMP/b"
+          zip="scanent-${VERSION}-${PLATFORM}.zip"
           test -s "$RUNNER_TEMP/a/$zip"
           cmp "$RUNNER_TEMP/a/$zip" "$RUNNER_TEMP/b/$zip"
-          mkdir winzip
-          cp "$RUNNER_TEMP/a/$zip" winzip/
-          [ "$(find winzip -type f | wc -l)" -eq 1 ]
+          mkdir portable
+          cp "$RUNNER_TEMP/a/$zip" portable/
+          [ "$(find portable -type f | wc -l)" -eq 1 ]
 
       # The SBOM is of the folder a site unpacks: syft reads the packages under
       # app/node_modules, and Node itself.
@@ -815,22 +837,26 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/unpacked" sbom
-          unzip -q "winzip/scanent-${VERSION}-windows-x64.zip" -d "$RUNNER_TEMP/unpacked"
-          test -s "$RUNNER_TEMP/unpacked/scanent-${VERSION}-windows-x64/node/node.exe"
-          test -s "$RUNNER_TEMP/unpacked/scanent-${VERSION}-windows-x64/scanent.cmd"
+          unzip -q "portable/scanent-${VERSION}-${PLATFORM}.zip" -d "$RUNNER_TEMP/unpacked"
+          root="$RUNNER_TEMP/unpacked/scanent-${VERSION}-${PLATFORM}"
+          if [ "$PLATFORM" = windows-x64 ]; then
+            test -s "$root/node/node.exe" && test -s "$root/scanent.cmd"
+          else
+            test -x "$root/node/bin/node" && test -x "$root/scanent"
+          fi
 
       # Syft reads a directory as a source tree and catalogs only lockfiles
       # there, which the zip does not carry: the first run of this job found
       # no npm package at all. The image catalogers read what is installed
       # (each node_modules package.json, and Node.js itself), as for the image.
-      - name: SBOM of the Windows zip (CycloneDX)
+      - name: SBOM of the zip (CycloneDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         env:
           SYFT_DEFAULT_CATALOGERS: image
         with:
-          path: ${{ runner.temp }}/unpacked/scanent-${{ needs.build.outputs.version }}-windows-x64
+          path: ${{ runner.temp }}/unpacked/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}
           format: cyclonedx-json
-          output-file: sbom/windows-x64.cdx.json
+          output-file: sbom/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}.zip.cdx.json
           syft-version: ${{ env.SYFT_VERSION }}
           upload-artifact: false
           upload-release-assets: false
@@ -839,20 +865,21 @@ jobs:
       - name: The SBOM is a CycloneDX document that lists the scanner's dependencies
         run: |
           set -euo pipefail
-          jq -e '.bomFormat == "CycloneDX" and ((.components // []) | length) > 0' sbom/windows-x64.cdx.json > /dev/null
+          doc="sbom/scanent-${VERSION}-${PLATFORM}.zip.cdx.json"
+          jq -e '.bomFormat == "CycloneDX" and ((.components // []) | length) > 0' "$doc" > /dev/null
           for name in zod js-yaml typescript; do
-            jq -e --arg n "$name" '[.components[] | select(.name == $n)] | length > 0' sbom/windows-x64.cdx.json > /dev/null \
+            jq -e --arg n "$name" '[.components[] | select(.name == $n)] | length > 0' "$doc" > /dev/null \
               || { echo "the SBOM does not list $name" >&2; exit 1; }
           done
-          node="$(jq -r .version deploy/windows/node.json)"
-          jq -e --arg v "$node" '[.components[] | select(.name == "Node.js" and .version == $v)] | length > 0' sbom/windows-x64.cdx.json > /dev/null \
+          node="$(jq -r .version deploy/portable/node.json)"
+          jq -e --arg v "$node" '[.components[] | select(.name == "Node.js" and .version == $v)] | length > 0' "$doc" > /dev/null \
             || { echo "the SBOM does not list Node.js $node" >&2; exit 1; }
 
-      - name: Upload the Windows zip
+      - name: Upload the built zip
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: scanent-${{ needs.build.outputs.version }}-windows-x64
-          path: winzip/scanent-*-windows-x64.zip
+          name: zip-${{ matrix.platform }}
+          path: portable/scanent-*-${{ matrix.platform }}.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -860,16 +887,20 @@ jobs:
       - name: Upload the zip's CycloneDX document
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-zip-sbom
-          path: sbom/windows-x64.cdx.json
+          name: portable-zip-sbom-${{ matrix.platform }}
+          path: sbom/scanent-*-${{ matrix.platform }}.zip.cdx.json
           if-no-files-found: error
           retention-days: 30
 
-  sign-windows-zip:
-    name: Sign the Windows zip
+  sign-portable-zip:
+    name: Sign the portable zip (${{ matrix.platform }})
     # A RELEASE tag, as `publish`.
     if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
-    needs: [build, windows-zip]
+    needs: [build, portable-zip]
+    strategy:
+      fail-fast: true
+      matrix:
+        platform: [windows-x64, linux-x64, linux-arm64, darwin-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -879,13 +910,14 @@ jobs:
       attestations: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
-      # The zip `windows-zip` built and checked. There is no checkout: this
+      # The zip `portable-zip` built and checked. There is no checkout: this
       # job runs nothing of the repository's.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: scanent-${{ needs.build.outputs.version }}-windows-x64
-          path: winzip
+          name: zip-${{ matrix.platform }}
+          path: portable
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
@@ -896,10 +928,11 @@ jobs:
       - name: Sign the zip
         run: |
           set -euo pipefail
-          test -s "winzip/scanent-${VERSION}-windows-x64.zip"
-          [ "$(find winzip -type f | wc -l)" -eq 1 ]
-          cosign sign-blob --yes --bundle "winzip/scanent-${VERSION}-windows-x64.zip.sigstore.json" "winzip/scanent-${VERSION}-windows-x64.zip"
-          test -s "winzip/scanent-${VERSION}-windows-x64.zip.sigstore.json"
+          zip="portable/scanent-${VERSION}-${PLATFORM}.zip"
+          test -s "$zip"
+          [ "$(find portable -type f | wc -l)" -eq 1 ]
+          cosign sign-blob --yes --bundle "$zip.sigstore.json" "$zip"
+          test -s "$zip.sigstore.json"
 
       # As docs/verify-a-release.md tells a site to.
       - name: Verify the zip's signature with the identity the documents give
@@ -907,13 +940,14 @@ jobs:
           set -euo pipefail
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v${VERSION}"
           issuer="https://token.actions.githubusercontent.com"
-          cosign verify-blob "winzip/scanent-${VERSION}-windows-x64.zip" --bundle "winzip/scanent-${VERSION}-windows-x64.zip.sigstore.json" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
+          zip="portable/scanent-${VERSION}-${PLATFORM}.zip"
+          cosign verify-blob "$zip" --bundle "$zip.sigstore.json" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 
       - name: Attest the zip's provenance
         id: provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: winzip/scanent-${{ needs.build.outputs.version }}-windows-x64.zip
+          subject-path: portable/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}.zip
 
       - name: Keep the provenance attestation
         env:
@@ -922,20 +956,20 @@ jobs:
           set -euo pipefail
           test -s "$BUNDLE"
           mkdir provenance
-          cp "$BUNDLE" "provenance/scanent-${VERSION}-windows-x64.provenance.jsonl"
+          cp "$BUNDLE" "provenance/scanent-${VERSION}-${PLATFORM}.zip.provenance.jsonl"
 
       - name: Upload the zip's signature
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-zip-signature
-          path: winzip/scanent-${{ needs.build.outputs.version }}-windows-x64.zip.sigstore.json
+          name: portable-zip-signature-${{ matrix.platform }}
+          path: portable/scanent-${{ needs.build.outputs.version }}-${{ matrix.platform }}.zip.sigstore.json
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload the zip's provenance attestation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: provenance-windows-x64
+          name: provenance-zip-${{ matrix.platform }}
           path: provenance/
           if-no-files-found: error
           retention-days: 30
@@ -1099,11 +1133,11 @@ jobs:
         run: npm publish "./contract-package/rodnapamet-scanent-contract-${VERSION}.tgz" --ignore-scripts --registry "${REGISTRY}"
 
   release:
-    name: GitHub release with the bundle, the Windows zip, their checksums, the SBOMs, the signatures and the provenance
+    name: GitHub release with the bundle, the portable zips, their checksums, the SBOMs, the signatures and the provenance
     # A RELEASE tag, as `publish`.
     if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
     # After both publishing jobs: a release names what was published.
-    needs: [build, bundle, sign-bundle, windows-zip, sign-windows-zip, publish, publish-contract]
+    needs: [build, bundle, sign-bundle, portable-zip, sign-portable-zip, publish, publish-contract]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1126,8 +1160,8 @@ jobs:
           merge-multiple: true
           path: sboms
 
-      # The six provenance attestations: the manifest, each image, the bundle,
-      # the Windows zip, the contract package.
+      # The nine provenance attestations: the manifest, each image, the
+      # bundle, each portable zip, the contract package.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: provenance-*
@@ -1137,8 +1171,11 @@ jobs:
       - name: Every provenance attestation is here
         run: |
           set -euo pipefail
-          for name in image linux-amd64 linux-arm64 airgap windows-x64; do
+          for name in image linux-amd64 linux-arm64 airgap; do
             test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"
+          done
+          for platform in windows-x64 linux-x64 linux-arm64 darwin-arm64; do
+            test -s "provenance/scanent-${VERSION}-${platform}.zip.provenance.jsonl"
           done
           test -s "provenance/rodnapamet-scanent-contract-${VERSION}.provenance.jsonl"
 
@@ -1183,36 +1220,41 @@ jobs:
           sha256sum "scanent-${VERSION}-airgap.tar" > "scanent-${VERSION}-airgap.tar.sha256"
           cat "scanent-${VERSION}-airgap.tar.sha256"
 
-      # The Windows zip `windows-zip` built, its SBOM, and the signature
-      # `sign-windows-zip` made of those bytes.
+      # The portable zips `portable-zip` built, their SBOMs, and the
+      # signatures `sign-portable-zip` made of those bytes.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: scanent-${{ needs.build.outputs.version }}-windows-x64
-          path: windows-zip
+          pattern: zip-*
+          merge-multiple: true
+          path: portable
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-zip-sbom
-          path: windows-zip-sbom
+          pattern: portable-zip-sbom-*
+          merge-multiple: true
+          path: portable-sbom
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-zip-signature
-          path: windows-zip-signature
+          pattern: portable-zip-signature-*
+          merge-multiple: true
+          path: portable-signature
 
-      - name: Name the Windows zip's files by version, and write its SHA-256
+      - name: Gather the portable zips' files, and write each zip's SHA-256
         run: |
           set -euo pipefail
-          zip="scanent-${VERSION}-windows-x64.zip"
-          test -s "windows-zip/$zip"
-          [ "$(find windows-zip -type f | wc -l)" -eq 1 ]
-          cp "windows-zip/$zip" .
-          test -s "windows-zip-signature/$zip.sigstore.json"
-          cp "windows-zip-signature/$zip.sigstore.json" .
-          test -s windows-zip-sbom/windows-x64.cdx.json
-          cp windows-zip-sbom/windows-x64.cdx.json "scanent-${VERSION}-windows-x64.cdx.json"
-          sha256sum "$zip" > "$zip.sha256"
-          cat "$zip.sha256"
+          [ "$(find portable -type f | wc -l)" -eq 4 ]
+          for platform in windows-x64 linux-x64 linux-arm64 darwin-arm64; do
+            zip="scanent-${VERSION}-${platform}.zip"
+            test -s "portable/$zip"
+            cp "portable/$zip" .
+            test -s "portable-signature/$zip.sigstore.json"
+            cp "portable-signature/$zip.sigstore.json" .
+            test -s "portable-sbom/$zip.cdx.json"
+            cp "portable-sbom/$zip.cdx.json" .
+            sha256sum "$zip" > "$zip.sha256"
+            cat "$zip.sha256"
+          done
 
       - name: Create the release
         env:
@@ -1222,7 +1264,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$REF_NAME" --verify-tag --title "scanent ${VERSION}" \
-            --notes "Image: ${IMAGE_REPOSITORY}:${VERSION} (linux/amd64, linux/arm64), signed by this repository's release workflow, with an SBOM and build provenance attached. The air-gapped bundle, its SHA-256, the SBOM of each image, the signed list of the bundle's checksums, and the build provenance of the manifest, of each image and of the bundle are attached. The Windows zip (Node for Windows, the scanner and its launchers, for running with no container) is attached with its SHA-256, its signature, its SBOM and its build provenance. The report contract is published to GitHub Packages as @rodnapamet/scanent-contract@${VERSION}, with build provenance, and its tarball, SHA-256 and provenance attestation are attached so that it can be installed and checked with no registry token or GitHub login. docs/verify-a-release.md has the commands that check each of them. What changed in this version, what was run before the tag and what has not been tested are in docs/releases/${VERSION}.md." \
+            --notes "Image: ${IMAGE_REPOSITORY}:${VERSION} (linux/amd64, linux/arm64), signed by this repository's release workflow, with an SBOM and build provenance attached. The air-gapped bundle, its SHA-256, the SBOM of each image, the signed list of the bundle's checksums, and the build provenance of the manifest, of each image and of the bundle are attached. The portable zips (Node for the platform, the scanner and a launcher, for running with no container: Windows x64, Linux x64 and arm64, macOS on Apple silicon) are attached, each with its SHA-256, its signature, its SBOM and its build provenance. The report contract is published to GitHub Packages as @rodnapamet/scanent-contract@${VERSION}, with build provenance, and its tarball, SHA-256 and provenance attestation are attached so that it can be installed and checked with no registry token or GitHub login. docs/verify-a-release.md has the commands that check each of them. What changed in this version, what was run before the tag and what has not been tested are in docs/releases/${VERSION}.md." \
             "scanent-${VERSION}-airgap.tar" "scanent-${VERSION}-airgap.tar.sha256" \
             "scanent-${VERSION}-linux-amd64.cdx.json" "scanent-${VERSION}-linux-arm64.cdx.json" \
             "scanent-${VERSION}-airgap.SHA256SUMS" "scanent-${VERSION}-airgap.SHA256SUMS.sigstore.json" \
@@ -1230,7 +1272,16 @@ jobs:
             "provenance/scanent-${VERSION}-linux-amd64.provenance.jsonl" "provenance/scanent-${VERSION}-linux-arm64.provenance.jsonl" \
             "provenance/scanent-${VERSION}-airgap.provenance.jsonl" \
             "scanent-${VERSION}-windows-x64.zip" "scanent-${VERSION}-windows-x64.zip.sha256" \
-            "scanent-${VERSION}-windows-x64.zip.sigstore.json" "scanent-${VERSION}-windows-x64.cdx.json" \
-            "provenance/scanent-${VERSION}-windows-x64.provenance.jsonl" \
+            "scanent-${VERSION}-windows-x64.zip.sigstore.json" "scanent-${VERSION}-windows-x64.zip.cdx.json" \
+            "provenance/scanent-${VERSION}-windows-x64.zip.provenance.jsonl" \
+            "scanent-${VERSION}-linux-x64.zip" "scanent-${VERSION}-linux-x64.zip.sha256" \
+            "scanent-${VERSION}-linux-x64.zip.sigstore.json" "scanent-${VERSION}-linux-x64.zip.cdx.json" \
+            "provenance/scanent-${VERSION}-linux-x64.zip.provenance.jsonl" \
+            "scanent-${VERSION}-linux-arm64.zip" "scanent-${VERSION}-linux-arm64.zip.sha256" \
+            "scanent-${VERSION}-linux-arm64.zip.sigstore.json" "scanent-${VERSION}-linux-arm64.zip.cdx.json" \
+            "provenance/scanent-${VERSION}-linux-arm64.zip.provenance.jsonl" \
+            "scanent-${VERSION}-darwin-arm64.zip" "scanent-${VERSION}-darwin-arm64.zip.sha256" \
+            "scanent-${VERSION}-darwin-arm64.zip.sigstore.json" "scanent-${VERSION}-darwin-arm64.zip.cdx.json" \
+            "provenance/scanent-${VERSION}-darwin-arm64.zip.provenance.jsonl" \
             "rodnapamet-scanent-contract-${VERSION}.tgz" "rodnapamet-scanent-contract-${VERSION}.tgz.sha256" \
             "provenance/rodnapamet-scanent-contract-${VERSION}.provenance.jsonl"

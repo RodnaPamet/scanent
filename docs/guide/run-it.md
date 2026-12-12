@@ -295,7 +295,7 @@ Windows Server 2016 or later, in Windows PowerShell, which every Windows has.
 
 1. **Download and check it.** Download the zip and its `.sha256`,
    `.sigstore.json` and `.provenance.jsonl` from the release, and check them
-   as [../verify-a-release.md](../verify-a-release.md#the-windows-zip) says.
+   as [../verify-a-release.md](../verify-a-release.md#the-portable-zips) says.
 2. **Unpack it into a folder of your own**, under your user profile, after
    clearing the "downloaded from the internet" mark:
 

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Move the Node.js the Windows zip ships to another release, for maintainers.
+# Move the Node.js the portable zips ship to another release, for maintainers.
 #
-#   scripts/update-windows-node.sh 24.24.0
+#   scripts/update-node.sh 24.24.0
 #
 # It downloads Node's SHASUMS256.txt and its detached signature, checks the
-# signature with gpg against Node's release keys, and writes the release's
-# win-x64 zip and its sha256 into deploy/windows/node.json. The build
-# (scripts/build-windows-zip.js) never checks a signature: it compares the
-# download with that sha256, so trusting a Node release is this script's run
-# and the reviewed diff it produces, and nothing else.
+# signature with gpg against Node's release keys, and writes the sha256 of
+# each platform's archive into deploy/portable/node.json: the win-x64 zip, and
+# the linux-x64, linux-arm64 and darwin-arm64 tarballs. One file, one version:
+# every zip ships the same Node. The build (scripts/build-portable-zip.js)
+# never checks a signature: it compares the download with that sha256, so
+# trusting a Node release is this script's run and the reviewed diff it
+# produces, and nothing else.
 #
 # The keys are the ones github.com/nodejs/release-keys lists, by full
 # fingerprint, as they stood when this list was last copied. A release signed
@@ -39,17 +41,24 @@ signer="$(gpg --status-fd 1 --verify "$work/SHASUMS256.txt.sig" "$work/SHASUMS25
 [ -n "$signer" ] || { echo "the signature on SHASUMS256.txt did not verify" >&2; exit 1; }
 printf '%s\n' "${KEYS[@]}" | grep -qx "$signer" || { echo "signed by $signer, which is not in this script's key list" >&2; exit 1; }
 
-file="node-v$version-win-x64.zip"
-sha="$(awk -v f="$file" '$2 == f { print $1 }' "$work/SHASUMS256.txt")"
-[[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "$file is not in SHASUMS256.txt" >&2; exit 1; }
-
-cat > "$here/deploy/windows/node.json" <<JSON
-{
-  "comment": "The Node.js the Windows zip ships. Written by scripts/update-windows-node.sh after it checked the GPG signature on Node's SHASUMS256.txt; the build only compares the download with this sha256. Same major as deploy/Dockerfile's image.",
-  "version": "$version",
-  "file": "$file",
-  "sha256": "$sha",
-  "signedBy": "$signer"
+entry() {
+    local platform="$1" file="$2" sha
+    sha="$(awk -v f="$file" '$2 == f { print $1 }' "$work/SHASUMS256.txt")"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "$file is not in SHASUMS256.txt" >&2; exit 1; }
+    printf '    "%s": { "file": "%s", "sha256": "%s" }' "$platform" "$file" "$sha"
 }
-JSON
-echo "deploy/windows/node.json: $file $sha (signed by $signer)"
+
+{
+    printf '{\n'
+    printf '  "comment": "The Node.js the portable zips ship, one version for every platform. Written by scripts/update-node.sh after it checked the GPG signature on Node'"'"'s SHASUMS256.txt; the build only compares each download with its sha256. Same major as deploy/Dockerfile'"'"'s image.",\n'
+    printf '  "version": "%s",\n' "$version"
+    printf '  "signedBy": "%s",\n' "$signer"
+    printf '  "files": {\n'
+    entry windows-x64 "node-v$version-win-x64.zip"; printf ',\n'
+    entry linux-x64 "node-v$version-linux-x64.tar.gz"; printf ',\n'
+    entry linux-arm64 "node-v$version-linux-arm64.tar.gz"; printf ',\n'
+    entry darwin-arm64 "node-v$version-darwin-arm64.tar.gz"; printf '\n'
+    printf '  }\n'
+    printf '}\n'
+} > "$here/deploy/portable/node.json"
+echo "deploy/portable/node.json: Node $version, four platforms (signed by $signer)"

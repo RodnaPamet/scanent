@@ -5,7 +5,8 @@
  * Only what a share pack needs: regular files, in the order given, each
  * deflated (or stored, when deflating would not make it smaller), names in
  * UTF-8 (general-purpose flag bit 11), one timestamp for every entry, Unix
- * mode 0644, no directories, no extra fields, no comment, no encryption and no
+ * mode 0644 (0755 for an entry marked executable, which the portable zips'
+ * launcher and Node binary need), no directories, no extra fields, no comment, no encryption and no
  * ZIP64. A name that is absolute, holds `..`, a backslash or a control
  * character, or repeats another, is refused, so that an archive this writes
  * cannot place a file outside the folder it is unpacked into. Sizes past the
@@ -21,6 +22,8 @@ export interface ZipEntry {
     /** A relative path, `/`-separated. */
     readonly name: string;
     readonly content: string | Uint8Array;
+    /** Unpack as mode 0755 rather than 0644. Only the portable zips set it. */
+    readonly executable?: boolean;
 }
 
 const LOCAL_HEADER = 0x04034b50;
@@ -34,8 +37,9 @@ const VERSION_MADE_BY = (3 << 8) | 20;
 const FLAG_UTF8 = 0x0800;
 const METHOD_STORED = 0;
 const METHOD_DEFLATED = 8;
-/** A regular file, mode 0644, in the high half of the external attributes. */
+/** A regular file, mode 0644 or 0755, in the high half of the external attributes. */
 const EXTERNAL_ATTRIBUTES = (0o100644 << 16) >>> 0;
+const EXTERNAL_ATTRIBUTES_EXECUTABLE = (0o100755 << 16) >>> 0;
 const MAX_U32 = 0xffffffff;
 const MAX_ENTRIES = 0xffff;
 
@@ -110,7 +114,7 @@ export function zipArchive(entries: readonly ZipEntry[], when: Date): Buffer {
         header.writeUInt32LE(data.byteLength, 24);
         header.writeUInt16LE(name.byteLength, 28);
         // Extra field, comment, disk number and internal attributes: all zero.
-        header.writeUInt32LE(EXTERNAL_ATTRIBUTES, 38);
+        header.writeUInt32LE(entry.executable === true ? EXTERNAL_ATTRIBUTES_EXECUTABLE : EXTERNAL_ATTRIBUTES, 38);
         header.writeUInt32LE(offset, 42);
 
         parts.push(local, name, body);

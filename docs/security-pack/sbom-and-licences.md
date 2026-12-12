@@ -97,14 +97,16 @@ distroless Debian base pinned by digest in `deploy/Dockerfile`. The base
 holds no shell and no package manager. The base's own packages are not listed
 on this page; the release SBOM lists them (below).
 
-### What else is in the Windows zip
+### What else is in the portable zips
 
-From 0.25.0 the Windows zip carries the same npm packages as the image, and in
-place of the image's base, Node.js for Windows: `node.exe` and Node.js's own
-`LICENSE` (MIT, followed by the licences of the components Node.js bundles),
-unchanged from the Node.js release pinned in `deploy/windows/node.json`. It
-holds no other program. Its SBOM is attached to the release as
-`scanent-<version>-windows-x64.cdx.json`.
+Each portable zip (Windows from 0.25.0; Linux x64, Linux arm64 and macOS on
+Apple silicon from 0.26.0) carries the same npm packages as the image, and in
+place of the image's base, Node.js for that platform: `node.exe` or
+`bin/node`, and Node.js's own `LICENSE` (MIT, followed by the licences of the
+components Node.js bundles), unchanged from the Node.js release pinned in
+`deploy/portable/node.json`. It holds no other program. Each zip's SBOM is
+attached to the release as `scanent-<version>-<platform>.zip.cdx.json` (0.25.0
+named the Windows one `scanent-0.25.0-windows-x64.cdx.json`).
 
 ### The licence gate
 

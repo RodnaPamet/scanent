@@ -10,7 +10,7 @@
  * documented default name, and the env template lists those names with
  * nothing after the `=` (or a path, for a secret kept in a file).
  */
-import { win32 } from 'path';
+import { posix, win32 } from 'path';
 
 import { ConfigError, credentialEnvNames, parseScannerConfig, type ScannerConfig } from '../config';
 import type { PathPlatform } from '../paths';
@@ -26,11 +26,14 @@ export const DEFAULT_OUTPUT_DIR = '/out';
  * container it is `/out`, the volume the documentation mounts. On Windows there
  * is no container and `/out` is not even an absolute path there (#106), so it
  * is `out` inside the set-up folder: a folder the person running `init` already
- * chose and owns. The platform is passed in, so this module still reads no
+ * chose and owns. The same holds for the Linux and macOS zips (#105), which
+ * run with no container either: their launcher says so (`portable`). The
+ * platform and that flag are passed in, so this module still reads no
  * environment.
  */
-export function defaultOutputDirFor(initDir: string, platform: PathPlatform): string {
-    return platform === 'win32' ? win32.join(initDir, 'out') : DEFAULT_OUTPUT_DIR;
+export function defaultOutputDirFor(initDir: string, platform: PathPlatform, portable = false): string {
+    if (platform === 'win32') return win32.join(initDir, 'out');
+    return portable ? posix.join(initDir, 'out') : DEFAULT_OUTPUT_DIR;
 }
 
 /** What `planInit` fills in where the answers are silent. */
