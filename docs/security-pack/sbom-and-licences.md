@@ -36,7 +36,7 @@ table is updated in the same change as any dependency.
 | `@scanent/report` | 0.0.0 | BUSL-1.1 | scanent's own package: local results |
 | `@scanent/scanner` | 0.0.0 | BUSL-1.1 | scanent's own package: the scanner and its command line |
 | `argparse` | 3.0.4 | PSF-2.0 | A dependency of `js-yaml` |
-| `js-yaml` | 5.5.0 | MIT | Reads GitHub Actions workflow files, which are YAML |
+| `js-yaml` | 5.5.1 | MIT | Reads GitHub Actions workflow files, which are YAML |
 <!-- /deps:production -->
 
 Sixteen third-party packages: the four the scanner has always carried, and
