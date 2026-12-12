@@ -311,6 +311,27 @@ the entries were removed.
 For libzstd1 (#51) and for 0.17.0's libc6 the owner chose to wait for the
 patched base instead. Neither left an exemption.
 
+### Static analysis findings dismissed
+
+CodeQL alerts are dismissed only with a reason a reader can check. GitHub's
+Security tab (Code scanning, closed alerts) holds each dismissal itself, with
+who made it, when and the comment; this list keeps the reasoning with the code.
+
+- **Alert 49, `js/file-access-to-http` ("File data in outbound network
+  request"), `scripts/build-portable-zip.js`, the download in `nodeArchive`.**
+  The portable-zip builder downloads Node.js from
+  `https://nodejs.org/dist/v<version>/<archive>`, and the version and archive
+  name come from `deploy/portable/node.json`, a file, which is what the rule
+  flags. The host is fixed, and `readNodePin` refuses a version that is not
+  `x.y.z` and an archive name that is not exactly the one that version
+  implies, so nothing else read from a file can reach the request. The
+  downloaded archive is then held to the SHA-256 the pin gives. Dismissed as
+  "Won't fix" by the owner on 2026-12-12.
+- **Alert 48**, the same finding at the same download in the Windows-only
+  builder that `scripts/build-portable-zip.js` replaced (#120). That builder
+  no longer exists, so the alert is expected to have closed as fixed; this
+  page was written without reading it.
+
 ### Other things that have never run, or have run by hand only
 
 - The long-test workflow (`.github/workflows/long-tests.yml`: the fuzzing and
@@ -354,8 +375,10 @@ patched base instead. Neither left an exemption.
   that both scripts name the image digest the maker verified with cosign,
   and ran `scanent.sh` from it, with cosign installed, against the published
   image (set-up, `hosts`, `assess` and `verify`), under Docker as root.
-- CodeQL and Scorecard have each run and finished. Their findings, if any,
-  have not been reviewed for this page, and no Scorecard score is claimed.
+- CodeQL and Scorecard have each run and finished. CodeQL's findings have
+  been reviewed only where
+  [Static analysis findings dismissed](#static-analysis-findings-dismissed)
+  lists them, Scorecard's not at all, and no Scorecard score is claimed.
 
 ## What has been done
 
