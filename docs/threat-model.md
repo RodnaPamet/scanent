@@ -151,7 +151,7 @@ every example configuration.
 | S, T | A release is started that nobody meant: a person's manual run, or a commit that is not main's head, has no release notes or did not pass CI | Nobody tags by hand: `.github/workflows/auto-release.yml` tags only the head of main, only when its version has no tag yet, its release notes exist at that commit and a CI run on that exact commit, pushed to main, passed (`scripts/auto-release.sh`). The release workflow publishes and signs only for a tag that was pushed or a run on a tag that GitHub Actions dispatched, never for a person's manual run on any ref. `.github/workflows/release.yml` | `packages/scanner/tests/auto-release.test.ts` runs the script against real repositories; `packages/scanner/tests/deploy-templates.test.ts`; never run on GitHub |
 | S, T | A tag is made on a commit that is not on main, or that fails the tests | The release workflow first holds the tagged commit to what a commit on main is held to (the dependency gates, lint, type-check, the tests under the coverage gate, the reproducible build), and refuses a tag whose commit main does not hold. Nothing is built or signed before that passes. `.github/workflows/release.yml` | `packages/scanner/tests/deploy-templates.test.ts`; never run on GitHub |
 | T | A dependency or a base image is replaced | The lockfile's integrity hashes decide what is installed, with no install script; both base images are pinned by digest; every action is pinned by commit. `deploy/Dockerfile` | `packages/scanner/tests/image.test.ts` |
-| T | A vulnerable dependency or base ships | Written as gates: Trivy and Grype on the image for fixed high and critical findings; `npm audit` on production dependencies; a licence allowlist; CodeQL. Each has run in CI on `main`; CodeQL's findings have not been reviewed (see [What has not been done](#what-has-not-been-done)). `.github/workflows/ci.yml`, `scripts/check-licences.js` | The gates themselves, once they run; `packages/scanner/tests/supply-chain.test.ts` holds how they are written |
+| T | A vulnerable dependency or base ships | Written as gates: Trivy and Grype on the image for fixed high and critical findings; `npm audit` on production dependencies; a licence allowlist; CodeQL. Each has run in CI on `main`; CodeQL's findings have been reviewed only where [Assurance status](security-pack/assurance-status.md#static-analysis-findings-dismissed) lists them (see [What has not been done](#what-has-not-been-done)). `.github/workflows/ci.yml`, `scripts/check-licences.js` | The gates themselves, once they run; `packages/scanner/tests/supply-chain.test.ts` holds how they are written |
 | R | Nobody can say what is in the image | A CycloneDX SBOM per image, attached as an attestation, in the release and in the bundle; build provenance for the pushed manifest, for each architecture's image and for the bundle's archive | `packages/scanner/tests/deploy-templates.test.ts` |
 | E | The image gives an attacker tools | No shell, no package manager, uid 1000, and it runs with a read-only root, no capability and no privilege gain. `deploy/Dockerfile`, `deploy/compose.yaml` | `deploy/smoke.sh` (step 1), `packages/scanner/tests/image.test.ts` |
 | T | A version is replaced after release | A version already in the registry is never pushed again; no `latest` tag exists. `.github/workflows/release.yml` | `packages/scanner/tests/deploy-templates.test.ts` |
@@ -296,8 +296,10 @@ Stated plainly. None of these is closed by the code.
   of history: lint, type-check, build and the tests (on Node 22 and Node 24 until 0.20.0, on Node 24 since), `npm audit`, the licence
   allowlist, the Trivy and Grype scans, the cluster test, the rootless Podman
   job, CodeQL and Scorecard. Under rootless Podman the smoke test runs
-  without its last step, the egress overlay. CodeQL's and Scorecard's
-  findings have not been reviewed.
+  without its last step, the egress overlay. CodeQL's findings have
+  been reviewed only where
+  [Assurance status](security-pack/assurance-status.md#static-analysis-findings-dismissed)
+  lists them, and Scorecard's not at all.
 - The arm64 image has been built and bundled, never started.
 - The repository settings the release checklist requires (private
   vulnerability reporting, secret scanning, branch and tag protection) were
