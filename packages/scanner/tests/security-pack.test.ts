@@ -298,12 +298,12 @@ describe('docs/security-pack/assurance-status.md', () => {
         for (const topic of ['penetration test', 'real estate', '72-hour soak', '0.13.2 is the first release']) expect(theirs).toContain(topic);
     });
 
-    it('claims nothing the repository cannot show: no release directory of fixtures beyond the fifteen it names', () => {
+    it('claims nothing the repository cannot show: no release directory of fixtures beyond the sixteen it names', () => {
         const compat = fs
             .readdirSync(path.join(REPO, 'packages/scanner/tests/fixtures/compat'), { withFileTypes: true })
             .filter((e) => e.isDirectory())
             .map((e) => e.name);
-        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1', '0.21.0', '0.22.0', '0.23.0', '0.24.0', '0.24.1', '0.25.0']);
+        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1', '0.21.0', '0.22.0', '0.23.0', '0.24.0', '0.24.1', '0.25.0', '0.26.0']);
         // The first is named for a version that was never released: the page says which commit made it. The second is the first release's.
         expect(text).toContain('Files written by an earlier commit of the code');
         expect(text).toContain('the earlier unreleased version 0.12.0');
@@ -326,7 +326,8 @@ describe('docs/security-pack/assurance-status.md', () => {
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.21.0` was made from the commit that raises the version to 0.21.0');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.24.1` was made from the commit that raises the version to 0.24.1');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.25.0` was made from the commit that raises the version to 0.25.0');
-        expect(text).toContain('a fourteenth, `0.24.1`,\n  the same for 0.24.1, and a fifteenth, `0.25.0`, the same for 0.25.0');
+        expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.26.0` was made from the commit that raises the version to 0.26.0');
+        expect(text).toContain('a fifteenth, `0.25.0`, the same for 0.25.0, and a\n  sixteenth, `0.26.0`, the same for 0.26.0');
     });
 
     it('names the CI jobs as the workflow names them', () => {

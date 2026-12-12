@@ -372,7 +372,7 @@ describe('5. the declared surface', () => {
         // and the doctor's write checks (#19: the reads marked `preflightOnly`, and the permission
         // test), and the surface is, to the byte, the one from before outputs existed: nothing else
         // was added to it, by outputs or by anything since.
-        expect(SCANNER_SURFACE.version).toBe('0.25.0');
+        expect(SCANNER_SURFACE.version).toBe('0.26.0');
         expect(SCANNER_SURFACE.scanners.map((s) => [s.id, s.contract])).toEqual([
             ['agents', 'inflect-agent-harness/4'],
             ['integrations', 'scanent-integrations/1'],
