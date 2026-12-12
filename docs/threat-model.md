@@ -262,6 +262,18 @@ Stated plainly. None of these is closed by the code.
     way (`scanent hosts` lists them), but neither limits the account. Start
     it from an ordinary account kept for scanning, never an administrator's
     or root, and limit its outbound hosts at the firewall.
+17. **The launcher zip's scripts decide the container's line.** `scanent.sh`
+    and `scanent.ps1` run the image by its digest with the hardened line, but
+    on a computer with SELinux enforcing they turn SELinux confinement of that
+    container off (`--security-opt label=disable`) rather than relabel the
+    client's files, and with no `cosign` installed they run the image without
+    checking its signature, saying so. Whoever can change the scripts can
+    change the line: check the zip as
+    [Verify a release](verify-a-release.md#the-launcher-zip) says, keep the
+    unpacked folder to the scanning account, and read the scripts, which are
+    short. The other controls of the line (read-only, no capability, no new
+    privilege, the user, no network where none is needed) stay on
+    (`packages/scanner/tests/launcher.test.ts`).
 
 ## What has not been done
 

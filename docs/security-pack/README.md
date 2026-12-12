@@ -24,7 +24,7 @@ provenance. That page lists what has and has not been done.
 
 | Question | Read |
 |---|---|
-| What does it defend against, how, and what is left? | [Threat model](../threat-model.md): STRIDE by trust boundary, 15 residual risks |
+| What does it defend against, how, and what is left? | [Threat model](../threat-model.md): STRIDE by trust boundary, 17 residual risks |
 | Exactly which requests can it make, and which grants does it ask for? | [Network and permissions](../network-and-permissions.md), generated from the code and checked against it |
 | Which read-only grant does each source need? | [Access the scanner needs](../access.md), generated from the code |
 | What personal data does it touch? Is there a DPIA template? | [Data protection](../data-protection.md) |

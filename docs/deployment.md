@@ -49,6 +49,23 @@ docker run --rm --user "$(id -u):$(id -g)" \
   `keep-id` leaves the image's uid 1000. On SELinux hosts add `:Z`
   (or `:ro,Z`) to each volume.
 
+## The launcher zip
+
+From 0.26.0 a release also carries `scanent-launcher-<version>.zip`:
+`scanent.sh` (Bash) and `scanent.ps1` (PowerShell), which run the image by the
+release's digest with the line [One scan](#one-scan-with-a-container-runtime)
+gives, adding the user mapping for the runtime they find (`--user` under
+Docker, `--userns=keep-id` under Podman, root inside under rootless Docker),
+`--security-opt label=disable` where SELinux is enforcing (no relabel of your
+files), and `--network none` for every command that reads nothing remote.
+Every path the configuration names is mounted at the same path inside the
+container: the scripts ask the scanner for the list (`scanent mounts`, with
+no network), so the configuration names the host's own paths, not
+`/etc/scanent`, `/estate` and `/out`.
+[Run it](guide/run-it.md#with-the-launcher-zip) has the steps;
+[Verify a release](verify-a-release.md#the-launcher-zip) checks the zip.
+The long lines on this page keep working without it.
+
 ## Without a container runtime
 
 A release also carries a portable zip for Windows x64, Linux x64, Linux arm64

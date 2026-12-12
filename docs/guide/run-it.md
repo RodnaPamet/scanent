@@ -287,6 +287,63 @@ scanent --network none -v "$PWD/scanent-out:/out:ro" "$IMAGE" \
 [read-the-report.md](read-the-report.md#comparing-two-runs) says how to read
 the answer.
 
+## With the launcher zip
+
+From 0.26.0 each release carries `scanent-launcher-<version>.zip`: two short
+scripts that type the long `docker run` lines of steps 2 to 6 for you, with
+Docker or Podman. `scanent.sh` is for Linux and macOS (Bash), `scanent.ps1`
+for Windows (PowerShell, with Docker Desktop or Podman). Each runs one image,
+named by its digest, and makes the same choices as step 2: it runs as you, in
+a box whose own files cannot be changed, with every special permission
+removed, and with no network for each command that needs none.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl`, and check them as
+   [../verify-a-release.md](../verify-a-release.md#the-launcher-zip) says.
+   With `cosign` installed, the scripts also check the image itself before
+   its first run.
+2. **Unpack it** and go into its folder:
+
+   ```sh
+   unzip scanent-launcher-<version>.zip
+   cd scanent-launcher-<version>
+   ```
+
+3. **Set up**, as in step 3 above, but every folder you are asked for is the
+   folder on **this computer**: type your agent code's own folder (such as
+   `/srv/agents`), not `/estate`, and press Enter for the results, which then
+   go to an `out` folder beside the settings:
+
+   ```sh
+   ./scanent.sh init --dir ~/scanent
+   ```
+
+4. **Fill in the values** in `~/scanent/scanent.env`, as in step 4. A Google
+   Cloud key file is named by its own path on this computer.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```sh
+   ./scanent.sh assess --config ~/scanent/config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way. The report
+   is under `~/scanent/out/runs/`, as in step 7.
+
+On Windows, in PowerShell, the same steps are `.\scanent.ps1 init --dir
+$HOME\scanent` and `.\scanent.ps1 assess --config $HOME\scanent\config.json`.
+The container is Linux, so a folder is written as Linux sees it: `C:\agents`
+is `/c/agents` at `init`'s questions.
+
+**How it finds your folders.** Before each run, the script asks the scanner
+which folders and files the settings name, with no network, and gives each to
+the box at the same path, read-only except the results. It refuses to run,
+with exit code 4, when one of them does not exist on this computer. So a
+configuration written for steps 3 to 6 above, which names `/estate` and
+`/out`, does not work through the scripts; run `init` again through them.
+
+The scripts are short and plain text: read them before you run them. Where
+they run, and what each option does, is in the zip's `README.md`.
+
 ## On Linux or macOS, without Docker
 
 From 0.26.0 each release carries a zip for Linux on x64
@@ -419,6 +476,7 @@ the rest:
 
 | You want | Read |
 |---|---|
+| The same steps with Docker or Podman, with no long command lines | [With the launcher zip](#with-the-launcher-zip) |
 | On Windows, with no Docker | [On Windows, without Docker](#on-windows-without-docker) |
 | On Linux or a Mac, with no Docker | [On Linux or macOS, without Docker](#on-linux-or-macos-without-docker) |
 | The same steps with Podman instead of Docker | [../deployment.md](../deployment.md#rootless-docker-and-podman) |

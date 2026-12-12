@@ -1,8 +1,8 @@
 # Verify a release
 
-How to check that an image, a bundle, a portable zip, an SBOM or the contract
-package of scanent is the one this repository's release workflow produced, and what each
-check does and does not prove.
+How to check that an image, a bundle, a portable zip, the launcher zip, an SBOM
+or the contract package of scanent is the one this repository's release
+workflow produced, and what each check does and does not prove.
 
 > **Status: run against 0.13.2.** On 2026-11-13 the `cosign`, `gh
 > attestation`, image pull and bundle commands on this page were run against
@@ -38,6 +38,7 @@ needs no GitHub login when it is given the release's attestation files
 - [The build's provenance](#the-builds-provenance)
 - [The air-gapped bundle](#the-air-gapped-bundle)
 - [The portable zips](#the-portable-zips)
+- [The launcher zip](#the-launcher-zip)
 - [The contract package](#the-contract-package)
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
@@ -335,6 +336,61 @@ Authenticode signature the OpenJS Foundation (Node.js's publisher) put on it,
 on macOS with the code signature Node.js's release put on it (CI's macOS
 job prints it with `codesign -dv`).
 
+## The launcher zip
+
+From 0.26.0 a release also carries `scanent-launcher-<version>.zip`: two short
+scripts, `scanent.sh` (Bash, for Linux and macOS) and `scanent.ps1`
+(PowerShell, for Windows), that run the image with Docker or Podman and write
+the hardened `docker run` line for you ([Run it](guide/run-it.md#with-the-launcher-zip)
+says how they are used). Each names one image by its digest: the release's
+manifest, the digest [The image](#the-image) verifies. Three more files come
+with it:
+
+| File | What it is |
+|---|---|
+| `scanent-launcher-<version>.zip` | The zip: the two scripts, a README and VERIFY.md |
+| `scanent-launcher-<version>.zip.sha256` | Its SHA-256, for `sha256sum -c` |
+| `scanent-launcher-<version>.zip.sigstore.json` | The signature over the zip itself |
+| `scanent-launcher-<version>.zip.provenance.jsonl` | Its build provenance (above) |
+
+It has no SBOM of its own: it holds scripts and text and no package, and the
+image it runs has its SBOM attached (above).
+
+Check it before you unpack it:
+
+```bash
+sha256sum -c "scanent-launcher-$VERSION.zip.sha256"
+
+cosign verify-blob "scanent-launcher-$VERSION.zip" \
+  --bundle "scanent-launcher-$VERSION.zip.sigstore.json" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+
+gh attestation verify "scanent-launcher-$VERSION.zip" --repo RodnaPamet/scanent \
+  --bundle "scanent-launcher-$VERSION.zip.provenance.jsonl"
+```
+
+Then compare the digest the scripts name with the one you verified:
+
+```bash
+unzip -q "scanent-launcher-$VERSION.zip"
+grep "^IMAGE=" "scanent-launcher-$VERSION/scanent.sh"
+```
+
+When `cosign` is installed, each script also runs `cosign verify` on that
+digest, with the identity above, before its first run of it, and records that
+it passed (once per digest, in `~/.cache/scanent/verified/` or, on Windows,
+`%LOCALAPPDATA%\scanent\verified\`). With no `cosign` it says the image was
+not checked and runs it: this page is then the check.
+
+The release workflow builds the zip twice and compares the bytes, then unzips
+it and runs both scripts against the image it has just published, with
+`cosign` installed, before the zip is signed. A launcher whose digest or
+identity were wrong would stop there.
+
+**It proves** that the scripts are the ones the release workflow built for that
+tag, naming the image that tag published. It says nothing about the Docker or
+Podman they call: that is the computer's own.
+
 ## The contract package
 
 A release also publishes the report contract as an npm package,
@@ -381,7 +437,7 @@ else (`scripts/check-contract-package.js`).
   JavaScript inside is reproducible, and CI checks that on every change
   (`node scripts/check-reproducible-build.js`).
 - **That Windows will trust the launchers.** `scanent.cmd` and `scanent.ps1`
-  carry no Authenticode signature. The zip's signature covers them, but
+  (the Windows zip's, and the launcher zip's) carry no Authenticode signature. The zip's signature covers them, but
   Windows does not read it: the launcher runs PowerShell with
   `-ExecutionPolicy Bypass` for that one script, and an endpoint product may
   still ask for the folder to be allowed.
