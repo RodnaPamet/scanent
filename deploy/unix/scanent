@@ -1,0 +1,138 @@
+#!/bin/sh
+# scanent's launcher for the Linux and macOS zips: the scanner and the Node.js
+# it runs on, in this folder, with no container and nothing installed.
+#
+#   ./scanent <command> ...      (see ./scanent help)
+#
+# Before scanent runs, this checks who can change what it runs and what it
+# reads, by the files' owners and permission bits:
+#
+#   * this folder, node/, app/, node/bin/node and app/packages/scanner/dist/cli.js:
+#     the code that runs;
+#   * with --config <file>: the configuration's folder and every file directly
+#     in it (init writes the configuration, the signing key and the env file
+#     there).
+#
+# A file or folder owned by anybody but you or root, or writable by others,
+# refuses the run with exit code 4 and the chmod that fixes it. So does one
+# writable by its group, unless that group is your own private group (named as
+# you, and your primary group), which many systems give every user and which
+# unzip's folders then carry.
+# A configuration folder others can read is a warning: the signing key lives
+# there.
+#
+# When the configuration's folder was checked, the scanent.env init wrote
+# there is read as `docker run --env-file` reads it: NAME=value per line, the
+# value taken as written, # lines and empty values skipped. A variable already
+# set wins. NODE_* names other than NODE_EXTRA_CA_CERTS are never loaded: they
+# would change how Node runs. Then node/bin/node runs the scanner with every
+# argument as given, and its exit code is this script's.
+#
+# It never reads a credential's value except to pass it on in the scanner's
+# environment, and never prints one.
+set -eu
+
+EXIT_CONFIG=4
+
+here=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd)
+node="$here/node/bin/node"
+cli="$here/app/packages/scanner/dist/cli.js"
+me=$(id -u)
+my_group=$(id -g)
+own_group=''
+[ "$(id -gn)" = "$(id -un)" ] && own_group=$my_group
+problems=''
+warnings=''
+
+# $1 path, $2 "readers" to also warn when others can read it.
+check() {
+    p=$1
+    if [ -n "$(find "$p" -prune ! -user "$me" ! -user 0 -print 2>/dev/null)" ]; then
+        problems="$problems
+$p is owned by somebody else (fix: chown $me \"$p\")"
+    fi
+    if [ -n "$(find "$p" -prune -perm -002 -print 2>/dev/null)" ]; then
+        problems="$problems
+$p can be changed by others (fix: chmod o-w \"$p\")"
+    elif [ -n "$(find "$p" -prune -perm -020 -print 2>/dev/null)" ]; then
+        if [ -z "$own_group" ] || [ -z "$(find "$p" -prune -group "$own_group" -print 2>/dev/null)" ]; then
+            problems="$problems
+$p can be changed by its group (fix: chmod g-w \"$p\")"
+        fi
+    fi
+    if [ "${2:-}" = readers ] && [ -n "$(find "$p" -prune -perm -004 -print 2>/dev/null)" ]; then
+        warnings="$warnings
+$p can be read by others (chmod o-rwx \"$p\" keeps the signing key to you)"
+    fi
+}
+
+if [ "$me" = 0 ]; then
+    echo "scanent: warning: running as root. Run it as an ordinary user of its own: it needs no administrator rights." >&2
+fi
+
+for p in "$here" "$here/node" "$here/app" "$node" "$cli"; do
+    if [ ! -e "$p" ]; then
+        echo "scanent: $p is missing; unpack the whole zip again." >&2
+        exit 1
+    fi
+    check "$p"
+done
+
+# --config <file> or --config=<file>, as the scanner reads it.
+config=''
+prev=''
+for a in "$@"; do
+    if [ "$prev" = --config ]; then config=$a; break; fi
+    case $a in --config=*) config=${a#--config=}; break ;; esac
+    prev=$a
+done
+
+config_dir=''
+if [ -n "$config" ] && [ -f "$config" ]; then
+    config_dir=$(CDPATH= cd -P -- "$(dirname -- "$config")" && pwd)
+    check "$config_dir" readers
+    for f in "$config_dir"/* "$config_dir"/.[!.]*; do
+        if [ -f "$f" ]; then check "$f"; fi
+    done
+fi
+
+if [ -n "$warnings" ]; then
+    printf '%s\n' "$warnings" | sed -e '/^$/d' -e 's/^/scanent: warning: /' >&2
+fi
+if [ -n "$problems" ]; then
+    printf '%s\n' "$problems" | sed -e '/^$/d' -e 's/^/scanent: refused: /' >&2
+    echo 'scanent: nothing was run. Somebody else able to change these could change what scanent runs or reads.' >&2
+    exit $EXIT_CONFIG
+fi
+
+if [ -n "$config_dir" ] && [ -f "$config_dir/scanent.env" ]; then
+    env_file="$config_dir/scanent.env"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in '#'*|'') continue ;; esac
+        case $line in *=*) ;; *) continue ;; esac
+        name=${line%%=*}
+        value=${line#*=}
+        case $name in ''|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+        if [ -z "$value" ]; then continue; fi
+        case $name in
+            NODE_EXTRA_CA_CERTS) ;;
+            NODE_*)
+                echo "scanent: warning: $name in $env_file was not loaded; set it in the shell if you mean it." >&2
+                continue
+                ;;
+        esac
+        # $name is letters, digits and underscores only, so this eval reads a variable and nothing else.
+        eval "set_already=\${$name+x}"
+        if [ -n "$set_already" ]; then continue; fi
+        export "$name=$value"
+    done < "$env_file"
+fi
+
+# As the container image sets them; SCANENT_PORTABLE makes init's default
+# results folder <set-up folder>/out rather than the container's /out.
+NODE_ENV=production
+NODE_USE_ENV_PROXY=1
+SCANENT_PORTABLE=1
+export NODE_ENV NODE_USE_ENV_PROXY SCANENT_PORTABLE
+
+exec "$node" "$cli" "$@"

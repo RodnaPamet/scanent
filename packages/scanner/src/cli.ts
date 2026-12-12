@@ -393,16 +393,19 @@ export function terminalPrompt(
     };
 }
 
+/** Set by the Linux and macOS zips' launcher (deploy/unix/scanent): no container, so no /out to mount. */
+export const PORTABLE_ENV = 'SCANENT_PORTABLE';
+
 const INIT_USAGE =
     'usage: scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]\n' +
     '       scanent init --draft [--dir <dir>] [--answers <file>] [--force]\n' +
     '       scanent init --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]\n';
 
 /** `scanent init --draft`: the answers and the access pack, and nothing else. */
-function writeDraftFiles(answers: InitAnswers, dir: string, force: boolean, refused: (err: InitRefused) => number): number {
+function writeDraftFiles(answers: InitAnswers, dir: string, portable: boolean, force: boolean, refused: (err: InitRefused) => number): number {
     let draft;
     try {
-        draft = planDraft(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform()) });
+        draft = planDraft(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
     } catch (err) {
         if (!(err instanceof InitError)) throw err;
         stderr(`${err.message}\n`);
@@ -434,7 +437,8 @@ function writeDraftFiles(answers: InitAnswers, dir: string, force: boolean, refu
 }
 
 /** `scanent init`. Makes no network request and reads no credential. */
-async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
+async function runInit(argv: readonly string[], io: CliIo, env: NodeJS.ProcessEnv): Promise<number> {
+    const portable = env[PORTABLE_ENV] === '1';
     const cwd = io.cwd ?? process.cwd();
     const missingValue = (['--dir', '--answers'] as const).some((flag) => named(argv, flag) && arg(argv, flag) === null);
     const dirArg = arg(argv, '--dir');
@@ -491,7 +495,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
         const terminal = io.prompt === undefined ? terminalPrompt() : null;
         try {
-            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft, defaultOutputDir: defaultOutputDirFor(dir, pathPlatform()) });
+            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft, defaultOutputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
         } catch (err) {
             if (!(err instanceof InitAborted)) throw err;
             stderr(`${err.message}\n`);
@@ -501,7 +505,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
     }
 
-    if (draft) return writeDraftFiles(answers, dir, argv.includes('--force'), refused);
+    if (draft) return writeDraftFiles(answers, dir, portable, argv.includes('--force'), refused);
 
     try {
         if (returnedFiles.length > 0) {
@@ -532,7 +536,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
 
     let plan;
     try {
-        plan = planInit(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform()) });
+        plan = planInit(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
     } catch (err) {
         if (!(err instanceof InitError)) throw err;
         stderr(`${err.message}\n`);
@@ -820,7 +824,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
             stderr: (text) => void process.stderr.write(text),
         });
     }
-    if (command === 'init') return runInit(argv.slice(1), io);
+    if (command === 'init') return runInit(argv.slice(1), io, env);
     if (command === 'keygen') return runKeygen(argv.slice(1), io.cwd ?? process.cwd());
 
     const file = arg(argv, '--config');

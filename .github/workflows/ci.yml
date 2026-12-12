@@ -12,11 +12,16 @@
 #                  the deployment-template tests with Helm required
 #   chart-install  install the chart into a kind cluster, run one scan as a
 #                  Job, read the run back, and probe the NetworkPolicy
-#   windows-zip    build the Windows zip twice and compare the bytes, then scan
-#                  an offline estate with the zip's own app/ on Linux
-#   windows-zip-run  unpack that zip on Windows and run it through its
+#   portable-zip   build each portable zip (Windows x64, Linux x64 and arm64,
+#                  macOS arm64) twice and compare the bytes, then scan an
+#                  offline estate with the zips' own app/ on Linux
+#   windows-zip-run  unpack the Windows zip on Windows and run it through its
 #                  launcher: init, doctor, assess, verify; the findings equal
 #                  Linux's; a folder others can change is refused
+#   portable-zip-run  the same for the Linux and macOS zips, on Linux x64,
+#                  Linux arm64 and macOS arm64 runners, through ./scanent
+#   portable-zip-vs-image  the Linux zip's app/ against the image's /app:
+#                  the same files, the same bytes, but for what a zip forces
 #
 # `npm test` holds the bounded hostile-input, scale, partial-failure and
 # schedule suites (200 cases a property, 500 agents, 200 scheduled scans). The
@@ -332,14 +337,15 @@ jobs:
       - name: Install the chart, run one scan, read it back, probe the NetworkPolicy
         run: deploy/kind-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"
 
-  # The Windows zip (#106). Built on Linux, as the release builds it: the
-  # dependencies are plain JavaScript. Two builds of the same commit must be
-  # the same bytes. The same zip's app/ then scans CI's offline estate under
-  # Linux's Node, for the Windows job to compare against.
-  windows-zip:
-    name: Windows zip, built twice
+  # The portable zips (#105, #106). Built on Linux, as the release builds them:
+  # the dependencies are plain JavaScript, and only Node differs by platform.
+  # Two builds of the same commit must be the same bytes. The zips' app/ (one
+  # tree, the same in each) then scans CI's offline estate under Linux's Node,
+  # for the Windows, Linux and macOS jobs to compare against.
+  portable-zip:
+    name: Portable zips, built twice
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -354,30 +360,52 @@ jobs:
       - name: Install and build
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
 
-      - name: Build the zip twice and compare
+      - name: Build each zip twice and compare
         run: |
-          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/a"
-          node scripts/build-windows-zip.js --out "$RUNNER_TEMP/b"
-          cmp "$RUNNER_TEMP"/a/*.zip "$RUNNER_TEMP"/b/*.zip
-          mkdir -p winzip && cp "$RUNNER_TEMP"/a/*.zip winzip/
+          set -euo pipefail
+          for p in windows-x64 linux-x64 linux-arm64 darwin-arm64; do
+            node scripts/build-portable-zip.js --platform "$p" --out "$RUNNER_TEMP/a"
+            node scripts/build-portable-zip.js --platform "$p" --out "$RUNNER_TEMP/b"
+            cmp "$RUNNER_TEMP"/a/scanent-*-"$p".zip "$RUNNER_TEMP"/b/scanent-*-"$p".zip
+            mkdir -p "zips/$p" && cp "$RUNNER_TEMP"/a/scanent-*-"$p".zip "zips/$p/"
+          done
 
-      - name: Scan the offline estate with the zip's app/ under Linux
+      - name: Scan the offline estate with the zips' app/ under Linux
         run: |
           set -euo pipefail
           w="$RUNNER_TEMP/linux"
           mkdir -p "$w" && cd "$w"
-          unzip -q "$GITHUB_WORKSPACE"/winzip/*.zip
-          cli="$(echo "$w"/scanent-*-windows-x64)/app/packages/scanner/dist/cli.js"
+          unzip -q "$GITHUB_WORKSPACE"/zips/linux-x64/*.zip
+          cli="$(echo "$w"/scanent-*-linux-x64)/app/packages/scanner/dist/cli.js"
           node "$GITHUB_WORKSPACE/deploy/windows/ci-estate.js" estate "$w/estate"
           printf '{"answers":"scanent-init-answers/1","estate":"ci-windows","outputDir":"%s","sources":[{"kind":"code","roots":[{"label":"agents","path":"%s"}]}]}\n' "$w/out" "$w/estate" > answers.json
           NODE_ENV=production node "$cli" init --dir "$w/setup" --answers answers.json > /dev/null
           NODE_ENV=production SCANNER_SIGNING_KEY_FILE="$w/setup/signing-key.pem" node "$cli" assess --config "$w/setup/config.json" --continue-on-warn > /dev/null
-          node "$GITHUB_WORKSPACE/deploy/windows/ci-estate.js" digest "$(ls "$w"/out/runs/*/results.json)" > "$GITHUB_WORKSPACE/winzip/linux-digest.json"
+          node "$GITHUB_WORKSPACE/deploy/windows/ci-estate.js" digest "$(ls "$w"/out/runs/*/results.json)" > "$GITHUB_WORKSPACE/zips/linux-digest.json"
+          for p in windows-x64 linux-x64 linux-arm64 darwin-arm64; do cp "$GITHUB_WORKSPACE/zips/linux-digest.json" "$GITHUB_WORKSPACE/zips/$p/"; done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-zip
-          path: winzip/
+          path: zips/windows-x64/
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-zip-linux-x64
+          path: zips/linux-x64/
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-zip-linux-arm64
+          path: zips/linux-arm64/
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-zip-darwin-arm64
+          path: zips/darwin-arm64/
           retention-days: 7
 
   # The zip on Windows, as a client runs it: unpacked under the user's profile,
@@ -386,7 +414,7 @@ jobs:
   # ruleset change for the owner.
   windows-zip-run:
     name: Windows zip, run on Windows
-    needs: windows-zip
+    needs: portable-zip
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:
@@ -458,3 +486,134 @@ jobs:
           if ($out -notmatch 'scanent: refused: .* can be changed by S-1-1-0') { throw 'the refusal did not name Everyone' }
           if ($out -match 'Ready|passed') { throw 'doctor ran after the refusal' }
           exit 0
+
+  # The Linux and macOS zips, as a client runs them: unpacked with unzip (which
+  # keeps the modes the zip records), started through ./scanent, with the
+  # runner's own Node never involved. On macOS the unpacked tree is also given
+  # the quarantine mark a browser download and unzip leave, and run again:
+  # what Gatekeeper does then is what the docs say. Not required checks: adding
+  # one is a ruleset change for the owner.
+  portable-zip-run:
+    name: Portable zip, run on ${{ matrix.platform }}
+    needs: portable-zip
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin-arm64
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-zip-${{ matrix.platform }}
+          path: zip
+
+      - name: Unpack in the home folder; the launcher and Node keep their modes
+        run: |
+          set -euo pipefail
+          w="$HOME/scanent-ci"
+          mkdir -p "$w"
+          unzip -q zip/scanent-*-"$PLATFORM".zip -d "$w"
+          app="$(echo "$w"/scanent-*-"$PLATFORM")"
+          test -x "$app/scanent" && test -x "$app/node/bin/node"
+          test ! -x "$app/app/packages/scanner/dist/cli.js"
+          "$app/node/bin/node" --version
+          echo "APP=$app" >> "$GITHUB_ENV"
+          echo "W=$w" >> "$GITHUB_ENV"
+
+      - name: Init, with no results folder given
+        run: |
+          set -euo pipefail
+          "$APP/node/bin/node" deploy/windows/ci-estate.js estate "$W/estate"
+          # No outputDir: the portable default, <set-up folder>/out, is under test.
+          printf '{"answers":"scanent-init-answers/1","estate":"ci-windows","sources":[{"kind":"code","roots":[{"label":"agents","path":"%s"}]}]}\n' "$W/estate" > "$W/answers.json"
+          (cd "$W" && "$APP/scanent" init --dir "$W/setup" --answers answers.json)
+          grep -q "\"dir\": \"$W/setup/out\"" "$W/setup/config.json"
+
+      - name: Doctor, assess with the signing key from scanent.env, verify, share
+        run: |
+          set -euo pipefail
+          code=0
+          "$APP/scanent" doctor --config "$W/setup/config.json" || code=$?
+          [ "$code" = 0 ] || [ "$code" = 3 ]
+          "$APP/scanent" assess --config "$W/setup/config.json" --continue-on-warn
+          run="$(ls -d "$W"/setup/out/runs/*/)"
+          "$APP/scanent" verify "$run/report.signed.json"
+          ls "$W"/setup/out/shares/*.zip
+          "$APP/node/bin/node" deploy/windows/ci-estate.js digest "$run/results.json" > "$W/digest.json"
+
+      - name: The findings equal Linux's
+        run: |
+          if ! diff zip/linux-digest.json "$W/digest.json"; then
+            echo "the $PLATFORM scan differs from the Linux scan" >&2
+            exit 1
+          fi
+
+      - name: A configuration folder others can change is refused
+        run: |
+          set -u
+          chmod o+w "$W/setup"
+          code=0
+          out="$("$APP/scanent" doctor --config "$W/setup/config.json" 2>&1)" || code=$?
+          chmod o-w "$W/setup"
+          echo "$out"
+          [ "$code" = 4 ] || { echo "expected exit 4, got $code" >&2; exit 1; }
+          echo "$out" | grep -q "scanent: refused: $W/setup can be changed by others"
+          if echo "$out" | grep -Eq 'Ready|passed'; then echo 'doctor ran after the refusal' >&2; exit 1; fi
+
+      - name: "macOS: Node's signature, and a run after the quarantine mark"
+        if: runner.os == 'macOS'
+        run: |
+          set -u
+          codesign -dv --verbose=2 "$APP/node/bin/node" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|Runtime Version|flags)=' || true
+          spctl -a -t exec -vv "$APP/node/bin/node" 2>&1 || true
+          xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;" "$APP/node/bin/node" "$APP/scanent"
+          xattr -p com.apple.quarantine "$APP/node/bin/node"
+          "$APP/scanent" help > /dev/null
+          echo "ran with the quarantine mark set"
+
+  # The Linux zip's app/ is the image's /app: the same files with the same
+  # bytes, but for the workspace links a zip cannot hold (compare-app-trees.js).
+  portable-zip-vs-image:
+    name: Portable zip's app/ equals the image's /app
+    needs: portable-zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-zip-linux-x64
+          path: zip
+
+      - name: Build the image (no push) and copy its /app out
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: |
+          set -euo pipefail
+          docker build -f deploy/Dockerfile -t scanent:ci-tree .
+          id="$(docker create scanent:ci-tree)"
+          docker cp "$id:/app" "$RUNNER_TEMP/image-app"
+          docker rm "$id" > /dev/null
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          unzip -q zip/scanent-*-linux-x64.zip -d "$RUNNER_TEMP/zip"
+          node scripts/compare-app-trees.js "$RUNNER_TEMP/image-app" "$(echo "$RUNNER_TEMP"/zip/scanent-*-linux-x64)/app"

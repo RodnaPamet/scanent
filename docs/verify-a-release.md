@@ -1,6 +1,6 @@
 # Verify a release
 
-How to check that an image, a bundle, the Windows zip, an SBOM or the contract
+How to check that an image, a bundle, a portable zip, an SBOM or the contract
 package of scanent is the one this repository's release workflow produced, and what each
 check does and does not prove.
 
@@ -37,7 +37,7 @@ needs no GitHub login when it is given the release's attestation files
 - [The SBOM](#the-sbom)
 - [The build's provenance](#the-builds-provenance)
 - [The air-gapped bundle](#the-air-gapped-bundle)
-- [The Windows zip](#the-windows-zip)
+- [The portable zips](#the-portable-zips)
 - [The contract package](#the-contract-package)
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
@@ -138,9 +138,9 @@ manifest says should be.
 
 ## The build's provenance
 
-The release attests provenance for six things: the manifest the tag points
-to, each architecture's image, the air-gapped bundle's archive, the Windows
-zip and the contract package's tarball. Each attestation is attached to the GitHub release
+The release attests provenance for each thing it ships: the manifest the tag
+points to, each architecture's image, the air-gapped bundle's archive, each
+portable zip and the contract package's tarball. Each attestation is attached to the GitHub release
 as a file:
 
 | File | Attests |
@@ -148,7 +148,7 @@ as a file:
 | `scanent-<version>-image.provenance.jsonl` | The manifest the tag points to |
 | `scanent-<version>-linux-amd64.provenance.jsonl`, `…-linux-arm64.provenance.jsonl` | Each architecture's image |
 | `scanent-<version>-airgap.provenance.jsonl` | The air-gapped bundle's archive |
-| `scanent-<version>-windows-x64.provenance.jsonl` | The Windows zip (from 0.25.0) |
+| `scanent-<version>-<platform>.zip.provenance.jsonl` | Each portable zip (Windows from 0.26.0 under this name; 0.25.0's was `scanent-0.25.0-windows-x64.provenance.jsonl`) |
 | `rodnapamet-scanent-contract-<version>.provenance.jsonl` | The contract package's tarball (from 0.21.0) |
 
 **Give `gh attestation verify` the file with `--bundle`.** That form needs no
@@ -259,37 +259,56 @@ for that tag, and so that every file in the bundle is the one that release
 contained. The images in the bundle are the ones the release pushed: the same
 archives, saved before the push.
 
-## The Windows zip
+<a id="the-windows-zip"></a>
 
-From 0.25.0 a release also carries a zip for running the scanner on Windows
-with no container: Node.js for Windows, the scanner and its production
-dependencies, and the `scanent.cmd` / `scanent.ps1` launchers
-([Run it](guide/run-it.md#on-windows-without-docker) says how it is used).
+## The portable zips
+
+A release also carries a zip per platform for running the scanner with no
+container: Node.js for that platform, the scanner and its production
+dependencies, and a launcher ([Run it](guide/run-it.md#on-windows-without-docker)
+says how the Windows one is used). Windows has one from 0.25.0; Linux and
+macOS from 0.26.0.
+
+| Platform | Runs on |
+|---|---|
+| `windows-x64` | Windows 10 or later, or Windows Server, on x64 |
+| `linux-x64` | Linux on x64 with glibc 2.28 or later (not musl, so not Alpine) |
+| `linux-arm64` | Linux on arm64 with glibc 2.28 or later |
+| `darwin-arm64` | macOS on Apple silicon |
+
+Each zip comes with four more files, all named after it:
 
 | File | What it is |
 |---|---|
-| `scanent-<version>-windows-x64.zip` | The zip |
-| `scanent-<version>-windows-x64.zip.sha256` | Its SHA-256, for `sha256sum -c` |
-| `scanent-<version>-windows-x64.zip.sigstore.json` | The signature over the zip itself |
-| `scanent-<version>-windows-x64.cdx.json` | Its SBOM (CycloneDX), made by reading the unpacked folder |
-| `scanent-<version>-windows-x64.provenance.jsonl` | Its build provenance (above) |
+| `scanent-<version>-<platform>.zip` | The zip |
+| `scanent-<version>-<platform>.zip.sha256` | Its SHA-256, for `sha256sum -c` |
+| `scanent-<version>-<platform>.zip.sigstore.json` | The signature over the zip itself |
+| `scanent-<version>-<platform>.zip.cdx.json` | Its SBOM (CycloneDX), made by reading the unpacked folder |
+| `scanent-<version>-<platform>.zip.provenance.jsonl` | Its build provenance (above) |
+
+0.25.0 named the Windows zip's SBOM and provenance without `.zip`
+(`scanent-0.25.0-windows-x64.cdx.json`, `…-windows-x64.provenance.jsonl`).
+From 0.26.0 every zip's files carry `.zip`, so that the Linux arm64 zip's are
+not taken for the arm64 image's.
 
 Check it before you unpack it:
 
 ```bash
-sha256sum -c "scanent-$VERSION-windows-x64.zip.sha256"
+PLATFORM=linux-x64   # or windows-x64, linux-arm64, darwin-arm64
+sha256sum -c "scanent-$VERSION-$PLATFORM.zip.sha256"
 
-cosign verify-blob "scanent-$VERSION-windows-x64.zip" \
-  --bundle "scanent-$VERSION-windows-x64.zip.sigstore.json" \
+cosign verify-blob "scanent-$VERSION-$PLATFORM.zip" \
+  --bundle "scanent-$VERSION-$PLATFORM.zip.sigstore.json" \
   --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
 
-gh attestation verify "scanent-$VERSION-windows-x64.zip" --repo RodnaPamet/scanent \
-  --bundle "scanent-$VERSION-windows-x64.provenance.jsonl"
+gh attestation verify "scanent-$VERSION-$PLATFORM.zip" --repo RodnaPamet/scanent \
+  --bundle "scanent-$VERSION-$PLATFORM.zip.provenance.jsonl"
 ```
 
-`cosign` and `gh` both ship Windows builds, and the same commands work in
-PowerShell with a backtick in place of each `\`. Where neither is available,
-compare the SHA-256 at least, in Windows PowerShell:
+On macOS, `shasum -a 256 -c` reads the same `.sha256` file. `cosign` and `gh`
+both ship Windows builds, and the same commands work in PowerShell with a
+backtick in place of each `\`. Where neither is available on Windows, compare
+the SHA-256 at least, in Windows PowerShell:
 
 ```powershell
 (Get-FileHash -Algorithm SHA256 .\scanent-<version>-windows-x64.zip).Hash.ToLower()
@@ -300,16 +319,21 @@ The first value must equal the first word of the second. A checksum from the
 same download proves only that the download is whole; the signature is what
 says who made it.
 
-The release workflow builds the zip twice and compares the bytes before it
-signs it: its file times are the commit's, and the Node.js zip it is built from
-is pinned by its SHA-256 (`deploy/windows/node.json`), checked against Node.js's
-signed list of checksums when the pin is changed. It then unpacks what it built
-and runs the scanner from it.
+The release workflow builds each zip twice and compares the bytes before it
+signs it: its file times are the commit's, and the Node.js archive it is built
+from is pinned by its SHA-256 (`deploy/portable/node.json`, one version for
+every platform), checked against Node.js's signed list of checksums when the
+pin is changed. All four are built on Linux: the scanner and its dependencies
+are plain JavaScript, and only Node.js differs. The build then unpacks what it
+built and runs the scanner from it with the build machine's own Node.js; CI
+runs each zip on its own platform.
 
 **It proves** that the zip was made by the release workflow for that tag, and
-which commit and run produced it. `node.exe` inside it is the one in the
-Node.js release named by the pin, unchanged, with the Authenticode signature
-the OpenJS Foundation (Node.js's publisher) put on it.
+which commit and run produced it. The Node.js binary inside it is the one in
+the Node.js release named by the pin, unchanged: on Windows with the
+Authenticode signature the OpenJS Foundation (Node.js's publisher) put on it,
+on macOS with the code signature Node.js's release put on it (CI's macOS
+job prints it with `codesign -dv`).
 
 ## The contract package
 
