@@ -871,8 +871,10 @@ jobs:
             jq -e --arg n "$name" '[.components[] | select(.name == $n)] | length > 0' "$doc" > /dev/null \
               || { echo "the SBOM does not list $name" >&2; exit 1; }
           done
+          # Syft names Node.js after where it read the version: "Node.js" from
+          # node.exe's version resource, "node" from a Linux or macOS binary.
           node="$(jq -r .version deploy/portable/node.json)"
-          jq -e --arg v "$node" '[.components[] | select(.name == "Node.js" and .version == $v)] | length > 0' "$doc" > /dev/null \
+          jq -e --arg v "$node" '[.components[] | select((.name == "Node.js" or .name == "node") and .version == $v)] | length > 0' "$doc" > /dev/null \
             || { echo "the SBOM does not list Node.js $node" >&2; exit 1; }
 
       - name: Upload the built zip

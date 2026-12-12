@@ -2095,7 +2095,7 @@ describe('what a release signs and attests', () => {
         const sbomCheck = named(build, 'The SBOM is a CycloneDX').run as string;
         expect(sbomCheck).toContain('for name in zod js-yaml typescript; do');
         expect(sbomCheck).toContain('node="$(jq -r .version deploy/portable/node.json)"');
-        expect(sbomCheck).toContain('select(.name == "Node.js" and .version == $v)');
+        expect(sbomCheck).toContain('select((.name == "Node.js" or .name == "node") and .version == $v)');
         // `bundle` puts every sbom-* artifact into the bundle, so the zip's SBOM is named otherwise; and the release
         // gathers the zips by a pattern no other artifact matches (`scanent-<v>-airgap-unsigned` would match one
         // built from the zip's own file name).
