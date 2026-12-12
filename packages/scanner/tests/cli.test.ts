@@ -68,7 +68,7 @@ describe('1. usage', () => {
         // The first line is the one scripts have always matched; the second (Phase 3 review) says where every command is listed.
         expect(err.join('')).toBe(`usage: scanent <scan|schedule|public-key> --config <file> [--dry-run]\n${USAGE_HINT}`);
         // The list grew by one with Phase 4's `support-bundle`, and by two with `verify` and `share`; the first line, which scripts match on, is unchanged.
-        expect(USAGE_HINT).toBe("run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n");
+        expect(USAGE_HINT).toBe("run 'scanent help' for every command: init, keygen, doctor, hosts, mounts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n");
         expect(out).toEqual([]);
     });
 

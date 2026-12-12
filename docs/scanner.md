@@ -1678,6 +1678,33 @@ comma-separated value the bundled proxy's `EGRESS_ALLOW` takes: one list for
 one proxy, each host once. `json` prints each entry with its scanner, source
 and purpose, the agent scanner's first.
 
+### `mounts`
+
+```
+scanent mounts --config <file> [--format json|lines] [--out <dir>]
+```
+
+Prints the paths the configuration needs on the computer that runs the
+container, for a launcher that mounts each one at the same path inside it
+(`deploy/launcher/scanent.sh` and `scanent.ps1`). It is offline and reads no
+credential: of the environment, only the `NAME_FILE` variables of the
+credentials the configuration names, and `NODE_EXTRA_CA_CERTS`, are read, and
+only as paths.
+
+| Path | Access |
+|---|---|
+| The configuration's own folder | read-only |
+| Each `code` root | read-only |
+| `inventory.path` | read-only |
+| Each file a credential's `NAME_FILE` names, and `NODE_EXTRA_CA_CERTS` | read-only |
+| The `file` output's `dir`, and `--out` when given | writable |
+
+A path named twice is listed once, writable when anything writes it. `json`
+(the default) prints `{"schema":"scanent-mounts/1","mounts":[{"path","access","why"}]}`;
+`lines` prints `ro` or `rw`, a tab and the path, one per line, sorted by path.
+A `NAME_FILE` that is not an absolute path with no `..` segment is refused
+with exit code 4, naming the variable.
+
 ### `support-bundle`
 
 ```bash
