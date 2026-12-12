@@ -153,6 +153,15 @@ jobs:
       - name: Smoke-test the image
         run: deploy/smoke.sh "${IMAGE_REF}"
 
+      # The launcher zip's scripts, run for real against the image just built:
+      # init, doctor, assess and verify through same-path mounts, and the refusal
+      # of a configuration naming a folder this computer lacks (#104).
+      - name: Run the launcher (scanent.sh) under Docker
+        run: deploy/launcher/ci-run.sh docker "${IMAGE_REF}" sh
+
+      - name: Run the launcher (scanent.ps1, under pwsh) under Docker
+        run: deploy/launcher/ci-run.sh docker "${IMAGE_REF}" ps1
+
       # Blocking: CRITICAL and HIGH, fixed vulnerabilities only. Exemptions only in
       # .trivyignore.yaml, each with a reason and an expiry (deploy-templates.test.ts).
       - name: "Gate: Trivy scan of the image (critical+high)"
@@ -266,6 +275,12 @@ jobs:
           CONTAINER_RUNTIME: podman
           SMOKE_SKIP_COMPOSE: "1"
         run: deploy/smoke.sh "${IMAGE_REF}"
+
+      - name: Run the launcher (scanent.sh) under rootless Podman
+        run: deploy/launcher/ci-run.sh podman "${IMAGE_REF}" sh
+
+      - name: Run the launcher (scanent.ps1, under pwsh) under rootless Podman
+        run: deploy/launcher/ci-run.sh podman "${IMAGE_REF}" ps1
 
   chart:
     name: Helm chart

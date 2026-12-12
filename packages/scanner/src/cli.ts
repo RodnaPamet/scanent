@@ -57,6 +57,7 @@ import { ACCESS_PACK_DIR, FIREWALL_FILE } from './init/access-pack';
 import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, writeInit } from './init/write';
 import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
+import { MOUNTS_FORMATS, mountsFor, MountsRefused, renderMounts, type MountsFormat } from './mounts';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
 import { isAbsoluteCleanPath, isCleanPath, pathPlatform } from './paths';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
@@ -104,6 +105,7 @@ const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readon
     'public-key': { value: ['--config', '--out'], bare: ['--dry-run', '--ml-dsa'] },
     doctor: { value: ['--config', '--out', '--source'], bare: ['--json'] },
     hosts: { value: ['--config', '--format'], bare: [] },
+    mounts: { value: ['--config', '--format', '--out'], bare: [] },
     init: { value: ['--dir', '--answers', '--returned'], bare: ['--force', '--no-keygen', '--print-access', '--draft'] },
     keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
@@ -133,10 +135,11 @@ function unknownArgument(command: string, rest: readonly string[]): string | nul
  * commands, so a second line points to `help` and names every command.
  */
 const USAGE_LINE = 'usage: scanent <scan|schedule|public-key> --config <file> [--dry-run]\n';
-export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n";
+export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, mounts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n";
 const USAGE = `${USAGE_LINE}${USAGE_HINT}`;
 const DOCTOR_USAGE = `usage: scanent doctor --config <file> [--json] [--out <absolute dir>] [--source <kind>]...\n`;
 const HOSTS_USAGE = 'usage: scanent hosts --config <file> [--format lines|json|egress-allow]\n';
+const MOUNTS_USAGE = 'usage: scanent mounts --config <file> [--format json|lines] [--out <absolute dir>]\n';
 const SHARE_USAGE = 'usage: scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]\n';
 const ASSESS_USAGE = 'usage: scanent assess --config <file> [--out <absolute dir>] [--continue-on-warn] [--without-local-names]\n';
 const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <file>] [--runs <absolute dir>] [--doctor] [--include-identifiers]\n';
@@ -150,6 +153,7 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   scanent keygen     --add-ml-dsa <file>
   scanent doctor     --config <file> [--json] [--out <dir>] [--source <kind>]...
   scanent hosts      --config <file> [--format lines|json|egress-allow]
+  scanent mounts     --config <file> [--format json|lines] [--out <dir>]
   scanent scan       --config <file> [--out <dir>] [--dry-run] [--strict]
   scanent schedule   --config <file> [--out <dir>]
   scanent public-key --config <file> [--ml-dsa]
@@ -193,6 +197,13 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                5 a credential, 6 the network.
   hosts        Print the hosts the configuration reaches, each on port 443.
                Offline. --format egress-allow prints the EGRESS_ALLOW value.
+  mounts       Print the paths the configuration needs on the computer that
+               runs the container: its own folder, each code root, the
+               inventory and each secret file named by a NAME_FILE variable
+               (read-only), and the output folder (writable). For a launcher
+               that mounts each at the same path. Offline; reads no secret.
+               --format lines  one "ro<TAB>path" or "rw<TAB>path" per line
+               --out <dir>     also the output folder a run is given
   scan         One scan, delivered to the configuration's outputs.
                --out <dir>   also write the run's files under <dir>/runs/<scanId>/
                              (report.signed.json, results.json, agents.csv,
@@ -830,7 +841,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     const file = arg(argv, '--config');
     if (!command || !file) {
         // A command with usage of its own says that; everything else gets the line scripts know, and where to look.
-        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : command === 'assess' ? ASSESS_USAGE : USAGE);
+        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'mounts' ? MOUNTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : command === 'assess' ? ASSESS_USAGE : USAGE);
         return 2;
     }
     if (!(command in FLAGS)) {
@@ -896,6 +907,25 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
             return EXIT.USAGE;
         }
         process.stdout.write(renderHosts(hostsFor(config), format as HostsFormat));
+        return EXIT.OK;
+    }
+
+    if (command === 'mounts') {
+        const format = arg(argv, '--format') ?? 'json';
+        const out = arg(argv, '--out');
+        const badFormat = !(MOUNTS_FORMATS as readonly string[]).includes(format) || (named(argv, '--format') && arg(argv, '--format') === null);
+        const badOut = named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }));
+        if (badFormat || badOut) {
+            process.stderr.write(MOUNTS_USAGE);
+            return EXIT.USAGE;
+        }
+        try {
+            process.stdout.write(renderMounts(mountsFor(config, env, { configPath: file, out }), format as MountsFormat));
+        } catch (err) {
+            if (!(err instanceof MountsRefused)) throw err;
+            process.stderr.write(`${err.message}\n`);
+            return EXIT.CONFIG;
+        }
         return EXIT.OK;
     }
 

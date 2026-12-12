@@ -2276,6 +2276,21 @@ describe('the CI gates', () => {
         expect(docker?.env).toBeUndefined();
     });
 
+    it('runs both launcher scripts for real under Docker and under rootless Podman, after the smoke test', () => {
+        for (const [name, runtime] of [['image', 'docker'], ['image-podman', 'podman']] as const) {
+            const all = steps(ci.jobs[name] as Json).map((s) => String(s.run ?? ''));
+            const smoke = all.findIndex((r) => r.includes('deploy/smoke.sh'));
+            const runs = all.filter((r) => r.startsWith('deploy/launcher/ci-run.sh'));
+            expect(runs).toEqual([
+                `deploy/launcher/ci-run.sh ${runtime} "\${IMAGE_REF}" sh`,
+                `deploy/launcher/ci-run.sh ${runtime} "\${IMAGE_REF}" ps1`,
+            ]);
+            expect(all.indexOf(runs[0]!)).toBeGreaterThan(smoke);
+        }
+        // The run script is CI's alone: the zip ships the four files the builder names.
+        expect(read('scripts/build-launcher-zip.js')).not.toContain('ci-run.sh');
+    });
+
     it('installs the chart on kind from an image built in the job, with the kind version pinned', () => {
         const job = ci.jobs['chart-install'] as Json;
         const kind = steps(job).find((s) => String(s.uses ?? '').startsWith('helm/kind-action@'));
