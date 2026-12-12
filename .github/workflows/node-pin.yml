@@ -1,0 +1,69 @@
+# Is the Node.js the portable zips pin still the newest of its line?
+#
+# Weekly, and by hand. scripts/node-pin-check.js compares deploy/portable/
+# node.json with Node.js's release index. When the pin is behind, this opens
+# one issue saying so, naming the security releases since the pin, unless an
+# open issue with the same title exists. It never changes the pin: moving it
+# is a maintainer's run of scripts/update-node.sh, which writes it only after
+# Node.js's signed list of checksums verifies, and a pull request.
+#
+# Dependabot moves the image's Node.js with its base; it does not read this
+# pin, which is why this watch exists.
+#
+# Every action is pinned to a full commit SHA, as in ci.yml.
+name: Node pin
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Is the portable zips' Node.js the newest of its line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To open the one issue, and nothing else.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Exit 0: current. 10: behind. Anything else (an unreadable index, no
+      # release of the pin's line) fails the run: it is never read as current.
+      - name: Compare the pin with Node.js's release index
+        id: check
+        run: |
+          set -euo pipefail
+          code=0
+          node scripts/node-pin-check.js > result.json || code=$?
+          cat result.json
+          case "$code" in
+            0) echo "behind=false" >> "$GITHUB_OUTPUT" ;;
+            10) echo "behind=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "the check failed (exit $code)" >&2; exit 1 ;;
+          esac
+
+      - name: Open one issue when the pin is behind
+        if: steps.check.outputs.behind == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="$(jq -r .title result.json)"
+          jq -r .body result.json > body.md
+          open="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request == null) | .title')"
+          if printf '%s\n' "$open" | grep -Fxq -- "$title"; then
+            echo "an open issue already says: $title"
+            exit 0
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -F body=@body.md --jq .html_url

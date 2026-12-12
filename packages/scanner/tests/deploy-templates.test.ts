@@ -2292,9 +2292,38 @@ describe('the CI gates', () => {
 describe('the other workflows', () => {
     const load = (name: string): Json => yaml.load(read(`.github/workflows/${name}`)) as Json;
 
-    it('are exactly these six', () => {
+    it('are exactly these seven', () => {
         // auto-release.yml is held in auto-release.test.ts.
-        expect(fs.readdirSync(abs('.github/workflows')).sort()).toEqual(['auto-release.yml', 'ci.yml', 'codeql.yml', 'long-tests.yml', 'release.yml', 'scorecard.yml']);
+        expect(fs.readdirSync(abs('.github/workflows')).sort()).toEqual([
+            'auto-release.yml',
+            'ci.yml',
+            'codeql.yml',
+            'long-tests.yml',
+            'node-pin.yml',
+            'release.yml',
+            'scorecard.yml',
+        ]);
+    });
+
+    it('the Node pin watch runs weekly and by hand, may open issues and nothing else, and opens one per title', () => {
+        const wf = load('node-pin.yml');
+        const on = (wf.on ?? wf.true) as Json;
+        expect(Object.keys(on).sort()).toEqual(['schedule', 'workflow_dispatch']);
+        expect(wf.permissions).toEqual({});
+        expect(Object.keys(wf.jobs)).toEqual(['check']);
+        expect(wf.jobs.check.permissions).toEqual({ contents: 'read', issues: 'write' });
+        const stepsOf = wf.jobs.check.steps as Json[];
+        const compare = stepsOf.find((s) => s.id === 'check') as Json;
+        expect(compare.run).toContain('node scripts/node-pin-check.js > result.json || code=$?');
+        // Only 0 and 10 are answers; any other exit fails the run rather than reading as current.
+        expect(compare.run).toMatch(/0\) echo "behind=false"[\s\S]*10\) echo "behind=true"[\s\S]*\*\) echo "the check failed \(exit \$code\)" >&2; exit 1 ;;/);
+        const open = stepsOf.find((s) => String(s.name ?? '').startsWith('Open one issue')) as Json;
+        expect(open.if).toBe("steps.check.outputs.behind == 'true'");
+        expect(open.env).toEqual({ GH_TOKEN: '${{ github.token }}' });
+        expect(open.run).toContain('grep -Fxq -- "$title"');
+        expect(open.run.indexOf('grep -Fxq')).toBeLessThan(open.run.indexOf('gh api -X POST'));
+        // It reports, and never moves the pin.
+        expect(read('.github/workflows/node-pin.yml')).not.toMatch(/update-node\.sh\s+[0-9$]|git (commit|push)|contents: write|pull-requests/);
     });
 
     it('CodeQL analyses the TypeScript on pull requests, pushes to main and weekly, and may write security events only', () => {

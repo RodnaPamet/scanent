@@ -217,7 +217,11 @@ Detail: [../threat-model.md](../threat-model.md).
 ## Does it need administrator rights?
 
 **On the computer that runs it:** no. It runs as an ordinary user, with every
-special permission removed.
+special permission removed. Nor does it need Docker: a release also carries a
+zip for Windows, Linux and macOS that runs from a folder of your own, with
+nothing installed ([run-it.md](run-it.md#on-linux-or-macos-without-docker)).
+The zip runs with the rights of the account that starts it, so use an
+ordinary account kept for scanning.
 
 **In your systems:** it needs read-only roles only. Creating those roles
 takes an administrator on your side, once.

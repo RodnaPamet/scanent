@@ -49,6 +49,23 @@ docker run --rm --user "$(id -u):$(id -g)" \
   `keep-id` leaves the image's uid 1000. On SELinux hosts add `:Z`
   (or `:ro,Z`) to each volume.
 
+## Without a container runtime
+
+A release also carries a portable zip for Windows x64, Linux x64, Linux arm64
+and macOS on Apple silicon: Node.js for that system, the same compiled
+scanner as the image, and a launcher (`scanent.cmd`, or `./scanent`).
+[Run it](guide/run-it.md#on-linux-or-macos-without-docker) has the steps;
+[Verify a release](verify-a-release.md#the-portable-zips) checks the zip.
+
+What it gives up compared with the container: the scanner runs as the account
+that starts it, with that account's file access and the computer's network.
+There is no read-only file system, no dropped capability and no network
+namespace, so its outbound hosts are limited by the host's firewall or proxy,
+not by `--network` or the egress overlay. The launcher checks that nobody but
+you can change its folder or the configuration's (on Windows, by the access
+lists; elsewhere, by owner and mode bits) and refuses to run otherwise
+([Controls](security-pack/controls.md#the-windows-zip)).
+
 ## On a schedule, with Compose
 
 [deploy/compose.yaml](../deploy/compose.yaml) runs the image's default

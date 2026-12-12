@@ -44,7 +44,7 @@ Read it before you send it.
 | Problem | Who |
 |---|---|
 | A defect in the scanner, the report contract, the local results, the image, the chart, the Compose files or the air-gapped bundle | The maintainers of this repository |
-| A vulnerability in a dependency or in the base image | The maintainers, by updating it. Dependabot proposes npm, base-image and GitHub Actions updates weekly (`.github/dependabot.yml`), and CI runs its vulnerability gates weekly as well as on every change, because a new advisory can fail code that passed last week |
+| A vulnerability in a dependency or in the base image | The maintainers, by updating it. Dependabot proposes npm, base-image and GitHub Actions updates weekly (`.github/dependabot.yml`), and CI runs its vulnerability gates weekly as well as on every change, because a new advisory can fail code that passed last week. Dependabot does not read the portable zips' Node.js pin (`deploy/portable/node.json`): `.github/workflows/node-pin.yml` checks it weekly against Node.js's release index and opens an issue, naming any security release, when a newer release of its line is out |
 | A provider's API behaving differently from its documentation | Report it here so the source can be corrected. The provider's behaviour itself is the provider's |
 | A finding about an agent or a credential in your estate | You. The scanner reports; it changes nothing |
 | The read-only grants, the credentials, the signing key, the output directory, the schedule | Whoever operates the deployment |
