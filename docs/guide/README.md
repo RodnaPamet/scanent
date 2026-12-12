@@ -81,7 +81,7 @@ page here points to the one that has the detail.
 These are true today and are stated here so nobody has to find them out later.
 
 - **Signed releases.** 0.13.2 was the first published, signed download
-  (November 2026), and 0.25.0 the latest. Their signatures have been
+  (November 2026), and 0.26.0 the latest. Their signatures have been
   checked by their maker, as you would check them; nobody else has yet.
 - **It has not yet been run at a client.** It has been run against one real
   organisation's systems: those of Inflect Ltd., the company that makes it.
