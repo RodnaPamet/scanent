@@ -23,7 +23,9 @@ docker pull "$IMAGE"
 The image is public: the pull needs no account and no login.
 [Verify a release](verify-a-release.md) checks its signature before you run
 it. A site with no internet loads the image from the air-gapped bundle
-(`./load.sh`, see [below](#a-site-with-no-internet)).
+(`./load.sh`, see [below](#a-site-with-no-internet)). With no container
+runtime at all, use a release's portable zip for Windows, Linux or macOS
+instead ([Run it](guide/run-it.md#on-linux-or-macos-without-docker)).
 
 To build it from a checkout instead, `docker build -f deploy/Dockerfile -t
 "$IMAGE" .` in a clone of this repository; behind a proxy that inspects TLS

@@ -11,7 +11,8 @@ You need:
   Linux, which gives you a Linux terminal), or the Windows zip, which needs
   no Docker ([On Windows, without Docker](#on-windows-without-docker)). The
   commands are written for the `bash` or `zsh` shell, which is what those
-  terminals run;
+  terminals run. With no Docker on Linux or a Mac, there is a zip for those
+  too ([On Linux or macOS, without Docker](#on-linux-or-macos-without-docker));
 - `git`, for step 1 only;
 - the read-only access for each system you want scanned. Asking for it is
   usually the slow part: see [what-it-reads.md](what-it-reads.md).
@@ -286,6 +287,68 @@ scanent --network none -v "$PWD/scanent-out:/out:ro" "$IMAGE" \
 [read-the-report.md](read-the-report.md#comparing-two-runs) says how to read
 the answer.
 
+## On Linux or macOS, without Docker
+
+From 0.26.0 each release carries a zip for Linux on x64
+(`scanent-<version>-linux-x64.zip`), Linux on arm64 (`…-linux-arm64.zip`) and
+macOS on Apple silicon (`…-darwin-arm64.zip`): Node.js for that system, the
+scanner, and a launcher, `scanent`. Nothing is installed and no administrator
+is needed. On Linux, Node.js needs glibc 2.28 or later and libstdc++, which
+RHEL 8, Debian 10, Ubuntu 20.04 and anything newer have; it does not run on
+musl, so not on Alpine.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl` from the release, and check them
+   as [../verify-a-release.md](../verify-a-release.md#the-portable-zips) says.
+2. **Unpack it with `unzip`**, which keeps the launcher and Node.js
+   executable, into a folder of your own:
+
+   ```sh
+   unzip scanent-<version>-linux-x64.zip -d ~/scanent-app
+   cd ~/scanent-app/scanent-<version>-linux-x64
+   ```
+
+3. **Set up**, as in step 3 above. Results go to an `out` folder beside the
+   settings unless you name another:
+
+   ```sh
+   ./scanent init --dir ~/scanent
+   ```
+
+4. **Fill in the values** in `~/scanent/scanent.env`, as in step 4. The
+   launcher reads that file on each run that names `--config`, as
+   `docker run --env-file` would. A variable already set in your shell wins.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```sh
+   ./scanent assess --config ~/scanent/config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way, each
+   through `./scanent`. The report is under `~/scanent/out/runs/`, as in
+   step 7.
+
+**Run it as an ordinary user**, ideally one kept for scanning: it reads what
+that user can read, and needs no root. It warns when started as root.
+
+**What the launcher checks first.** Before every run, `./scanent` checks its
+own folder and the settings folder. If a file or folder there is owned by
+somebody other than you or root, or can be changed by other users, it refuses
+to run, with exit code 4, and prints the `chmod` that fixes it. A folder you
+unpacked or created yourself passes as it is.
+
+**On a Mac.** The Node.js inside is Node.js's own build, signed by the
+Node.js Foundation. A zip downloaded with a browser carries macOS's
+"downloaded from the internet" mark; GitHub's macOS runners ran the unpacked
+scanner with that mark set, and nothing asked. If your Mac does refuse it,
+`xattr -dr com.apple.quarantine ~/scanent-app` clears the mark, after you
+have checked the zip as in step 1.
+
+**What it does not have that the container has**, as on Windows: no file
+system it cannot change, no dropped permissions, and no network of its own.
+What limits its network is the computer's firewall and proxy; `./scanent hosts
+--config …` lists every host it may reach.
+
 ## On Windows, without Docker
 
 From 0.25.0 each release carries `scanent-<version>-windows-x64.zip`: Node.js
@@ -357,6 +420,7 @@ the rest:
 | You want | Read |
 |---|---|
 | On Windows, with no Docker | [On Windows, without Docker](#on-windows-without-docker) |
+| On Linux or a Mac, with no Docker | [On Linux or macOS, without Docker](#on-linux-or-macos-without-docker) |
 | The same steps with Podman instead of Docker | [../deployment.md](../deployment.md#rootless-docker-and-podman) |
 | A scan every day, by itself, with Docker Compose | [../deployment.md](../deployment.md#on-a-schedule-with-compose) |
 | To run it in Kubernetes | [../deployment.md](../deployment.md#kubernetes-with-helm) |

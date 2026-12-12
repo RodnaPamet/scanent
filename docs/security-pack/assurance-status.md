@@ -329,6 +329,15 @@ patched base instead. Neither left an exemption.
   is not a required check. The first release to carry the zip is 0.25.0;
   its maker verified that release's zip as a client would (its checksum, its
   keyless signature and its provenance), and unpacked it, on Linux only.
+- The Linux x64, Linux arm64 and macOS zips have run only on the maker's
+  Linux machine and on GitHub's `ubuntu-latest`, `ubuntu-24.04-arm` and
+  `macos-latest` runners, in CI (`portable-zip-run`: set-up, `doctor`,
+  `assess`, `verify` and `share` through `./scanent`, results compared with
+  the same scan on Linux x64, the launcher's refusal of a folder others can
+  change, and, on macOS, a run with the "downloaded from the internet" mark
+  set). They have not run on a client's computer, under any
+  endpoint-protection product, on musl, or against any live source. Those
+  jobs are not required checks. The first release to carry them is 0.26.0.
 - CodeQL and Scorecard have each run and finished. Their findings, if any,
   have not been reviewed for this page, and no Scorecard score is claimed.
 
