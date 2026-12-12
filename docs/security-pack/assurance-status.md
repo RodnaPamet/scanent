@@ -412,7 +412,8 @@ and the [threat model](../threat-model.md).
   0.21.0, an eleventh, `0.22.0`, the same for 0.22.0, a twelfth,
   `0.23.0`, the same for 0.23.0, a thirteenth, `0.24.0`, the same for
   0.24.0, which was tagged and never released, a fourteenth, `0.24.1`,
-  the same for 0.24.1, and a fifteenth, `0.25.0`, the same for 0.25.0.
+  the same for 0.24.1, a fifteenth, `0.25.0`, the same for 0.25.0, and a
+  sixteenth, `0.26.0`, the same for 0.26.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).

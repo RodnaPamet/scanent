@@ -122,5 +122,13 @@ version and the manifest hash in them moved. Its doctor report is 0.24.1's,
 with the version, the manifest hash and the key moved. The release adds the
 Windows zip, which runs the same code.
 
+`0.26.0` was made from the commit that raises the version to 0.26.0, with an
+Ed25519 key alone, as 0.25.0's was. Nothing a scan reads or writes changed
+from 0.25.0: its run has the same ten files, and only the version and the
+manifest hash in them moved. Its doctor report is 0.25.0's, with the version,
+the manifest hash and the key moved. The release adds the Linux and macOS
+zips and the launcher zip, and the scanner gains `scanent mounts`, which
+writes nothing.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
