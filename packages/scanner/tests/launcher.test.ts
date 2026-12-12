@@ -15,8 +15,16 @@ const REPO = path.resolve(__dirname, '../../..');
 const PWSH = (() => {
     const named = process.env.SCANENT_TEST_PWSH ?? 'pwsh';
     if (path.isAbsolute(named)) return named;
-    const found = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', named], { encoding: 'utf8' });
-    return found.status === 0 ? found.stdout.trim() : named;
+    for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+        const candidate = path.join(dir, named);
+        try {
+            fs.accessSync(candidate, fs.constants.X_OK);
+            return candidate;
+        } catch {
+            // not in this folder
+        }
+    }
+    return named;
 })();
 const hasPwsh = spawnSync(PWSH, ['-NoProfile', '-Command', '1']).status === 0;
 const IMAGE = 'ghcr.io/rodnapamet/scanent@sha256:' + 'a'.repeat(64);
