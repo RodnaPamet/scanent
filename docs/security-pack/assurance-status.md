@@ -1,7 +1,7 @@
 # Assurance status
 
 What has been done to test scanent, and what has not. Read on 2026-11-13, at
-commit `8388ff0` of `main`, and brought up to date on 2026-12-10, at 0.23.0.
+commit `8388ff0` of `main`, and brought up to date on 2026-12-12, at 0.26.0.
 This page is meant to be blunt.
 
 ## The short version
@@ -15,7 +15,7 @@ production.**
 | External penetration test | **Not done** |
 | Independent code review | **Not done** |
 | 72-hour soak | **Not done yet.** A 75-minute soak has been run. A 72-hour one started on 2026-12-09 on a separate machine and is still running (issue 21). The 72-hour one is required before 1.0 (owner decision, 2026-11-12) |
-| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0 and 0.23.0 were released by the workflow, signed, with SBOMs and provenance. 0.13.2 to 0.18.1, 0.21.0, 0.22.0 and 0.23.0 were each verified once as a client would, 0.18.1 in two sittings (below), and 0.20.1 on a separate clean machine with rootless Podman (issue 21). Nobody else has verified one |
+| Signed release | **Done, and checked only by its maker.** 0.13.2, 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0, 0.23.0, 0.24.1, 0.25.0 and 0.26.0 were released by the workflow, signed, with SBOMs and provenance. 0.13.2 to 0.18.1, 0.21.0, 0.22.0, 0.23.0, 0.24.1, 0.25.0 and 0.26.0 were each verified once as a client would, 0.18.1 in two sittings (below), and 0.20.1 on a separate clean machine with rootless Podman (issue 21). Nobody else has verified one |
 | Any security certification of the product | **None.** None is claimed |
 
 Do not describe scanent to anyone as battle-tested, pilot-proven,
@@ -150,8 +150,8 @@ output only, and reaches no network.
 ### Signed releases, checked only by their maker
 
 0.13.2, released on 2026-11-13, was the first complete release; 0.14.0,
-0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0
-and 0.23.0 followed the same way. Only their maker has checked them as
+0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0, 0.20.1, 0.21.0, 0.22.0,
+0.23.0, 0.24.1, 0.25.0 and 0.26.0 followed the same way. Only their maker has checked them as
 a client would. The first complete release is 0.13.2
 (https://github.com/RodnaPamet/scanent/releases/tag/v0.13.2). Its tag was made
 by `.github/workflows/auto-release.yml` and every job of the release workflow
@@ -164,6 +164,15 @@ part way, and a version is never released twice:
 - `v0.13.1` pushed and signed its images, then failed to publish the
   contract package (npm read the tarball's path as a GitHub shorthand). It
   has no contract package and no GitHub release.
+
+`v0.24.0` stopped part way too. Its publishing job pushed both images and the
+manifest, then read the tags back before the registry answered for them, and
+failed before signing anything. It has no signature, no contract package and
+no GitHub release, and the release workflow refuses a version that is already
+in the registry, so the same code was released as 0.24.1. The registry still
+holds the unsigned 0.24.0 images; `cosign verify` finds no signature on them.
+The publishing job now pushes the manifest by digest and waits for the
+registry to answer before it reads anything back (pull request 111).
 
 What was checked on 0.13.2 as a client would, from outside GitHub Actions,
 on 2026-11-13, with `cosign` 3.1.4 and the commands of
@@ -311,6 +320,40 @@ patched base instead. Neither left an exemption.
   with one seed are what that shows.
 - Under rootless Podman, CI runs the image's smoke test without its last
   step (the egress overlay), because that step needs Compose.
+- The Windows zip has run only on GitHub's `windows-latest` runner, in CI
+  (`windows-zip-run` in `.github/workflows/ci.yml`: set-up, `doctor`,
+  `assess` and `verify` through `scanent.cmd`, results compared with the same
+  scan on Linux, and the launcher's refusal of a folder Everyone can change).
+  It has not run on a client's computer, under any endpoint-protection
+  product, on a locked-down workstation, or against any live source. That job
+  is not a required check. The first release to carry the zip is 0.25.0;
+  its maker verified that release's zip as a client would (its checksum, its
+  keyless signature and its provenance), and unpacked it, on Linux only.
+- The Linux x64, Linux arm64 and macOS zips have run only on the maker's
+  Linux machine and on GitHub's `ubuntu-latest`, `ubuntu-24.04-arm` and
+  `macos-latest` runners, in CI (`portable-zip-run`: set-up, `doctor`,
+  `assess`, `verify` and `share` through `./scanent`, results compared with
+  the same scan on Linux x64, the launcher's refusal of a folder others can
+  change, and, on macOS, a run with the "downloaded from the internet" mark
+  set). They have not run on a client's computer, under any
+  endpoint-protection product, on musl, or against any live source. Those
+  jobs are not required checks. The first release to carry them is 0.26.0;
+  its maker verified each of that release's zips as a client would (its
+  checksum, its keyless signature, its provenance and its SBOM), and
+  unpacked and ran the Linux x64 one, on Linux only.
+- The launcher zip's scripts have run on the maker's Linux machine under
+  Docker as root, and on GitHub's `ubuntu-latest` and `ubuntu-24.04` runners
+  in CI under Docker and rootless Podman (`deploy/launcher/ci-run.sh` in the
+  `image` and `image-podman` jobs: set-up, `doctor`, `assess` and `verify`
+  through `scanent.sh` and, under `pwsh`, `scanent.ps1`, and the refusal of a
+  configuration naming a folder the computer lacks). `scanent.ps1` has not run
+  on Windows, nor either script on macOS, under SELinux enforcing, under
+  rootless Docker, or on a client's computer. The first release to carry the
+  zip is 0.26.0; its maker verified that release's launcher zip as a client
+  would (its checksum, its keyless signature and its provenance), checked
+  that both scripts name the image digest the maker verified with cosign,
+  and ran `scanent.sh` from it, with cosign installed, against the published
+  image (set-up, `hosts`, `assess` and `verify`), under Docker as root.
 - CodeQL and Scorecard have each run and finished. Their findings, if any,
   have not been reviewed for this page, and no Scorecard score is claimed.
 
@@ -374,8 +417,10 @@ and the [threat model](../threat-model.md).
   0.19.0, an eighth, `0.20.0`, the same for 0.20.0,
   a ninth, `0.20.1`, the same for 0.20.1, a tenth, `0.21.0`, the same for
   0.21.0, an eleventh, `0.22.0`, the same for 0.22.0, a twelfth,
-  `0.23.0`, the same for 0.23.0, and a thirteenth, `0.24.0`, the same for
-  0.24.0.
+  `0.23.0`, the same for 0.23.0, a thirteenth, `0.24.0`, the same for
+  0.24.0, which was tagged and never released, a fourteenth, `0.24.1`,
+  the same for 0.24.1, a fifteenth, `0.25.0`, the same for 0.25.0, and a
+  sixteenth, `0.26.0`, the same for 0.26.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).

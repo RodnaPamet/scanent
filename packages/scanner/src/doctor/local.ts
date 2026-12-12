@@ -18,6 +18,7 @@ import { addressCheckedByProxy, PROXY_CHECKS_ADDRESSES_ENV } from '../customer-h
 import { describeProxy, isProxied, nodeHonoursEnvProxy, proxyInEffect, proxyVariableSet } from '../proxy-env';
 import { publicKeyFingerprint, rawPublicKeyHex } from '../report';
 import { loadSigningKey } from '../scan';
+import { pathPlatform } from '../paths';
 import { readSecretFile, secretOrigin, SecretFileError, type Env, type SecretFs } from '../secrets';
 import type { Check } from './types';
 
@@ -66,7 +67,36 @@ export const LOCAL_CHECK_IDS = [
     'egress',
 ] as const;
 
-export function checkConfigMode(fs: DoctorFs, path: string): Check {
+/** What a Windows run says in place of a permission-bit check: Windows keeps none (#106). */
+export const WINDOWS_ACCESS_LIST = "the folder's access list, which the Windows launcher checks";
+
+/**
+ * The variable the Windows launcher (`scanent.ps1`) sets once it has checked
+ * the access lists of its own folder and of the configuration's folder and the
+ * files directly in it, and found that nobody but the person running it,
+ * SYSTEM, Administrators and TrustedInstaller can change them.
+ */
+export const LAUNCHER_ACL_ENV = 'SCANENT_LAUNCHER_ACL';
+export const LAUNCHER_ACL_CHECKED = 'checked';
+
+/**
+ * Whether the configuration may be changed by somebody else. On Windows the
+ * answer is the launcher's: with its marker set the detail says so, and the
+ * check STAYS SKIPPED. Any process can set an environment variable, so the
+ * marker is a statement the launcher made, not something this check observed,
+ * and it is never counted as a pass. Off Windows the marker is ignored.
+ */
+export function checkConfigMode(fs: DoctorFs, path: string, env: Env = {}): Check {
+    if (pathPlatform() === 'win32') {
+        if (env[LAUNCHER_ACL_ENV] === LAUNCHER_ACL_CHECKED) {
+            return skip(
+                'config.mode',
+                'NOT_OBSERVABLE',
+                "Windows keeps no permission bits; the Windows launcher checked the configuration folder's access list before this run and found nobody else able to change it. That is the launcher's check, not one made here",
+            );
+        }
+        return skip('config.mode', 'NOT_OBSERVABLE', `Windows keeps no permission bits; who can change the configuration is ${WINDOWS_ACCESS_LIST}`);
+    }
     let mode: number;
     try {
         mode = fs.stat(path).mode;
@@ -153,6 +183,7 @@ export function checkSecretFiles(config: ScannerConfig, env: Env, fs: DoctorFs):
     const unresolved = new Set<string>();
     const refused: string[] = [];
     const loose: string[] = [];
+    const windows = pathPlatform() === 'win32';
     let inUse = 0;
     for (const name of new Set(credentialEnvNames(config))) {
         const origin = secretOrigin(name, env);
@@ -166,7 +197,7 @@ export function checkSecretFiles(config: ScannerConfig, env: Env, fs: DoctorFs):
             try {
                 resolved[name] = readSecretFile(name, path, secretFs);
                 // Only where the mode is the file's sole protection: outside a container platform's secret mount.
-                if (!MOUNTED_SECRET_DIRS.some((d) => path.startsWith(d)) && (fs.stat(path).mode & 0o044) !== 0) loose.push(`${name}_FILE`);
+                if (!windows && !MOUNTED_SECRET_DIRS.some((d) => path.startsWith(d)) && (fs.stat(path).mode & 0o044) !== 0) loose.push(`${name}_FILE`);
             } catch (err) {
                 if (!(err instanceof SecretFileError)) throw err;
                 refused.push(`${name}_FILE (${err.reason}${err.code === undefined ? '' : ` ${err.code}`})`);
@@ -183,7 +214,8 @@ export function checkSecretFiles(config: ScannerConfig, env: Env, fs: DoctorFs):
     } else if (loose.length > 0) {
         check = warn('secret-files', `readable by group or others, outside a secret mount: ${loose.join(', ')}`, 'chmod 0600 each file, or mount it as a container secret.');
     } else {
-        check = pass('secret-files', `${inUse} credential${inUse === 1 ? '' : 's'} read from a file`);
+        const read = `${inUse} credential${inUse === 1 ? '' : 's'} read from a file`;
+        check = pass('secret-files', windows ? `${read}; who else can read ${inUse === 1 ? 'it' : 'them'} was not checked here: on Windows that is ${WINDOWS_ACCESS_LIST}` : read);
     }
     return { check, resolved, unresolved };
 }
@@ -246,6 +278,9 @@ export function checkOutputDir(dir: string | null, fs: DoctorFs, uid: number | n
     if (stat.isSymbolicLink()) return fail('output.dir', 'CONFIG', `${dir} is a symbolic link`, 'Name the directory itself.');
     if (!stat.isDirectory()) return fail('output.dir', 'CONFIG', `${dir} is not a directory`, 'Name a directory.');
     if (!writable(dir)) return fail('output.dir', 'CONFIG', `${dir} is not writable by ${who}`, fix);
+    if (pathPlatform() === 'win32') {
+        return pass('output.dir', `${dir} is writable by ${who} (by permission; nothing was written); who else can write to it was not checked here: on Windows that is ${WINDOWS_ACCESS_LIST}`);
+    }
     if ((stat.mode & 0o002) !== 0) return warn('output.dir', `${dir} is writable by other users`, `chmod 0700 ${dir}: the runs are evidence.`);
     return pass('output.dir', `${dir} is writable by ${who} (by permission; nothing was written)`);
 }

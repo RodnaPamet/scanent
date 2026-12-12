@@ -25,6 +25,7 @@
 import { readFileSync, statSync } from 'fs';
 
 import { credentialEnvNames, type ScannerConfig } from './config';
+import { isAbsoluteCleanPath, pathPlatform } from './paths';
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -76,7 +77,7 @@ function errnoOf(err: unknown): string | undefined {
 
 /** Whether `path` is one a secret may be read from: absolute, no `..`, no control character. */
 export function isSecretFilePath(path: string): boolean {
-    return path.length <= 4096 && path.startsWith('/') && !path.split('/').includes('..') && ![...path].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f);
+    return isAbsoluteCleanPath(path, { max: 4096 });
 }
 
 /** The value one secret file holds, for the variable `variable`. Throws `SecretFileError`. */
@@ -87,8 +88,13 @@ export function readSecretFile(variable: string, path: string, fs: SecretFs = NO
         const stat = fs.statSync(path);
         if (!stat.isFile()) throw new SecretFileError(variable, 'NOT_A_FILE');
         if (stat.size > MAX_SECRET_FILE_BYTES) throw new SecretFileError(variable, 'TOO_LARGE');
-        if ((stat.mode & 0o002) !== 0) throw new SecretFileError(variable, 'WORLD_WRITABLE');
-        if ((stat.mode & 0o020) !== 0) throw new SecretFileError(variable, 'GROUP_WRITABLE');
+        // Windows keeps no permission bits: every file reads 0o666 there, so
+        // the bits would refuse every secret file. Who can write it is the
+        // folder's access list, which the Windows launcher checks (#106).
+        if (pathPlatform() !== 'win32') {
+            if ((stat.mode & 0o002) !== 0) throw new SecretFileError(variable, 'WORLD_WRITABLE');
+            if ((stat.mode & 0o020) !== 0) throw new SecretFileError(variable, 'GROUP_WRITABLE');
+        }
         bytes = fs.readFileSync(path);
     } catch (err) {
         if (err instanceof SecretFileError) throw err;

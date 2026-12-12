@@ -545,7 +545,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
     // ─── The local checks, in the table's order ───
     const checks: Check[] = [
         local.pass('config.valid', `${config.sources.length} source${config.sources.length === 1 ? '' : 's'}`),
-        checkConfigMode(fs, deps.configPath),
+        checkConfigMode(fs, deps.configPath, env),
         checkSigningKey(config, secrets.resolved, secrets.unresolved),
         secrets.check,
         checkOutputDir(outputDirOf(config, deps.out ?? null), fs, uid),

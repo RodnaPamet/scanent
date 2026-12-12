@@ -8,8 +8,11 @@ You need:
 
 - a computer with Docker, that can reach the systems you want scanned;
 - a Linux or macOS terminal. On Windows, use WSL (Windows Subsystem for
-  Linux, which gives you a Linux terminal). The commands are written for the
-  `bash` or `zsh` shell, which is what those terminals run;
+  Linux, which gives you a Linux terminal), or the Windows zip, which needs
+  no Docker ([On Windows, without Docker](#on-windows-without-docker)). The
+  commands are written for the `bash` or `zsh` shell, which is what those
+  terminals run. With no Docker on Linux or a Mac, there is a zip for those
+  too ([On Linux or macOS, without Docker](#on-linux-or-macos-without-docker));
 - `git`, for step 1 only;
 - the read-only access for each system you want scanned. Asking for it is
   usually the slow part: see [what-it-reads.md](what-it-reads.md).
@@ -22,7 +25,7 @@ changes any of your systems.
 Download the finished scanner:
 
 ```bash
-export IMAGE=ghcr.io/rodnapamet/scanent:0.24.0
+export IMAGE=ghcr.io/rodnapamet/scanent:0.26.0
 docker pull "$IMAGE"
 ```
 
@@ -284,6 +287,188 @@ scanent --network none -v "$PWD/scanent-out:/out:ro" "$IMAGE" \
 [read-the-report.md](read-the-report.md#comparing-two-runs) says how to read
 the answer.
 
+## With the launcher zip
+
+From 0.26.0 each release carries `scanent-launcher-<version>.zip`: two short
+scripts that type the long `docker run` lines of steps 2 to 6 for you, with
+Docker or Podman. `scanent.sh` is for Linux and macOS (Bash), `scanent.ps1`
+for Windows (PowerShell, with Docker Desktop or Podman). Each runs one image,
+named by its digest, and makes the same choices as step 2: it runs as you, in
+a box whose own files cannot be changed, with every special permission
+removed, and with no network for each command that needs none.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl`, and check them as
+   [../verify-a-release.md](../verify-a-release.md#the-launcher-zip) says.
+   With `cosign` installed, the scripts also check the image itself before
+   its first run.
+2. **Unpack it** and go into its folder:
+
+   ```sh
+   unzip scanent-launcher-<version>.zip
+   cd scanent-launcher-<version>
+   ```
+
+3. **Set up**, as in step 3 above, but every folder you are asked for is the
+   folder on **this computer**: type your agent code's own folder (such as
+   `/srv/agents`), not `/estate`, and press Enter for the results, which then
+   go to an `out` folder beside the settings:
+
+   ```sh
+   ./scanent.sh init --dir ~/scanent
+   ```
+
+4. **Fill in the values** in `~/scanent/scanent.env`, as in step 4. A Google
+   Cloud key file is named by its own path on this computer.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```sh
+   ./scanent.sh assess --config ~/scanent/config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way. The report
+   is under `~/scanent/out/runs/`, as in step 7.
+
+On Windows, in PowerShell, the same steps are `.\scanent.ps1 init --dir
+$HOME\scanent` and `.\scanent.ps1 assess --config $HOME\scanent\config.json`.
+The container is Linux, so a folder is written as Linux sees it: `C:\agents`
+is `/c/agents` at `init`'s questions.
+
+**How it finds your folders.** Before each run, the script asks the scanner
+which folders and files the settings name, with no network, and gives each to
+the box at the same path, read-only except the results. It refuses to run,
+with exit code 4, when one of them does not exist on this computer. So a
+configuration written for steps 3 to 6 above, which names `/estate` and
+`/out`, does not work through the scripts; run `init` again through them.
+
+The scripts are short and plain text: read them before you run them. Where
+they run, and what each option does, is in the zip's `README.md`.
+
+## On Linux or macOS, without Docker
+
+From 0.26.0 each release carries a zip for Linux on x64
+(`scanent-<version>-linux-x64.zip`), Linux on arm64 (`…-linux-arm64.zip`) and
+macOS on Apple silicon (`…-darwin-arm64.zip`): Node.js for that system, the
+scanner, and a launcher, `scanent`. Nothing is installed and no administrator
+is needed. On Linux, Node.js needs glibc 2.28 or later and libstdc++, which
+RHEL 8, Debian 10, Ubuntu 20.04 and anything newer have; it does not run on
+musl, so not on Alpine.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl` from the release, and check them
+   as [../verify-a-release.md](../verify-a-release.md#the-portable-zips) says.
+2. **Unpack it with `unzip`**, which keeps the launcher and Node.js
+   executable, into a folder of your own:
+
+   ```sh
+   unzip scanent-<version>-linux-x64.zip -d ~/scanent-app
+   cd ~/scanent-app/scanent-<version>-linux-x64
+   ```
+
+3. **Set up**, as in step 3 above. Results go to an `out` folder beside the
+   settings unless you name another:
+
+   ```sh
+   ./scanent init --dir ~/scanent
+   ```
+
+4. **Fill in the values** in `~/scanent/scanent.env`, as in step 4. The
+   launcher reads that file on each run that names `--config`, as
+   `docker run --env-file` would. A variable already set in your shell wins.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```sh
+   ./scanent assess --config ~/scanent/config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way, each
+   through `./scanent`. The report is under `~/scanent/out/runs/`, as in
+   step 7.
+
+**Run it as an ordinary user**, ideally one kept for scanning: it reads what
+that user can read, and needs no root. It warns when started as root.
+
+**What the launcher checks first.** Before every run, `./scanent` checks its
+own folder and the settings folder. If a file or folder there is owned by
+somebody other than you or root, or can be changed by other users, it refuses
+to run, with exit code 4, and prints the `chmod` that fixes it. A folder you
+unpacked or created yourself passes as it is.
+
+**On a Mac.** The Node.js inside is Node.js's own build, signed by the
+Node.js Foundation. A zip downloaded with a browser carries macOS's
+"downloaded from the internet" mark; GitHub's macOS runners ran the unpacked
+scanner with that mark set, and nothing asked. If your Mac does refuse it,
+`xattr -dr com.apple.quarantine ~/scanent-app` clears the mark, after you
+have checked the zip as in step 1.
+
+**What it does not have that the container has**, as on Windows: no file
+system it cannot change, no dropped permissions, and no network of its own.
+What limits its network is the computer's firewall and proxy; `./scanent hosts
+--config …` lists every host it may reach.
+
+## On Windows, without Docker
+
+From 0.25.0 each release carries `scanent-<version>-windows-x64.zip`: Node.js
+for Windows, the scanner, and a launcher, `scanent.cmd`. Nothing is installed
+and no administrator is needed. It runs on 64-bit Windows 10 or later, or
+Windows Server 2016 or later, in Windows PowerShell, which every Windows has.
+
+1. **Download and check it.** Download the zip and its `.sha256`,
+   `.sigstore.json` and `.provenance.jsonl` from the release, and check them
+   as [../verify-a-release.md](../verify-a-release.md#the-portable-zips) says.
+2. **Unpack it into a folder of your own**, under your user profile, after
+   clearing the "downloaded from the internet" mark:
+
+   ```powershell
+   Unblock-File .\scanent-<version>-windows-x64.zip
+   Expand-Archive .\scanent-<version>-windows-x64.zip -DestinationPath $HOME\scanent
+   cd $HOME\scanent\scanent-<version>-windows-x64
+   ```
+
+   Keep the folder near the top of your profile: a few of the paths inside
+   are long, and Windows refuses paths over 260 characters unless long paths
+   are turned on.
+3. **Set up**, as in step 3 above, but with Windows paths. A folder of agent
+   code is given as its own path, for example `C:\agents`, and results go to
+   an `out` folder beside the settings unless you name another:
+
+   ```powershell
+   .\scanent.cmd init --dir $HOME\scanent\estate
+   ```
+
+4. **Fill in the values** in `$HOME\scanent\estate\scanent.env`, as in step 4.
+   The launcher reads that file on each run that names `--config`. A variable
+   already set in your PowerShell session wins over the file.
+5. **Check, scan and pack**, as in the short way above:
+
+   ```powershell
+   .\scanent.cmd assess --config $HOME\scanent\estate\config.json
+   ```
+
+   `doctor`, `scan`, `share`, `verify` and `diff` run the same way, each
+   through `.\scanent.cmd`. The report is under `$HOME\scanent\estate\out\runs\`,
+   as in step 7.
+
+**What the launcher checks first.** Windows keeps no permission bits on files,
+so the scanner cannot check who else can change its settings the way it does
+on Linux. Before every run the launcher reads the access lists of its own
+folder and of the settings folder instead. If anybody other than you, SYSTEM
+or the Administrators group can change either, it refuses to run, with exit
+code 4, and prints the `icacls` command that gives the folder back to you
+alone. A folder under your own profile passes as it is.
+
+**What it does not have that the container has.** The container runs the
+scanner with a file system it cannot change, with no special permissions and,
+when you say `--network none`, no network at all. The zip runs it as an
+ordinary program in your account: what limits its network is the computer's
+firewall and proxy. The scanner makes the same requests either way, and
+`scanent.cmd hosts --config …` lists them.
+
+**The launcher scripts are not code-signed.** `scanent.cmd` starts Windows
+PowerShell with `-ExecutionPolicy Bypass` for its one script, and nothing
+else. Read both files before the first run. If your endpoint protection asks,
+the scanner runs as `node.exe` from the `node` folder of the unpacked zip.
+
 ## Other ways to run it
 
 The steps above are one scan, by hand, with Docker. The technical pages cover
@@ -291,6 +476,9 @@ the rest:
 
 | You want | Read |
 |---|---|
+| The same steps with Docker or Podman, with no long command lines | [With the launcher zip](#with-the-launcher-zip) |
+| On Windows, with no Docker | [On Windows, without Docker](#on-windows-without-docker) |
+| On Linux or a Mac, with no Docker | [On Linux or macOS, without Docker](#on-linux-or-macos-without-docker) |
 | The same steps with Podman instead of Docker | [../deployment.md](../deployment.md#rootless-docker-and-podman) |
 | A scan every day, by itself, with Docker Compose | [../deployment.md](../deployment.md#on-a-schedule-with-compose) |
 | To run it in Kubernetes | [../deployment.md](../deployment.md#kubernetes-with-helm) |

@@ -32,7 +32,7 @@ table is updated in the same change as any dependency.
 | `unicode-properties` | 2.0.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
 | `unicode-trie` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` and `linebreak` |
 | `zod` | 4.6.7 | MIT | Strict schemas for the report, the configuration and every other input |
-| `@rodnapamet/scanent-contract` | 0.24.0 | BUSL-1.1 | scanent's own package: the report contract |
+| `@rodnapamet/scanent-contract` | 0.26.0 | BUSL-1.1 | scanent's own package: the report contract |
 | `@scanent/report` | 0.0.0 | BUSL-1.1 | scanent's own package: local results |
 | `@scanent/scanner` | 0.0.0 | BUSL-1.1 | scanent's own package: the scanner and its command line |
 | `argparse` | 3.0.4 | PSF-2.0 | A dependency of `js-yaml` |
@@ -87,7 +87,7 @@ it has been published from 0.13.2 on, and each release also attaches it as a
 file. The scanner's version is a constant
 in the code (`packages/scanner/src/scanner-surface.ts`, `SCANNER_VERSION`),
 currently
-0.24.0.
+0.26.0.
 
 ### What else is in the image
 
@@ -96,6 +96,17 @@ the C library, the certificate-authority bundle and time-zone data, from a
 distroless Debian base pinned by digest in `deploy/Dockerfile`. The base
 holds no shell and no package manager. The base's own packages are not listed
 on this page; the release SBOM lists them (below).
+
+### What else is in the portable zips
+
+Each portable zip (Windows from 0.25.0; Linux x64, Linux arm64 and macOS on
+Apple silicon from 0.26.0) carries the same npm packages as the image, and in
+place of the image's base, Node.js for that platform: `node.exe` or
+`bin/node`, and Node.js's own `LICENSE` (MIT, followed by the licences of the
+components Node.js bundles), unchanged from the Node.js release pinned in
+`deploy/portable/node.json`. It holds no other program. Each zip's SBOM is
+attached to the release as `scanent-<version>-<platform>.zip.cdx.json` (0.25.0
+named the Windows one `scanent-0.25.0-windows-x64.cdx.json`).
 
 ### The licence gate
 
@@ -152,6 +163,12 @@ At a release, for each architecture (amd64 and arm64):
 5. The same document is attached to the GitHub release as
    `scanent-<version>-linux-<arch>.cdx.json`, and placed in the air-gapped
    bundle under `sbom/`.
+
+From 0.25.0, the Windows zip has its own: Syft reads the folder the zip
+unpacks to, the same three packages are required of it, and it is attached
+to the release as `scanent-<version>-windows-x64.cdx.json`. It is not an
+attestation (there is no registry entry to attach it to); its integrity comes
+from the release and from the zip's own signature and provenance.
 
 How to fetch and check a release's SBOM is in
 [Verify a release](../verify-a-release.md#the-sbom).

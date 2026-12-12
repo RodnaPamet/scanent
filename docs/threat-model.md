@@ -252,6 +252,28 @@ Stated plainly. None of these is closed by the code.
     signed report carries the time it describes and a scan id, and nothing
     stops a copy of an old one being presented again: refusing a stale or
     repeated report is the consumer's job, not the scanner's.
+16. **A portable zip runs with the rights of whoever starts it.** The Windows,
+    Linux and macOS zips run the scanner as an ordinary program, with none of
+    the container's confinement: no read-only file system, no dropped
+    capabilities and no network of its own. It can read what that account can
+    read, and reach what that computer can reach. The launchers refuse a
+    folder others can change (`deploy/windows/scanent.ps1`,
+    `deploy/unix/scanent`), and the scanner makes the same requests either
+    way (`scanent hosts` lists them), but neither limits the account. Start
+    it from an ordinary account kept for scanning, never an administrator's
+    or root, and limit its outbound hosts at the firewall.
+17. **The launcher zip's scripts decide the container's line.** `scanent.sh`
+    and `scanent.ps1` run the image by its digest with the hardened line, but
+    on a computer with SELinux enforcing they turn SELinux confinement of that
+    container off (`--security-opt label=disable`) rather than relabel the
+    client's files, and with no `cosign` installed they run the image without
+    checking its signature, saying so. Whoever can change the scripts can
+    change the line: check the zip as
+    [Verify a release](verify-a-release.md#the-launcher-zip) says, keep the
+    unpacked folder to the scanning account, and read the scripts, which are
+    short. The other controls of the line (read-only, no capability, no new
+    privilege, the user, no network where none is needed) stay on
+    (`packages/scanner/tests/launcher.test.ts`).
 
 ## What has not been done
 

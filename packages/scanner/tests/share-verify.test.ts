@@ -84,6 +84,14 @@ describe('1. the ZIP writer', () => {
         expect(time).toBe((16 << 11) | (38 << 5) | 1);
     });
 
+    it('marks an entry 0755 only when it says it is executable, so the default bytes do not move', () => {
+        const plain = [{ name: 'a/b', content: 'x' }];
+        const marked = [{ name: 'a/b', content: 'x', executable: false }];
+        expect(zipArchive(marked, new Date(0)).equals(zipArchive(plain, new Date(0)))).toBe(true);
+        const entries = unzip(zipArchive([{ name: 'a/run', content: '#!/bin/sh', executable: true }, { name: 'a/doc', content: 'd' }], new Date(0)));
+        expect(entries.map((e) => [e.name, e.mode])).toEqual([['a/run', 0o100755], ['a/doc', 0o100644]]);
+    });
+
     it('gives the same bytes for the same entries', () => {
         const entries = [{ name: 'a/b', content: 'same' }];
         expect(zipArchive(entries, new Date(0)).equals(zipArchive(entries, new Date(0)))).toBe(true);

@@ -1,8 +1,8 @@
 # Verify a release
 
-How to check that an image, a bundle, an SBOM or the contract package of
-scanent is the one this repository's release workflow produced, and what each
-check does and does not prove.
+How to check that an image, a bundle, a portable zip, the launcher zip, an SBOM
+or the contract package of scanent is the one this repository's release
+workflow produced, and what each check does and does not prove.
 
 > **Status: run against 0.13.2.** On 2026-11-13 the `cosign`, `gh
 > attestation`, image pull and bundle commands on this page were run against
@@ -37,6 +37,8 @@ needs no GitHub login when it is given the release's attestation files
 - [The SBOM](#the-sbom)
 - [The build's provenance](#the-builds-provenance)
 - [The air-gapped bundle](#the-air-gapped-bundle)
+- [The portable zips](#the-portable-zips)
+- [The launcher zip](#the-launcher-zip)
 - [The contract package](#the-contract-package)
 - [What these checks do not prove](#what-these-checks-do-not-prove)
 
@@ -137,9 +139,9 @@ manifest says should be.
 
 ## The build's provenance
 
-The release attests provenance for five things: the manifest the tag points
-to, each architecture's image, the air-gapped bundle's archive and the
-contract package's tarball. Each attestation is attached to the GitHub release
+The release attests provenance for each thing it ships: the manifest the tag
+points to, each architecture's image, the air-gapped bundle's archive, each
+portable zip and the contract package's tarball. Each attestation is attached to the GitHub release
 as a file:
 
 | File | Attests |
@@ -147,6 +149,7 @@ as a file:
 | `scanent-<version>-image.provenance.jsonl` | The manifest the tag points to |
 | `scanent-<version>-linux-amd64.provenance.jsonl`, `…-linux-arm64.provenance.jsonl` | Each architecture's image |
 | `scanent-<version>-airgap.provenance.jsonl` | The air-gapped bundle's archive |
+| `scanent-<version>-<platform>.zip.provenance.jsonl` | Each portable zip (Windows from 0.26.0 under this name; 0.25.0's was `scanent-0.25.0-windows-x64.provenance.jsonl`) |
 | `rodnapamet-scanent-contract-<version>.provenance.jsonl` | The contract package's tarball (from 0.21.0) |
 
 **Give `gh attestation verify` the file with `--bundle`.** That form needs no
@@ -257,6 +260,137 @@ for that tag, and so that every file in the bundle is the one that release
 contained. The images in the bundle are the ones the release pushed: the same
 archives, saved before the push.
 
+<a id="the-windows-zip"></a>
+
+## The portable zips
+
+A release also carries a zip per platform for running the scanner with no
+container: Node.js for that platform, the scanner and its production
+dependencies, and a launcher ([Run it](guide/run-it.md#on-windows-without-docker)
+says how the Windows one is used). Windows has one from 0.25.0; Linux and
+macOS from 0.26.0.
+
+| Platform | Runs on |
+|---|---|
+| `windows-x64` | Windows 10 or later, or Windows Server, on x64 |
+| `linux-x64` | Linux on x64 with glibc 2.28 or later (not musl, so not Alpine) |
+| `linux-arm64` | Linux on arm64 with glibc 2.28 or later |
+| `darwin-arm64` | macOS on Apple silicon |
+
+Each zip comes with four more files, all named after it:
+
+| File | What it is |
+|---|---|
+| `scanent-<version>-<platform>.zip` | The zip |
+| `scanent-<version>-<platform>.zip.sha256` | Its SHA-256, for `sha256sum -c` |
+| `scanent-<version>-<platform>.zip.sigstore.json` | The signature over the zip itself |
+| `scanent-<version>-<platform>.zip.cdx.json` | Its SBOM (CycloneDX), made by reading the unpacked folder |
+| `scanent-<version>-<platform>.zip.provenance.jsonl` | Its build provenance (above) |
+
+0.25.0 named the Windows zip's SBOM and provenance without `.zip`
+(`scanent-0.25.0-windows-x64.cdx.json`, `…-windows-x64.provenance.jsonl`).
+From 0.26.0 every zip's files carry `.zip`, so that the Linux arm64 zip's are
+not taken for the arm64 image's.
+
+Check it before you unpack it:
+
+```bash
+PLATFORM=linux-x64   # or windows-x64, linux-arm64, darwin-arm64
+sha256sum -c "scanent-$VERSION-$PLATFORM.zip.sha256"
+
+cosign verify-blob "scanent-$VERSION-$PLATFORM.zip" \
+  --bundle "scanent-$VERSION-$PLATFORM.zip.sigstore.json" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+
+gh attestation verify "scanent-$VERSION-$PLATFORM.zip" --repo RodnaPamet/scanent \
+  --bundle "scanent-$VERSION-$PLATFORM.zip.provenance.jsonl"
+```
+
+On macOS, `shasum -a 256 -c` reads the same `.sha256` file. `cosign` and `gh`
+both ship Windows builds, and the same commands work in PowerShell with a
+backtick in place of each `\`. Where neither is available on Windows, compare
+the SHA-256 at least, in Windows PowerShell:
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\scanent-<version>-windows-x64.zip).Hash.ToLower()
+Get-Content .\scanent-<version>-windows-x64.zip.sha256
+```
+
+The first value must equal the first word of the second. A checksum from the
+same download proves only that the download is whole; the signature is what
+says who made it.
+
+The release workflow builds each zip twice and compares the bytes before it
+signs it: its file times are the commit's, and the Node.js archive it is built
+from is pinned by its SHA-256 (`deploy/portable/node.json`, one version for
+every platform), checked against Node.js's signed list of checksums when the
+pin is changed. All four are built on Linux: the scanner and its dependencies
+are plain JavaScript, and only Node.js differs. The build then unpacks what it
+built and runs the scanner from it with the build machine's own Node.js; CI
+runs each zip on its own platform.
+
+**It proves** that the zip was made by the release workflow for that tag, and
+which commit and run produced it. The Node.js binary inside it is the one in
+the Node.js release named by the pin, unchanged: on Windows with the
+Authenticode signature the OpenJS Foundation (Node.js's publisher) put on it,
+on macOS with the code signature Node.js's release put on it (CI's macOS
+job prints it with `codesign -dv`).
+
+## The launcher zip
+
+From 0.26.0 a release also carries `scanent-launcher-<version>.zip`: two short
+scripts, `scanent.sh` (Bash, for Linux and macOS) and `scanent.ps1`
+(PowerShell, for Windows), that run the image with Docker or Podman and write
+the hardened `docker run` line for you ([Run it](guide/run-it.md#with-the-launcher-zip)
+says how they are used). Each names one image by its digest: the release's
+manifest, the digest [The image](#the-image) verifies. Three more files come
+with it:
+
+| File | What it is |
+|---|---|
+| `scanent-launcher-<version>.zip` | The zip: the two scripts, a README and VERIFY.md |
+| `scanent-launcher-<version>.zip.sha256` | Its SHA-256, for `sha256sum -c` |
+| `scanent-launcher-<version>.zip.sigstore.json` | The signature over the zip itself |
+| `scanent-launcher-<version>.zip.provenance.jsonl` | Its build provenance (above) |
+
+It has no SBOM of its own: it holds scripts and text and no package, and the
+image it runs has its SBOM attached (above).
+
+Check it before you unpack it:
+
+```bash
+sha256sum -c "scanent-launcher-$VERSION.zip.sha256"
+
+cosign verify-blob "scanent-launcher-$VERSION.zip" \
+  --bundle "scanent-launcher-$VERSION.zip.sigstore.json" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+
+gh attestation verify "scanent-launcher-$VERSION.zip" --repo RodnaPamet/scanent \
+  --bundle "scanent-launcher-$VERSION.zip.provenance.jsonl"
+```
+
+Then compare the digest the scripts name with the one you verified:
+
+```bash
+unzip -q "scanent-launcher-$VERSION.zip"
+grep "^IMAGE=" "scanent-launcher-$VERSION/scanent.sh"
+```
+
+When `cosign` is installed, each script also runs `cosign verify` on that
+digest, with the identity above, before its first run of it, and records that
+it passed (once per digest, in `~/.cache/scanent/verified/` or, on Windows,
+`%LOCALAPPDATA%\scanent\verified\`). With no `cosign` it says the image was
+not checked and runs it: this page is then the check.
+
+The release workflow builds the zip twice and compares the bytes, then unzips
+it and runs both scripts against the image it has just published, with
+`cosign` installed, before the zip is signed. A launcher whose digest or
+identity were wrong would stop there.
+
+**It proves** that the scripts are the ones the release workflow built for that
+tag, naming the image that tag published. It says nothing about the Docker or
+Podman they call: that is the computer's own.
+
 ## The contract package
 
 A release also publishes the report contract as an npm package,
@@ -302,5 +436,10 @@ else (`scripts/check-contract-package.js`).
   not: layer timestamps and installed-file metadata differ. The compiled
   JavaScript inside is reproducible, and CI checks that on every change
   (`node scripts/check-reproducible-build.js`).
+- **That Windows will trust the launchers.** `scanent.cmd` and `scanent.ps1`
+  (the Windows zip's, and the launcher zip's) carry no Authenticode signature. The zip's signature covers them, but
+  Windows does not read it: the launcher runs PowerShell with
+  `-ExecutionPolicy Bypass` for that one script, and an endpoint product may
+  still ask for the folder to be allowed.
 - **Anything about a bundle or image you built yourself.** It is unsigned.
   `./verify.sh --unsigned` then checks the checksums only, and says so.

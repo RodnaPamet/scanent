@@ -10,7 +10,7 @@ report and results formats are versioned, and what a release contains.
   Inflect Ltd. (see [SBOM and licences](sbom-and-licences.md#commercial-terms)).
 - **Releases so far.** The process below first completed for 0.13.2
   (2026-11-13), after two tags that stopped part way, and for every release
-  since, up to 0.23.0. See [Assurance status](assurance-status.md).
+  since, up to 0.26.0. See [Assurance status](assurance-status.md).
 - The security policy's response times are a statement of intent from a small
   project, and the policy says so.
 
@@ -44,7 +44,7 @@ Read it before you send it.
 | Problem | Who |
 |---|---|
 | A defect in the scanner, the report contract, the local results, the image, the chart, the Compose files or the air-gapped bundle | The maintainers of this repository |
-| A vulnerability in a dependency or in the base image | The maintainers, by updating it. Dependabot proposes npm, base-image and GitHub Actions updates weekly (`.github/dependabot.yml`), and CI runs its vulnerability gates weekly as well as on every change, because a new advisory can fail code that passed last week |
+| A vulnerability in a dependency or in the base image | The maintainers, by updating it. Dependabot proposes npm, base-image and GitHub Actions updates weekly (`.github/dependabot.yml`), and CI runs its vulnerability gates weekly as well as on every change, because a new advisory can fail code that passed last week. Dependabot does not read the portable zips' Node.js pin (`deploy/portable/node.json`): `.github/workflows/node-pin.yml` checks it weekly against Node.js's release index and opens an issue, naming any security release, when a newer release of its line is out |
 | A provider's API behaving differently from its documentation | Report it here so the source can be corrected. The provider's behaviour itself is the provider's |
 | A finding about an agent or a credential in your estate | You. The scanner reports; it changes nothing |
 | The read-only grants, the credentials, the signing key, the output directory, the schedule | Whoever operates the deployment |
@@ -174,7 +174,7 @@ holds it:
 
 | Thing | Identifier today | How it changes |
 |---|---|---|
-| The scanner | `SCANNER_VERSION`, 0.24.0 | Raised with any change to what the scanner reads or reports. It is in every report, beside the hash of the declared request surface |
+| The scanner | `SCANNER_VERSION`, 0.26.0 | Raised with any change to what the scanner reads or reports. It is in every report, beside the hash of the declared request surface |
 | The integrations report contract | `scanent-integrations/1` is written, only for a run with an integrations source | A contract of its own beside the agent report's, with the same rules: a new id is a new strict schema. Before its first release `/1` gained the Okta and GitHub kinds, each with an application shape of its own, without changing what a report of Entra alone says |
 | The report contract | `inflect-agent-harness/4` is written; `/2` and `/3` are accepted by the verifier; `/1` is retired and refused | A new id is a new strict schema beside the others, never a looser schema that reads several. An unknown member anywhere is a refusal. [The report contract](../contract.md) is the normative description, and a test holds it to the code |
 | The ladder | `LADDER_VERSION`, a hash over the levels, criteria and bars | It is not in the report. Results derived from a report carry it, and two sets of results compare level for level only when they carry the same one |
@@ -189,7 +189,7 @@ directory of what that version wrote under
 `packages/scanner/tests/fixtures/compat`, and every such directory is read by
 the current code on every test run. The oldest, named 0.12.0, was made from
 a commit of that earlier, unreleased version (`190f3fb`), not from a release.
-The released versions from 0.13.0 to 0.23.0 each have their own, except
+The released versions from 0.13.0 to 0.26.0 each have their own, except
 0.14.0 and 0.16.0.
 
 A change that can stop a set-up that scanned before is listed in
@@ -210,9 +210,11 @@ says what was checked.
 | The image for amd64 and arm64 under one manifest, `ghcr.io/rodnapamet/scanent:<version>`. Public: a pull needs no login. No `latest` tag; a published version is never pushed again | The container registry |
 | A keyless signature on the manifest and on each architecture's image, by digest | With the image |
 | A CycloneDX SBOM per architecture, as a signed attestation | With the image, and attached to the release |
-| Build provenance for the manifest, each image and the bundle | Attestations, and attached to the release as files |
+| Build provenance for the manifest, each image, the bundle, (from 0.25.0) each portable zip and (from 0.26.0) the launcher zip | Attestations, and attached to the release as files |
 | The air-gapped bundle: one image archive per architecture, `load.sh`, `verify.sh`, the Compose files, the Helm chart, example configurations, the operating documents, the SBOMs, `LICENSE` and `NOTICE`, with a SHA-256 for every file | Attached to the release as `scanent-<version>-airgap.tar` |
 | The bundle's SHA-256, its list of checksums, and the signature over that list | Attached to the release |
+| The portable zips, from 0.25.0 for Windows and from 0.26.0 for Linux x64, Linux arm64 and macOS on Apple silicon: Node.js for the platform, the compiled scanner and its production dependencies, and a launcher (`scanent.cmd` / `scanent.ps1`, or `scanent`), each with its SHA-256, a keyless signature over the zip, its SBOM and its build provenance | Attached to the release as `scanent-<version>-<platform>.zip` and its `.zip.sha256`, `.zip.sigstore.json`, `.zip.cdx.json` and `.zip.provenance.jsonl` (0.25.0 named the last two without `.zip`) |
+| The launcher zip, from 0.26.0: `scanent.sh` and `scanent.ps1`, which run the image above by its digest with Docker or Podman, a README and VERIFY.md, with its SHA-256, a keyless signature over the zip and its build provenance | Attached to the release as `scanent-launcher-<version>.zip` and its `.zip.sha256`, `.zip.sigstore.json` and `.zip.provenance.jsonl` |
 | The report contract as an npm package, `@rodnapamet/scanent-contract@<version>`: compiled code, type declarations, `LICENSE` and `NOTICE`, with build provenance for the tarball. A published version is never published again | GitHub Packages, where an install needs a token ([the contract page](../contract.md#install-it-from-github-packages)), and from 0.15.0 the GitHub release, where it needs none ([from a release](../contract.md#install-it-from-a-release-with-no-token)) |
 
 Before anything is built, the workflow holds the tagged commit to what a

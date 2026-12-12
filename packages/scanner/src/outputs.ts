@@ -31,6 +31,7 @@ import type { ParsedInventory } from '@scanent/report/results/inventory';
 import type { OutputConfig, ScannerConfig } from './config';
 import { OutputRefusedLocally, PointerNotUpdated, writeRun, type FileOutputDeps } from './file-output';
 import { loadConfiguredInventory, scoreIntegrationsOnlyLocally, scoreScanLocally } from './local-results';
+import { isAbsoluteCleanPath } from './paths';
 import { previousIntegrationsOf, previousRunOf } from './previous-run';
 import { inflectTargets, postToInflect, runScanAll, type RunScan, type ScanDeps } from './scan';
 
@@ -48,10 +49,6 @@ export class OutputsError extends Error {
 
 export const NOWHERE_TO_DELIVER = 'nowhere to deliver: configure outputs, or pass --out or --dry-run';
 
-function isAbsoluteCleanPath(v: string): boolean {
-    return v.length <= 1024 && v.startsWith('/') && !v.split('/').includes('..') && ![...v].some((ch) => ch.charCodeAt(0) < 0x20);
-}
-
 /**
  * The outputs in effect for one run, in delivery order.
  *
@@ -68,7 +65,7 @@ export function resolveOutputs(
     let outputs: OutputConfig[] = config.outputs !== undefined ? [...config.outputs] : config.inflect !== undefined ? [{ kind: 'inflect' }] : [];
     const out = flags.out ?? null;
     if (out !== null) {
-        if (!isAbsoluteCleanPath(out)) throw new OutputsError('--out takes an absolute path with no .. segment');
+        if (!isAbsoluteCleanPath(out, { max: 1024 })) throw new OutputsError('--out takes an absolute path with no .. segment');
         const existing = outputs.find((o) => o.kind === 'file');
         outputs = [...outputs.filter((o) => o.kind !== 'file'), { ...existing, kind: 'file', dir: out }];
     }
