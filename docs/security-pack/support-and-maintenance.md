@@ -10,7 +10,7 @@ report and results formats are versioned, and what a release contains.
   Inflect Ltd. (see [SBOM and licences](sbom-and-licences.md#commercial-terms)).
 - **Releases so far.** The process below first completed for 0.13.2
   (2026-11-13), after two tags that stopped part way, and for every release
-  since, up to 0.25.0. See [Assurance status](assurance-status.md).
+  since, up to 0.26.0. See [Assurance status](assurance-status.md).
 - The security policy's response times are a statement of intent from a small
   project, and the policy says so.
 
