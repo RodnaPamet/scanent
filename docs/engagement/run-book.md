@@ -69,6 +69,11 @@ Words used on this page:
       start, step 0) and checks its signature as
       [Verify a release](../verify-a-release.md) describes. A site with no
       internet uses the signed offline bundle attached to the same release.
+- [ ] Optionally, from 0.26.0, the launcher zip from the same release, checked
+      the same way: `scanent.sh` or `scanent.ps1` types the hardened run lines,
+      and the set-up then names this machine's own folders
+      ([With the launcher zip](../guide/run-it.md#with-the-launcher-zip)).
+      With no container runtime at all, a portable zip instead.
 - [ ] Create the set-up folder and the results folder, private to the operator.
 
 ### 4. Set up and check (the day before)

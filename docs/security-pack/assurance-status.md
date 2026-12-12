@@ -338,6 +338,15 @@ patched base instead. Neither left an exemption.
   set). They have not run on a client's computer, under any
   endpoint-protection product, on musl, or against any live source. Those
   jobs are not required checks. The first release to carry them is 0.26.0.
+- The launcher zip's scripts have run on the maker's Linux machine under
+  Docker as root, and on GitHub's `ubuntu-latest` and `ubuntu-24.04` runners
+  in CI under Docker and rootless Podman (`deploy/launcher/ci-run.sh` in the
+  `image` and `image-podman` jobs: set-up, `doctor`, `assess` and `verify`
+  through `scanent.sh` and, under `pwsh`, `scanent.ps1`, and the refusal of a
+  configuration naming a folder the computer lacks). `scanent.ps1` has not run
+  on Windows, nor either script on macOS, under SELinux enforcing, under
+  rootless Docker, or on a client's computer. The first release to carry the
+  zip is 0.26.0.
 - CodeQL and Scorecard have each run and finished. Their findings, if any,
   have not been reviewed for this page, and no Scorecard score is claimed.
 

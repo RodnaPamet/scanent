@@ -26,6 +26,9 @@ it. A site with no internet loads the image from the air-gapped bundle
 (`./load.sh`, see [below](#a-site-with-no-internet)). With no container
 runtime at all, use a release's portable zip for Windows, Linux or macOS
 instead ([Run it](guide/run-it.md#on-linux-or-macos-without-docker)).
+From 0.26.0, the launcher zip's `scanent.sh` and `scanent.ps1` type the
+`docker run` (or `podman run`) lines on this page for you
+([With the launcher zip](guide/run-it.md#with-the-launcher-zip)).
 
 To build it from a checkout instead, `docker build -f deploy/Dockerfile -t
 "$IMAGE" .` in a clone of this repository; behind a proxy that inspects TLS

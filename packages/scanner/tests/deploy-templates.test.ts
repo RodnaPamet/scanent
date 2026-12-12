@@ -1593,7 +1593,7 @@ describe('the release workflow', () => {
         // Seven places, all the same condition: the two release-tag steps of `gates`, the four publishing jobs, and
         // `sign-portable-zip` (#106, one matrix job for every platform since #105).
         const text = read('.github/workflows/release.yml');
-        expect(text.split(`if: ${RELEASE_TAG}\n`).length - 1).toBe(7);
+        expect(text.split(`if: ${RELEASE_TAG}\n`).length - 1).toBe(9);
         // Decided on `github.actor`, which a re-run keeps; `github.triggering_actor` is whoever started the re-run.
         for (const line of text.split('\n').filter((l) => /^\s*if:/.test(l))) expect(line).not.toContain('triggering_actor');
     });
@@ -1615,7 +1615,8 @@ describe('the release workflow', () => {
             if (granted['id-token'] !== undefined || granted.attestations !== undefined) {
                 // `publish-contract` joined with the contract package: it attests the tarball it publishes.
                 // `sign-portable-zip` joined with the Windows zip (#106): it signs and attests each portable zip.
-                expect(['publish', 'sign-bundle', 'sign-portable-zip', 'publish-contract']).toContain(name);
+                // `sign-launcher-zip` joined with the launcher zip (#104), the same way.
+                expect(['publish', 'sign-bundle', 'sign-portable-zip', 'sign-launcher-zip', 'publish-contract']).toContain(name);
                 expect(job.if).toBe(RELEASE_TAG);
             }
         }
@@ -1633,7 +1634,8 @@ describe('the release workflow', () => {
         // repository, and `publish-contract` holds what `publish` holds and publishes that tarball.
         // The Windows zip (#106) added two more, split as the bundle is: `portable-zip` builds with a read of the
         // repository only, and `sign-portable-zip`, on a release tag only, signs and attests what it built. Each is
-        // one matrix job over every platform's zip since #105 (Linux and macOS).
+        // one matrix job over every platform's zip since #105 (Linux and macOS). The launcher zip (#104) added
+        // two on the same split, both after `publish`, whose manifest digest the launcher pins.
         expect(Object.keys(release.jobs)).toEqual([
             'gates',
             'build',
@@ -1642,12 +1644,16 @@ describe('the release workflow', () => {
             'sign-bundle',
             'portable-zip',
             'sign-portable-zip',
+            'launcher-zip',
+            'sign-launcher-zip',
             'contract-package',
             'publish-contract',
             'release',
         ]);
         expect(release.jobs['portable-zip'].permissions).toEqual({ contents: 'read' });
         expect(release.jobs['sign-portable-zip'].permissions).toEqual(release.jobs['sign-bundle'].permissions);
+        expect(release.jobs['launcher-zip'].permissions).toEqual({ contents: 'read' });
+        expect(release.jobs['sign-launcher-zip'].permissions).toEqual(release.jobs['sign-bundle'].permissions);
         expect(release.jobs['contract-package'].permissions).toEqual({ contents: 'read' });
         expect(release.jobs['publish-contract'].permissions).toEqual(release.jobs.publish.permissions);
         expect(release.jobs.release.permissions).toEqual({ contents: 'write' });
@@ -1724,7 +1730,7 @@ describe('the release workflow', () => {
     it('releases the bundle and the checksum the documents tell a site to compare', () => {
         const job = release.jobs.release;
         // `publish-contract` joined the list with the contract package: a release names what was published, all of it.
-        expect(job.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip', 'publish', 'publish-contract']);
+        expect(job.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip', 'publish', 'publish-contract', 'launcher-zip', 'sign-launcher-zip']);
         // The artifact it attaches is the one the signing job checked and uploaded: the signed bundle, never the unsigned one.
         const upload = steps(release.jobs['sign-bundle']).find((s) => String(s.name ?? '') === 'Upload the bundle');
         expect(upload?.with.name).toBe('scanent-${{ needs.build.outputs.version }}-airgap');
@@ -1735,10 +1741,10 @@ describe('the release workflow', () => {
         const text = scripts(job);
         expect(text).toContain('sha256sum "scanent-${VERSION}-airgap.tar" > "scanent-${VERSION}-airgap.tar.sha256"');
         expect(text).toMatch(/gh release create "\$REF_NAME" --verify-tag[\s\S]*"scanent-\$\{VERSION\}-airgap\.tar" "scanent-\$\{VERSION\}-airgap\.tar\.sha256"/);
-        // No third-party action, and the token is the job's own. (Eight downloads: the bundle, its signed checksums, the SBOMs,
+        // No third-party action, and the token is the job's own. (Ten downloads: the bundle, its signed checksums, the SBOMs,
         // the provenance attestations, the contract package's tarball, the one `publish-contract` attested and published,
-        // and the portable zips with their SBOMs and their signatures.)
-        expect(steps(job).filter((s) => s.uses !== undefined).map((s) => String(s.uses).split('@')[0])).toEqual(Array(8).fill('actions/download-artifact'));
+        // the portable zips with their SBOMs and their signatures, and the launcher zip with its signature.)
+        expect(steps(job).filter((s) => s.uses !== undefined).map((s) => String(s.uses).split('@')[0])).toEqual(Array(10).fill('actions/download-artifact'));
         const contract = steps(job).find((s) => String(s.uses ?? '').startsWith('actions/download-artifact') && s.with?.name === 'contract-package');
         const packUpload = steps(release.jobs['contract-package']).find((s) => String(s.name ?? '') === 'Upload the package');
         expect(contract?.with).toEqual({ name: packUpload?.with.name, path: 'contract-package' });
@@ -1766,11 +1772,19 @@ describe('the release workflow', () => {
                 `"scanent-\${VERSION}-${p}.zip.cdx.json"`,
                 `"provenance/scanent-\${VERSION}-${p}.zip.provenance.jsonl"`,
             ]),
+            // The launcher zip (#104): its checksum, signature and provenance. No SBOM: it holds two scripts and two
+            // documents, and the image it runs has its own.
+            '"scanent-launcher-${VERSION}.zip"',
+            '"scanent-launcher-${VERSION}.zip.sha256"',
+            '"scanent-launcher-${VERSION}.zip.sigstore.json"',
+            '"provenance/scanent-launcher-${VERSION}.zip.provenance.jsonl"',
         ]) {
             expect(create).toContain(file);
         }
         expect(text).toContain('for name in image linux-amd64 linux-arm64 airgap; do\n  test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"');
         expect(text).toContain(`for platform in ${PORTABLE_PLATFORMS.join(' ')}; do\n  test -s "provenance/scanent-\${VERSION}-\${platform}.zip.provenance.jsonl"`);
+        expect(text).toContain('test -s "provenance/scanent-launcher-${VERSION}.zip.provenance.jsonl"');
+        expect(create.split('"scanent-launcher-${VERSION}.zip"').length - 1).toBe(1);
         // Twenty files for the four zips, each named once.
         for (const p of PORTABLE_PLATFORMS) expect(create.split(`"scanent-\${VERSION}-${p}.zip"`).length - 1).toBe(1);
         expect(create).not.toMatch(/not signed|signed yet/i);
@@ -1778,6 +1792,44 @@ describe('the release workflow', () => {
         // Both documents now say where that checksum is.
         expect(read('deploy/airgap/README.md')).toContain('scanent-<version>-airgap.tar.sha256');
         expect(read('docs/deployment.md')).toContain('scanent-<version>-airgap.tar.sha256');
+    });
+
+    it('builds the launcher zip on the manifest digest it published, runs it as a site would, and signs it in a job that runs nothing of the repository', () => {
+        const build = release.jobs['launcher-zip'] as Json;
+        expect(build.if).toBe(RELEASE_TAG);
+        expect(build.needs).toEqual(['build', 'publish']);
+        expect(release.jobs.publish.outputs).toEqual({ index: '${{ steps.digests.outputs.index }}' });
+        expect(build.env.DIGEST).toBe('${{ needs.publish.outputs.index }}');
+        const text = scripts(build);
+        const order = [
+            '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]',
+            'node scripts/build-launcher-zip.js --digest "$DIGEST" --out "$RUNNER_TEMP/a"',
+            'node scripts/build-launcher-zip.js --digest "$DIGEST" --out "$RUNNER_TEMP/b"',
+            'cmp "$RUNNER_TEMP/a/$zip" "$RUNNER_TEMP/b/$zip"',
+            `grep -qx "IMAGE='\${IMAGE_REPOSITORY}@\${DIGEST}'" "$root/scanent.sh"`,
+            '"$root/scanent.sh" --runtime docker help',
+            'test -f "$XDG_CACHE_HOME/scanent/verified/${DIGEST#sha256:}"',
+            'pwsh -NoLogo -NoProfile -File "$root/scanent.ps1" --runtime docker help',
+            'sha256sum "scanent-launcher-${VERSION}.zip"',
+        ];
+        const at = order.map((needle) => text.indexOf(needle));
+        expect(at.every((p) => p >= 0)).toBe(true);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+        // A released launcher checks the image with cosign; the run above has it, so the marker shows the check passed.
+        expect(steps(build).some((s) => String(s.uses ?? '').startsWith('sigstore/cosign-installer@'))).toBe(true);
+        expect(text).not.toContain('SCANENT_LAUNCHER_TEST');
+        const sign = release.jobs['sign-launcher-zip'] as Json;
+        expect(sign.if).toBe(RELEASE_TAG);
+        expect(sign.needs).toEqual(['build', 'launcher-zip']);
+        expect(steps(sign).some((s) => String(s.uses ?? '').startsWith('actions/checkout@'))).toBe(false);
+        const signed = scripts(sign);
+        expect(signed).toContain('cosign sign-blob --yes --bundle "$zip.sigstore.json" "$zip"');
+        expect(signed).toContain('cosign verify-blob "$zip" --bundle "$zip.sigstore.json" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"');
+        // What the zip's VERIFY.md tells a site to download is what the release attaches.
+        const verify = read('deploy/launcher/VERIFY.md');
+        for (const file of ['scanent-launcher-$VERSION.zip.sha256', 'scanent-launcher-$VERSION.zip.sigstore.json', 'scanent-launcher-$VERSION.zip.provenance.jsonl']) {
+            expect(verify).toContain(file);
+        }
     });
 
     it('checks the bundle the way a site receives it: unpack, verify, load, then scan with what was loaded', () => {
