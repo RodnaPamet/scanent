@@ -62,6 +62,8 @@ fail() {
         echo "--- pods in $ns" >&2
         kubectl -n "$ns" get pods -o wide >&2 || true
     done
+    echo "--- the OpenShift stand-in's log" >&2
+    kubectl -n "$STANDIN_NS" logs deployment/dns-default --tail 30 >&2 || true
     echo "--- node-local-dns" >&2
     kubectl -n kube-system get pods -l k8s-app=scanent-node-local-dns -o wide >&2 || true
     kubectl -n kube-system logs -l k8s-app=scanent-node-local-dns --tail 30 >&2 || true
@@ -194,6 +196,7 @@ data:
   Corefile: |
     .:5353 {
         errors
+        ready :8181
         forward . $KUBE_DNS_IP
     }
 ---
@@ -221,14 +224,22 @@ spec:
           image: $COREDNS_IMAGE
           imagePullPolicy: IfNotPresent
           args: ["-conf", "/etc/coredns/Corefile"]
+          # Ready only once CoreDNS serves, so a crash fails the rollout below.
+          readinessProbe:
+            httpGet: { path: /ready, port: 8181 }
+            periodSeconds: 2
           ports:
             - { name: dns, containerPort: 5353, protocol: UDP }
             - { name: dns-tcp, containerPort: 5353, protocol: TCP }
+          # The CoreDNS binary carries the file capability NET_BIND_SERVICE,
+          # and a binary whose file capabilities are outside the bounding set
+          # is refused at exec: the cluster's own CoreDNS adds it for that.
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+              add: [NET_BIND_SERVICE]
           volumeMounts:
             - { name: config, mountPath: /etc/coredns }
       volumes:

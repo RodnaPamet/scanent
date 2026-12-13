@@ -61,6 +61,9 @@ fail() {
     echo "FAIL $*" >&2
     exit 1
 }
+# Squid writes its logs as its own user, mode 0640, so the files are read
+# inside its container: a runner that is not root cannot read them on the host.
+squid_log() { "$RUNTIME" exec "$TAG-squid" cat "/logs/$1" 2> /dev/null; }
 
 mkdir -m 0755 "$WORK/tls" "$WORK/config" "$WORK/estate" "$WORK/estate/support" "$WORK/squid" "$WORK/mitm"
 # Squid drops to its own user, which may open neither the container's stdout nor a root-owned directory.
@@ -191,13 +194,13 @@ chmod 0644 "$WORK/squid/"*
 "$RUNTIME" run -d --name "$TAG-squid" --network "$OUTER" -v "$WORK/squid:/etc/squid-smoke:ro" -v "$WORK/squid-logs:/logs" \
     --entrypoint squid "$SQUID_IMAGE" -N -f /etc/squid-smoke/squid.conf > /dev/null || fail "Squid did not start"
 "$RUNTIME" network connect "$INNER" "$TAG-squid" || fail "Squid could not join the scanner's network"
-for _ in $(seq 1 60); do grep -q 'Accepting HTTP Socket connections' "$WORK/squid-logs/cache.log" 2>/dev/null && break; sleep 0.5; done
-grep -q 'Accepting HTTP Socket connections' "$WORK/squid-logs/cache.log" 2>/dev/null || { cat "$WORK/squid-logs/cache.log" >&2 || true; "$RUNTIME" logs "$TAG-squid" >&2; fail "Squid did not start listening"; }
+for _ in $(seq 1 60); do squid_log cache.log | grep 'Accepting HTTP Socket connections' > /dev/null && break; sleep 0.5; done
+squid_log cache.log | grep 'Accepting HTTP Socket connections' > /dev/null || { squid_log cache.log >&2 || true; "$RUNTIME" logs "$TAG-squid" >&2; fail "Squid did not start listening"; }
 
 got="$(scan_through "$(proxy_url scanent "$PROXY_PASSWORD")" "$WORK/tls/ca.pem")"
-[ "$got" = "$COMPLETE" ] || { cat "$WORK/scan.log" >&2; cat "$WORK/squid-logs/access.log" >&2; fail "through Squid with its credentials the scan read '$got'"; }
-grep -E "TCP_TUNNEL/200 .* CONNECT $MCP_HOST:443 scanent " "$WORK/squid-logs/access.log" > /dev/null \
-    || { cat "$WORK/squid-logs/access.log" >&2; fail "Squid logged no authenticated tunnel to $MCP_HOST"; }
+[ "$got" = "$COMPLETE" ] || { cat "$WORK/scan.log" >&2; squid_log access.log >&2; fail "through Squid with its credentials the scan read '$got'"; }
+squid_log access.log | grep -E "TCP_TUNNEL/200 .* CONNECT $MCP_HOST:443 scanent " > /dev/null \
+    || { squid_log access.log >&2; fail "Squid logged no authenticated tunnel to $MCP_HOST"; }
 asked_of_server
 [ "$ASKED" = "message initialize;message notifications/initialized;message tools/list;" ] || fail "the server was asked: $ASKED"
 echo "ok   through Squid, authenticated as scanent: the mcp source is COMPLETE with both tools"
@@ -205,8 +208,8 @@ echo "ok   through Squid, authenticated as scanent: the mcp source is COMPLETE w
 echo "== 2. Squid with the wrong password"
 got="$(scan_through "$(proxy_url scanent "not-$PROXY_PASSWORD")" "$WORK/tls/ca.pem")"
 case "$got" in INCOMPLETE\ *\ -) ;; *) fail "with the wrong password the scan read '$got', not INCOMPLETE with no tool" ;; esac
-grep -E "TCP_DENIED/407 .* CONNECT $MCP_HOST:443" "$WORK/squid-logs/access.log" > /dev/null \
-    || { cat "$WORK/squid-logs/access.log" >&2; fail "Squid did not log the 407"; }
+squid_log access.log | grep -E "TCP_DENIED/407 .* CONNECT $MCP_HOST:443" > /dev/null \
+    || { squid_log access.log >&2; fail "Squid did not log the 407"; }
 echo "ok   with the wrong password Squid answered 407 and the source is $got"
 "$RUNTIME" rm -f "$TAG-squid" > /dev/null
 
@@ -247,7 +250,7 @@ echo "== 6. Squid, the machine unable to resolve the server's name"
 "$RUNTIME" run -d --name "$TAG-squid" --network "$OUTER" -v "$WORK/squid:/etc/squid-smoke:ro" -v "$WORK/squid-logs:/logs" \
     --entrypoint squid "$SQUID_IMAGE" -N -f /etc/squid-smoke/squid.conf > /dev/null || fail "Squid did not start again"
 "$RUNTIME" network connect "$INNER" "$TAG-squid" || fail "Squid could not join the scanner's network again"
-for _ in $(seq 1 60); do [ "$(grep -c 'Accepting HTTP Socket connections' "$WORK/squid-logs/cache.log")" -ge 2 ] && break; sleep 0.5; done
+for _ in $(seq 1 60); do [ "$(squid_log cache.log | grep -c 'Accepting HTTP Socket connections')" -ge 2 ] && break; sleep 0.5; done
 got="$(scan_through "$(proxy_url scanent "$PROXY_PASSWORD")" "$WORK/tls/ca.pem" unresolved)"
 [ "$got" = "INCOMPLETE UNREACHABLE -" ] || { cat "$WORK/scan.log" >&2; fail "with no resolver the scan read '$got', not INCOMPLETE UNREACHABLE"; }
 grep -q '"detail":"the configured host did not resolve"' "$WORK/scan.log" || { cat "$WORK/scan.log" >&2; fail "the scan did not say the host did not resolve"; }
