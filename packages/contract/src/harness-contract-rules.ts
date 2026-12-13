@@ -56,12 +56,29 @@ export const HARNESS_CONTRACT_V4 = 'inflect-agent-harness/4';
  */
 export const HARNESS_CONTRACT_V5 = 'inflect-agent-harness/5';
 
+/**
+ * `/4` plus two source kinds, and nothing else: `agent365`, the agents a
+ * Microsoft 365 tenant's Agent 365 catalogue lists (Copilot packages), and
+ * `entra-agent-id`, the Entra agent identities (service principals of type
+ * ServiceIdentity) a directory holds. A new id rather than a widened `/4`,
+ * because the source kinds are a closed list on the wire: a `/4` verifier
+ * refuses a report naming either, and a `/2`-`/5` report naming one is still
+ * refused here. Ed25519 alone. The scanner writes it only when a report
+ * carries one of the two kinds, and `/4` otherwise.
+ */
+export const HARNESS_CONTRACT_V6 = 'inflect-agent-harness/6';
+
+/** `/6`, signed with the hybrid suite `ed25519+ml-dsa-65`: `/6`'s body, member for member. */
+export const HARNESS_CONTRACT_V7 = 'inflect-agent-harness/7';
+
 /** Every id the verifier accepts. `/1` is retired and is not among them. */
 export const HARNESS_CONTRACT_IDS = [
     HARNESS_CONTRACT_V2,
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
     HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_V6,
+    HARNESS_CONTRACT_V7,
 ] as const;
 
 /**
@@ -79,6 +96,8 @@ export const HARNESS_CONTRACT_SUITE: Readonly<Record<(typeof HARNESS_CONTRACT_ID
         [HARNESS_CONTRACT_V3]: 'ed25519',
         [HARNESS_CONTRACT_V4]: 'ed25519',
         [HARNESS_CONTRACT_V5]: 'ed25519+ml-dsa-65',
+        [HARNESS_CONTRACT_V6]: 'ed25519',
+        [HARNESS_CONTRACT_V7]: 'ed25519+ml-dsa-65',
     });
 
 /**
@@ -126,13 +145,24 @@ export const SOURCE_KINDS_V2 = [
 export const SOURCE_KINDS_V3 = [...SOURCE_KINDS_V2, 'gcp-sa'] as const;
 
 /**
+ * `/6`'s kinds: `/3`'s, `agent365` (a Microsoft 365 tenant's Agent 365
+ * catalogue of agents) and `entra-agent-id` (a directory's Entra agent
+ * identities). Each has its own completeness, so a tenant without an Agent 365
+ * licence still gets a complete read of its agent identities.
+ */
+export const SOURCE_KINDS_V6 = [...SOURCE_KINDS_V3, 'agent365', 'entra-agent-id'] as const;
+
+/** The kinds only `/6` and `/7` can carry: a report naming one is written under those ids. */
+export const SOURCE_KINDS_ADDED_IN_V6 = ['agent365', 'entra-agent-id'] as const;
+
+/**
  * Every source kind a report this verifier accepts can carry, which is also
  * every kind a stored scan can hold, `/1` and `/2` scans included. Stored scans
  * are re-read against it, and an estate may declare exactly these (the
  * database CHECKs the same list). Here rather than in the contract so the
  * estate form, a client component, can offer the same list.
  */
-export const SOURCE_KINDS = SOURCE_KINDS_V3;
+export const SOURCE_KINDS = SOURCE_KINDS_V6;
 
 /**
  * Shapes that are a secret wherever they appear, including inside something

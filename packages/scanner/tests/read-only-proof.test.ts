@@ -352,7 +352,14 @@ describe('exhaustiveness', () => {
         const unsent: string[] = [];
         for (const auth of SCANNER_SURFACE.authenticates) {
             // Entra and Key Vault share one endpoint template; each row uses it for its own product.
-            const rows = auth.product === 'entra' ? ['entra-sp'] : auth.product === 'entra-integrations' ? ['entra-integrations'] : auth.product === 'azure-key-vault' ? ['vault'] : ['gcp-sa'];
+            const rows =
+                auth.product === 'entra'
+                    ? ['entra-sp']
+                    : auth.product === 'entra-integrations' || auth.product === 'agent365' || auth.product === 'entra-agent-id'
+                      ? [auth.product]
+                      : auth.product === 'azure-key-vault'
+                        ? ['vault']
+                        : ['gcp-sa'];
             const sent = seen.some(({ row, request, cls }) => rows.includes(row) && cls === 'TOKEN_EXCHANGE' && request.origin === auth.origin && matchesTemplate(auth.path, request.pathname));
             if (!sent) unsent.push(`${auth.product} token exchange`);
         }

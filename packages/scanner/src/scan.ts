@@ -15,7 +15,7 @@
  */
 import { createPublicKey, randomBytes } from 'crypto';
 
-import { parseReportSigningKeys, SOURCE_KINDS_V3, type HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
+import { parseReportSigningKeys, SOURCE_KINDS_V6 } from '@rodnapamet/scanent-contract/harness-contract';
 import type { IntegrationsReportBody } from '@rodnapamet/scanent-contract/integrations-contract';
 
 import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-findings';
@@ -28,7 +28,7 @@ import { buildIntegrationsReportBody, signIntegrationsReport } from './integrati
 import type { IntegrationsSource, IntegrationsSourceRead } from './integrations-source';
 import type { ScannerLog } from './log';
 import { postAgentRulesReport, postIntegrationsReport, postReport, type AgentRulesPostResult, type IntegrationsPostResult, type PostResult } from './post';
-import { buildReportBody, signReport, type ScannerSigningKeys } from './report';
+import { buildReportBody, signReport, type ScannerReportBody, type ScannerSigningKeys } from './report';
 import { isAgentSourceKind } from './scanners';
 import type { SourceNote } from '@scanent/report/results/types';
 import type { AgentRulesReportBody } from '@rodnapamet/scanent-contract/agent-rules-contract';
@@ -43,7 +43,9 @@ import {
     type SourceRead,
 } from './source';
 import { azureKeyVaultSource } from './sources/azure-key-vault';
+import { agent365Source } from './sources/agent365';
 import { entraSource } from './sources/entra';
+import { entraAgentIdentitySource } from './sources/entra-agent-identities';
 import { entraIntegrationsSource } from './sources/entra-integrations';
 import { githubIntegrationsSource } from './sources/github-integrations';
 import { oktaIntegrationsSource } from './sources/okta-integrations';
@@ -229,6 +231,10 @@ export function buildSources(
             sources.push(githubActionsSource({ repositories: s.repositories, token: secret.trim() }));
         } else if (s.kind === 'gcp-sa') {
             sources.push(gcpServiceAccountSource({ projects: s.projects, keyJson: secret.trim() }));
+        } else if (s.kind === 'agent365') {
+            sources.push(agent365Source({ directoryId: s.directoryId, clientId: s.clientId, clientSecret: secret.trim() }));
+        } else if (s.kind === 'entra-agent-id') {
+            sources.push(entraAgentIdentitySource({ directoryId: s.directoryId, clientId: s.clientId, clientSecret: secret.trim() }));
         } else if (s.kind === 'runtime') {
             sources.push(
                 langSmithSource({
@@ -314,7 +320,7 @@ export interface AgentRulesScan {
 /** The agent scanner's part of one run: its signed report, its body, and the sources' own words about a read that stopped. */
 export interface AgentScan {
     readonly raw: string;
-    readonly body: HarnessReportBodyV4;
+    readonly body: ScannerReportBody;
     readonly sourceNotes: readonly SourceNote[];
     /**
      * The name the estate gives each principal, by `discoveredId` (#92): for
@@ -341,7 +347,7 @@ export function observedSummariesOf(reads: readonly SourceRead[]): ReadonlyMap<s
 
 function firstObservedOf(reads: readonly SourceRead[], pick: (o: SourceRead['observations'][number]) => string | undefined): ReadonlyMap<string, string> {
     const found = new Map<string, string>();
-    const ordered = [...reads].sort((a, b) => SOURCE_KINDS_V3.indexOf(a.kind) - SOURCE_KINDS_V3.indexOf(b.kind));
+    const ordered = [...reads].sort((a, b) => SOURCE_KINDS_V6.indexOf(a.kind) - SOURCE_KINDS_V6.indexOf(b.kind));
     for (const read of ordered) {
         for (const o of read.observations) {
             const value = pick(o);
@@ -603,7 +609,7 @@ export function inflectTargets(config: ScannerConfig, env: Env): InflectTargets 
 export async function postSignedReport(
     deps: Pick<ScanDeps, 'fetchImpl' | 'log'>,
     target: IngestTarget,
-    scan: { readonly raw: string; readonly body: HarnessReportBodyV4 },
+    scan: { readonly raw: string; readonly body: ScannerReportBody },
 ): Promise<PostResult> {
     const result = await postReport({
         baseUrl: target.inflect.baseUrl,

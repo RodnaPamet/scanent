@@ -59,9 +59,10 @@
  * A principal no register row is linked to, and that shows no sign of running a
  * model, is an UNREGISTERED AUTOMATED IDENTITY: a service account, a build
  * workflow holding a credential, a directory application. The signs are the
- * five in `MODEL_SIGNS` and no others: it was found in agent code, in a
- * tracing system or on an MCP server, or its report lists a tool or a model
- * endpoint. THE NAME OF A CREDENTIAL IS NOT A SIGN: a secret called after a
+ * six in `MODEL_SIGNS` and no others: it was found in agent code, in a
+ * tracing system or on an MCP server, a directory lists it as an agent (an
+ * Agent 365 catalogue entry, an Entra agent identity), or its report lists a
+ * tool or a model endpoint. THE NAME OF A CREDENTIAL IS NOT A SIGN: a secret called after a
  * model provider is a guess about what holds it.
  *
  * Such a principal has ONE finding, UNREGISTERED_IDENTITY (MEDIUM,
@@ -402,11 +403,26 @@ const LADDER_REACH: Record<StoredReach, HarnessReach | 'unknown'> = {
 /**
  * What a scan read that suggests a principal runs a model: it was found in
  * agent code, in a tracing system or on an MCP server, or its report lists a
- * tool or a model endpoint. A credential's NAME is not one: a secret called
- * after a model provider is a guess about what holds it. Five, in this order;
- * a sixth is a decision about what counts as evidence, not a detail.
+ * tool or a model endpoint, or a directory lists it as an agent. A credential's
+ * NAME is not one: a secret called after a model provider is a guess about
+ * what holds it. Six, in this order; a seventh is a decision about what counts
+ * as evidence, not a detail.
+ *
+ * The sixth, `LISTED_AS_AN_AGENT` (scanent #128): a principal found through
+ * `agent365` (Microsoft's own catalogue of agents) or `entra-agent-id` (an
+ * identity Entra created for an agent) is one the directory itself records as
+ * an agent, which is evidence that a model runs as it rather than a guess, so
+ * an unregistered one is a shadow agent, not an unregistered identity. It is
+ * last so the order of the first five, which stored scans carry, does not move.
  */
-export const MODEL_SIGNS = ['FOUND_IN_CODE', 'FOUND_IN_RUNTIME', 'FOUND_ON_MCP_SERVER', 'LISTS_A_TOOL', 'LISTS_A_MODEL'] as const;
+export const MODEL_SIGNS = [
+    'FOUND_IN_CODE',
+    'FOUND_IN_RUNTIME',
+    'FOUND_ON_MCP_SERVER',
+    'LISTS_A_TOOL',
+    'LISTS_A_MODEL',
+    'LISTED_AS_AN_AGENT',
+] as const;
 export type ModelSign = (typeof MODEL_SIGNS)[number];
 
 /** How many unpinned tools a finding names before it stops listing. */
@@ -470,6 +486,7 @@ export function modelSignsOf(agent: Pick<PlannedAgent, 'discoveredVia' | 'tools'
     if (via.includes('mcp')) signs.push('FOUND_ON_MCP_SERVER');
     if (agent.tools.length > 0) signs.push('LISTS_A_TOOL');
     if (agent.models !== null && agent.models.length > 0) signs.push('LISTS_A_MODEL');
+    if (via.includes('agent365') || via.includes('entra-agent-id')) signs.push('LISTED_AS_AN_AGENT');
     return signs;
 }
 
@@ -668,10 +685,14 @@ export function toolEvidenceSourcesOf(
  *   code              an agent definition, and the credential references it reads
  *   gcp-sa            a service account, and the user-managed keys it holds
  *
- * Exactly one kind is not: `mcp`. A scanner sends an MCP server `initialize`
- * and `tools/list` and nothing else (no tool is ever called), and neither answer
+ * Three kinds are not. `mcp`: a scanner sends an MCP server `initialize` and
+ * `tools/list` and nothing else (no tool is ever called), and neither answer
  * names a caller or holds a credential: an `mcp` read reports servers and the
- * tools they serve, never who binds what.
+ * tools they serve, never who binds what. `agent365`: a catalogue entry names
+ * an agent and the identity it runs as, never a credential. `entra-agent-id`:
+ * an agent identity holds no credential of its own (it signs in through its
+ * blueprint), and the read reports none. An incomplete read of any of the three
+ * cannot be hiding the agent a credential is bound to, so it holds nothing back.
  */
 export const IDENTITY_BEARING_SOURCE: Readonly<Record<HarnessSourceKind, boolean>> = Object.freeze({
     'entra-sp': true,
@@ -683,6 +704,8 @@ export const IDENTITY_BEARING_SOURCE: Readonly<Record<HarnessSourceKind, boolean
     'inflect-register': true,
     code: true,
     'gcp-sa': true,
+    agent365: false,
+    'entra-agent-id': false,
 });
 
 /** Is this source kind identity-bearing? A kind the table does not name is — the side that opens nothing. */

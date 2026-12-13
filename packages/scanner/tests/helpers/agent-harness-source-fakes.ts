@@ -31,6 +31,9 @@ export const OKTA_ORG = 'https://acme.okta.com';
 export const OKTA_TOKEN_VALUE = 'fake-okta-ssws-token-value-4a';
 export const AZURE_TENANT = 'contoso.onmicrosoft.com';
 export const AZURE_CLIENT_ID = '11111111-2222-3333-4444-555555555555';
+/** The Agent 365 sources' own applications in the fake directory, so a test can tell their token exchanges apart. Same secret. */
+export const AGENT365_CLIENT_ID = '11111111-2222-3333-4444-000000000365';
+export const AGENT_IDENTITY_CLIENT_ID = '11111111-2222-3333-4444-000000000128';
 export const AZURE_CLIENT_SECRET_VALUE = 'fake-azure-client-secret-value-4a';
 export const AZURE_ACCESS_TOKEN_VALUE = 'fake-azure-access-token-value-4a';
 export const VAULT = 'https://acme-agents.vault.azure.net';
@@ -296,7 +299,18 @@ export interface GraphFixture {
     appRoleAssignments?: Record<string, unknown[][]>;
     /** `/beta/reports/servicePrincipalSignInActivities`, page by page. Absent: none. */
     signInActivities?: unknown[][];
+    /** `/v1.0/copilot/admin/catalog/packages` (Agent 365), page by page. Absent: none. */
+    agentPackages?: unknown[][];
+    /** `/beta/servicePrincipals/microsoft.graph.agentIdentity`, page by page. Absent: none. */
+    agentIdentities?: unknown[][];
 }
+
+/** The fixture's enabled Entra agent identity, which an Agent 365 package runs as. */
+export const AGENT_IDENTITY_OBJECT_ID = 'a0000001-0000-4000-8000-000000000128';
+/** A disabled agent identity: counted, and reported as nothing. */
+export const DISABLED_AGENT_IDENTITY_OBJECT_ID = 'a0000002-0000-4000-8000-000000000128';
+/** A catalogue package that names no agent identity. */
+export const AGENT_PACKAGE_WITHOUT_IDENTITY = 'P_7f1e2d3c-4b5a-4968-8776-655443322110';
 
 const user = (id: string) => ({ '@odata.type': '#microsoft.graph.user', id, userPrincipalName: 'someone@contoso.example' });
 
@@ -467,6 +481,58 @@ export function graphFixture(): GraphFixture {
                 signInActivity('00000003-0000-0000-c000-000000000000', '2026-10-18T23:59:00Z'),
             ],
             [signInActivity('e0000006-0000-4000-8000-000000003686', '2026-03-02T11:00:00Z')],
+        ],
+        // Agent 365: a custom agent that runs as the enabled agent identity, and a blocked agent of another
+        // publisher's that names none, over two pages. The owners member is Graph's and must never be read.
+        agentPackages: [
+            [
+                {
+                    id: 'P_2b3c4d5e-6f70-4182-9394-a5b6c7d8e9f0',
+                    displayName: 'Expense helper',
+                    type: 'custom',
+                    publisher: 'Contoso',
+                    isBlocked: false,
+                    availableTo: 'some',
+                    deployedTo: 'some',
+                    elementTypes: ['DeclarativeAgent'],
+                    platform: 'Microsoft 365',
+                    agentIdentityId: AGENT_IDENTITY_OBJECT_ID,
+                    owners: [user('7d1b0000-0000-4000-8000-00000000c0de')],
+                },
+            ],
+            [
+                {
+                    id: AGENT_PACKAGE_WITHOUT_IDENTITY,
+                    displayName: 'Travel booker',
+                    type: 'external',
+                    publisher: 'Fabrikam',
+                    isBlocked: true,
+                    availableTo: 'all',
+                    deployedTo: 'none',
+                    elementTypes: ['CustomEngineAgent'],
+                    platform: 'Microsoft 365',
+                },
+            ],
+        ],
+        // Agent identities, over two pages: the one the package runs as, and a disabled one.
+        agentIdentities: [
+            [
+                {
+                    id: AGENT_IDENTITY_OBJECT_ID,
+                    displayName: 'Expense helper',
+                    agentIdentityBlueprintId: 'b1000001-0000-4000-8000-000000000128',
+                    createdByAppId: 'b1000001-0000-4000-8000-000000000128',
+                    accountEnabled: true,
+                },
+            ],
+            [
+                {
+                    id: DISABLED_AGENT_IDENTITY_OBJECT_ID,
+                    displayName: 'Retired helper',
+                    agentIdentityBlueprintId: 'b1000001-0000-4000-8000-000000000128',
+                    accountEnabled: false,
+                },
+            ],
         ],
     };
 }
@@ -964,7 +1030,7 @@ export function createSourceFakes(opts: {
             const form = new URLSearchParams(String(body ?? ''));
             // The platform issues an application's token for this grant and no other.
             if (form.getAll('grant_type').join(',') !== 'client_credentials') return json({ error: 'unsupported_grant_type' }, 400);
-            if (form.get('client_id') !== AZURE_CLIENT_ID || form.get('client_secret') !== AZURE_CLIENT_SECRET_VALUE) {
+            if (![AZURE_CLIENT_ID, AGENT365_CLIENT_ID, AGENT_IDENTITY_CLIENT_ID].includes(form.get('client_id') ?? '') || form.get('client_secret') !== AZURE_CLIENT_SECRET_VALUE) {
                 return json({ error: 'invalid_client' }, 401);
             }
             // One token per audience, as the platform issues them: a Key Vault
@@ -1006,6 +1072,10 @@ export function createSourceFakes(opts: {
                             ? (graph.oauth2PermissionGrants ?? [[]])
                             : u.pathname === '/beta/reports/servicePrincipalSignInActivities'
                                 ? (graph.signInActivities ?? [[]])
+                                : u.pathname === '/v1.0/copilot/admin/catalog/packages'
+                                ? (graph.agentPackages ?? [[]])
+                                : u.pathname === '/beta/servicePrincipals/microsoft.graph.agentIdentity'
+                                ? (graph.agentIdentities ?? [[]])
                                 : assignments !== null && graph.servicePrincipals.flat().some((sp) => (sp as { id?: unknown }).id === assignments[1])
                                     ? (graph.appRoleAssignments?.[assignments[1]] ?? [[]])
                                     : null;

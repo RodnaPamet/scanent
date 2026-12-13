@@ -86,6 +86,8 @@ against fakes of the product's API.
 | `okta-app` | Okta service apps and API tokens | Implemented |
 | `vault` | Azure Key Vault secrets and certificates (metadata only) | Implemented |
 | `gcp-sa` | Google Cloud IAM service accounts and their keys | Implemented |
+| `agent365` | The agents a Microsoft Agent 365 catalogue lists | Implemented; not yet read from a live tenant |
+| `entra-agent-id` | Microsoft Entra agent identities | Implemented; not yet read from a live tenant |
 | `cicd` | GitHub Actions workflows and repository secrets (names only) | Implemented |
 | `runtime` | LangSmith tracing projects and deployments | Implemented |
 | `code` | LangChain, LangGraph and Claude Agent SDK agent definitions, and agents built directly on the Anthropic, OpenAI and Azure OpenAI, Google Gemini or AWS Bedrock SDK (a model call that is given tools), in Python, JavaScript and TypeScript | Implemented |

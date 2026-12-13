@@ -66,6 +66,18 @@ const SOURCE_DEFAULTS: Readonly<Record<Exclude<SourceAnswer['kind'], 'mcp' | 'co
         file: false,
         what: "GitHub integrations: an organisation owner's fine-grained token with the organisation permissions Administration: Read-only and Webhooks: Read-only.",
     },
+    agent365: {
+        envField: 'clientSecretEnv',
+        envName: DEFAULT_ENTRA_SECRET_ENV,
+        file: false,
+        what: 'Agent 365: client secret of the application holding CopilotPackages.Read.All. It may be the entra-sp application.',
+    },
+    'entra-agent-id': {
+        envField: 'clientSecretEnv',
+        envName: DEFAULT_ENTRA_SECRET_ENV,
+        file: false,
+        what: 'Entra agent identities: client secret of the application holding AgentIdentity.Read.All. It may be the entra-sp application.',
+    },
     'entra-integrations': {
         envField: 'clientSecretEnv',
         envName: 'ENTRA_INTEGRATIONS_CLIENT_SECRET',

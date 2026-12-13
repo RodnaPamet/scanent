@@ -809,6 +809,8 @@ const DOCTOR_KINDS: readonly ScannerSourceKind[] = [
     'code',
     'inflect-register',
     'gcp-sa',
+    'agent365',
+    'entra-agent-id',
     'entra-integrations',
     'okta-integrations',
     'github-integrations',

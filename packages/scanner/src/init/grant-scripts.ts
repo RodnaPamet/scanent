@@ -23,7 +23,9 @@
  *
  * Pure: these functions return text and read nothing.
  */
+import { AGENT365_REQUIRED_ROLE } from '../sources/agent365';
 import { ENTRA_REQUIRED_ROLE } from '../sources/entra';
+import { ENTRA_AGENT_IDENTITY_REQUIRED_ROLE } from '../sources/entra-agent-identities';
 import { ENTRA_INTEGRATIONS_REQUIRED_ROLES, ENTRA_SIGN_IN_ROLE } from '../sources/entra-integrations';
 import { OKTA_READ_ONLY_ROLE_TYPES } from '../sources/okta-roles';
 
@@ -39,7 +41,13 @@ export const GCP_DOCTOR_API = 'cloudresourcemanager.googleapis.com';
 export const OKTA_READ_ROLE = OKTA_READ_ONLY_ROLE_TYPES[0];
 
 /** The Graph application permissions one Azure group of sources needs, in a fixed order. */
-export function graphRolesFor(kinds: { readonly entraSp: boolean; readonly entraIntegrations: boolean; readonly signInActivity: boolean }): string[] {
+export function graphRolesFor(kinds: {
+    readonly entraSp: boolean;
+    readonly entraIntegrations: boolean;
+    readonly signInActivity: boolean;
+    readonly agent365?: boolean;
+    readonly entraAgentIdentities?: boolean;
+}): string[] {
     const roles: string[] = [];
     const add = (r: string) => {
         if (!roles.includes(r)) roles.push(r);
@@ -47,6 +55,8 @@ export function graphRolesFor(kinds: { readonly entraSp: boolean; readonly entra
     if (kinds.entraSp) add(ENTRA_REQUIRED_ROLE);
     if (kinds.entraIntegrations) for (const r of ENTRA_INTEGRATIONS_REQUIRED_ROLES) add(r);
     if (kinds.entraIntegrations && kinds.signInActivity) add(ENTRA_SIGN_IN_ROLE);
+    if (kinds.entraAgentIdentities === true) add(ENTRA_AGENT_IDENTITY_REQUIRED_ROLE);
+    if (kinds.agent365 === true) add(AGENT365_REQUIRED_ROLE);
     return roles;
 }
 

@@ -22,6 +22,8 @@ import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
 import { OKTA_READ_PATHS } from './sources/okta';
 import { OKTA_CURRENT_TOKEN_PATH, OKTA_USER_ROLES_PATH } from './sources/okta-roles';
 import { AZURE_KEY_VAULT_ARM_READ_PATHS, AZURE_KEY_VAULT_COLLECTIONS, AZURE_LOGIN_ORIGIN, AZURE_RESOURCE_MANAGER_ORIGIN } from './sources/azure-key-vault';
+import { AGENT365_READ_PATH } from './sources/agent365';
+import { ENTRA_AGENT_IDENTITY_READ_PATH } from './sources/entra-agent-identities';
 import { ENTRA_READ_PATHS, GRAPH_ORIGIN } from './sources/entra';
 import { ENTRA_INTEGRATIONS_READ_PATHS } from './sources/entra-integrations';
 import { GITHUB_INTEGRATIONS_READ_PATHS } from './sources/github-integrations';
@@ -153,6 +155,10 @@ export const SCANNER_SURFACE = {
         // Templates: `{owner}`, `{repo}` and `{file}` each stand for one path segment.
         { source: 'cicd', product: 'github-actions', method: 'GET', origin: GITHUB_API_ORIGIN, paths: [...GITHUB_READ_PATHS] },
         { source: 'gcp-sa', product: 'gcp-iam', method: 'GET', origin: GCP_IAM_ORIGIN, paths: [...GCP_READ_PATHS] },
+        // Microsoft Graph again, on the same origin as `entra-sp`: the Agent 365
+        // catalogue, and the cast to agent identities (beta only).
+        { source: 'agent365', product: 'agent365', method: 'GET', origin: GRAPH_ORIGIN, paths: [AGENT365_READ_PATH] },
+        { source: 'entra-agent-id', product: 'entra-agent-id', method: 'GET', origin: GRAPH_ORIGIN, paths: [ENTRA_AGENT_IDENTITY_READ_PATH] },
         {
             source: 'vault',
             product: 'azure-key-vault',
@@ -222,6 +228,9 @@ export const SCANNER_SURFACE = {
         { product: 'gcp-iam', method: 'POST', origin: GOOGLE_OAUTH_ORIGIN, path: GOOGLE_TOKEN_PATH, grant: JWT_BEARER_GRANT },
         // The integrations scanner's Entra reader asks the same endpoint for the same grant as `entra`.
         { product: 'entra-integrations', method: 'POST', origin: AZURE_LOGIN_ORIGIN, path: '/{directoryId}/oauth2/v2.0/token', grant: CLIENT_CREDENTIALS_GRANT },
+        // The two Agent 365 readers ask the same endpoint for the same grant as `entra`.
+        { product: 'agent365', method: 'POST', origin: AZURE_LOGIN_ORIGIN, path: '/{directoryId}/oauth2/v2.0/token', grant: CLIENT_CREDENTIALS_GRANT },
+        { product: 'entra-agent-id', method: 'POST', origin: AZURE_LOGIN_ORIGIN, path: '/{directoryId}/oauth2/v2.0/token', grant: CLIENT_CREDENTIALS_GRANT },
     ],
     // No request: the `code` source reads local files, and never runs them.
     // Declared all the same, so reading code shows in the manifest hash.

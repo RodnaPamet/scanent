@@ -143,6 +143,35 @@ const EntraSourceConfigSchema = z
     .strict();
 
 /**
+ * The agents a Microsoft 365 tenant's Agent 365 catalogue lists
+ * (`sources/agent365.ts`). The tenant is the Entra directory, named by its id;
+ * the application holds `CopilotPackages.Read.All` and nothing that writes, and
+ * may be the one `entra-sp` reads with, naming the same secret variable.
+ */
+const Agent365SourceConfigSchema = z
+    .object({
+        kind: z.literal('agent365'),
+        directoryId: guidString,
+        clientId: guidString,
+        clientSecretEnv: envName,
+    })
+    .strict();
+
+/**
+ * A directory's Entra agent identities (`sources/entra-agent-identities.ts`).
+ * The application holds `AgentIdentity.Read.All` and nothing that writes, and
+ * may be the one `entra-sp` reads with.
+ */
+const EntraAgentIdentitySourceConfigSchema = z
+    .object({
+        kind: z.literal('entra-agent-id'),
+        directoryId: guidString,
+        clientId: guidString,
+        clientSecretEnv: envName,
+    })
+    .strict();
+
+/**
  * The integrations scanner's Entra reader: what the directory has granted to
  * applications. Its own kind beside `entra-sp`, which may name the same
  * directory, client and secret variable: the agent scanner and the
@@ -419,6 +448,8 @@ export const SourceConfigSchema = z.discriminatedUnion('kind', [
     InflectRegisterSourceConfigSchema,
     GitHubActionsSourceConfigSchema,
     GcpServiceAccountSourceConfigSchema,
+    Agent365SourceConfigSchema,
+    EntraAgentIdentitySourceConfigSchema,
     EntraIntegrationsSourceConfigSchema,
     OktaIntegrationsSourceConfigSchema,
     GitHubIntegrationsSourceConfigSchema,
@@ -683,6 +714,10 @@ export function sourceCredentialEnv(source: Exclude<SourceConfig, { kind: 'code'
             return source.tokenEnv;
         case 'gcp-sa':
             return source.keyEnv;
+        case 'agent365':
+            return source.clientSecretEnv;
+        case 'entra-agent-id':
+            return source.clientSecretEnv;
         case 'entra-integrations':
             return source.clientSecretEnv;
         case 'okta-integrations':

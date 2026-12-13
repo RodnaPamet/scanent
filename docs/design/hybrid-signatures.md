@@ -47,7 +47,7 @@ A new id for every signed kind, each the earlier body under a new id:
 
 | Kind | Ed25519 ids | Hybrid id |
 |---|---|---|
-| Harness report | `inflect-agent-harness/2`, `/3`, `/4` | `inflect-agent-harness/5` (`/4`'s body) |
+| Harness report | `inflect-agent-harness/2`, `/3`, `/4`, `/6` | `inflect-agent-harness/5` (`/4`'s body), `/7` (`/6`'s body) |
 | Third-party applications | `scanent-integrations/1` | `scanent-integrations/2` |
 | Agent-surface rules | `scanent-agent-rules/1` | `scanent-agent-rules/2` |
 | Vulnerabilities | `scanent-vulnerabilities/1` | `scanent-vulnerabilities/2` |

@@ -97,6 +97,8 @@ describe('docs/network-and-permissions.md', () => {
             cicd: 'https://api.github.com',
             'gcp-sa': 'https://iam.googleapis.com',
             runtime: 'https://api.smith.langchain.com',
+            agent365: 'https://graph.microsoft.com',
+            'entra-agent-id': 'https://graph.microsoft.com',
             'entra-integrations': 'https://graph.microsoft.com',
             'okta-integrations': 'https://acme.okta.com',
             'github-integrations': 'https://api.github.com',

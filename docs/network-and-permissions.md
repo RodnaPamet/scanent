@@ -8,13 +8,13 @@ signed report, so it lists what the code can do and nothing else.
 
 Scanner `inflect-agent-harness-scanner`, version 0.28.0. One image holds 2 scanners, and this page lists the requests of all of them:
 
-- The agent scanner: report contract `inflect-agent-harness/4`, written as `report.signed.json`; source kinds `entra-sp`, `okta-app`, `vault`, `mcp`, `runtime`, `cicd`, `inflect-register`, `code`, `gcp-sa`.
+- The agent scanner: report contract `inflect-agent-harness/4`, written as `report.signed.json`; source kinds `entra-sp`, `okta-app`, `vault`, `mcp`, `runtime`, `cicd`, `inflect-register`, `code`, `gcp-sa`, `agent365`, `entra-agent-id`.
 - The integrations scanner: report contract `scanent-integrations/1`, written as `report.integrations.signed.json`; source kinds `entra-integrations`, `okta-integrations`, `github-integrations`.
 
 A run reads only the sources its configuration names, and writes one signed report for each scanner
 whose sources it names, all with the same key and the same scan id.
 
-Manifest hash: `sha256:395b999664ac7a1e27b3095af0dbea5e199543e0f817c416652cf12398448809`
+Manifest hash: `sha256:e3fe7625dddf12f141c0cdcc324e7e1eaebd43ac7cc19663cb822d4767fcebef`
 
 The hash is SHA-256 over the canonical JSON of the declared surface, every scanner's requests in one.
 A scanner that can reach anything this page does not list has a different hash, and every report it
@@ -44,6 +44,8 @@ To list the hosts one configuration reaches, run `scanent hosts --config <file>`
 | agents | `runtime` | `api.smith.langchain.com` or `eu.api.smith.langchain.com` (fixed, by the region you configure), or the self-hosted host you configure | none | A service key holding the workspace Viewer role |
 | agents | `mcp` | each MCP server you configure | none | Per server, a token that can list tools and nothing else; none when the server takes none |
 | agents | `code` | none | none | Read access to the listed directories for the user the scanner runs as |
+| agents | `agent365` | `graph.microsoft.com` (fixed) | `login.microsoftonline.com` | Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence |
+| agents | `entra-agent-id` | `graph.microsoft.com` (fixed) | `login.microsoftonline.com` | Microsoft Graph application permission AgentIdentity.Read.All, with admin consent |
 | agents | `inflect-register` | the tenant you configure | the same tenant | An API key bound to the scanner agent with the admin:harness_ingest scope, plus mcp:read when the register is read |
 | integrations | `entra-integrations` | `graph.microsoft.com` (fixed) | `login.microsoftonline.com` | Microsoft Graph application permissions Application.Read.All and Directory.Read.All, with admin consent; AuditLog.Read.All as well only when readSignInActivity is set |
 | integrations | `okta-integrations` | the Okta org you configure, which must be on `*.okta.com` or `*.oktapreview.com` | none | An SSWS API token created by a user holding the Read-only Administrator role only. It may be the token the okta-app source uses |
@@ -51,7 +53,7 @@ To list the hosts one configuration reaches, run `scanent hosts --config <file>`
 
 ## The agent scanner
 
-Report contract `inflect-agent-harness/4`. The requests of its sources:
+Report contract `inflect-agent-harness/4`, or `inflect-agent-harness/6` when an Agent 365 source (`agent365`, `entra-agent-id`) is configured. The requests of its sources:
 
 ### Microsoft Entra ID (service principals and app registrations)
 
@@ -267,6 +269,56 @@ Source kind `code`. No network request at all.
 
 - Write access: mount the roots read-only
 
+### Microsoft Agent 365 (the agents its catalogue lists)
+
+Source kind `agent365`. Reads from: `graph.microsoft.com` (fixed).
+
+| Method | Path | What is kept |
+|---|---|---|
+| GET | `/v1.0/copilot/admin/catalog/packages` | The agents the Agent 365 catalogue lists: id, name, type, publisher, whether blocked, whom it is deployed to, and the id of the Entra agent identity it runs as. The name and the words built from the rest stay in the local files; the signed report carries the id only. The catalogue's owners are never read |
+
+Before reading, one token exchange: `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token`. See "Token exchanges".
+
+**Grant asked for.** Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence.
+
+**Must not be granted.**
+
+- CopilotPackages.ReadWrite.All
+- Any ReadWrite permission
+- Any delegated permission
+- Any directory role
+
+**Never requested.** The API offers these, and the scanner cannot make them:
+
+- `POST /v1.0/copilot/admin/catalog/packages/{id}/block`: blocks an agent.
+- `PATCH /v1.0/copilot/admin/catalog/packages/{id}`: changes an agent.
+- `GET /v1.0/copilot/admin/catalog/packages/{id}`: one package's details, owners included, are not read; the listing is.
+
+### Microsoft Entra agent identities
+
+Source kind `entra-agent-id`. Reads from: `graph.microsoft.com` (fixed).
+
+| Method | Path | What is kept |
+|---|---|---|
+| GET | `/beta/servicePrincipals/microsoft.graph.agentIdentity` | Entra agent identities: id, name, whether enabled, and whether a blueprint is named. The name stays in the local files; the signed report carries the id only. A beta listing of Microsoft Graph |
+
+Before reading, one token exchange: `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token`. See "Token exchanges".
+
+**Grant asked for.** Microsoft Graph application permission AgentIdentity.Read.All, with admin consent.
+
+**Must not be granted.**
+
+- AgentIdentity.ReadWrite.All
+- Any ReadWrite permission
+- Any delegated permission
+- Any directory role
+
+**Never requested.** The API offers these, and the scanner cannot make them:
+
+- `PATCH /beta/servicePrincipals/{id}`: changes or disables an agent identity.
+- `DELETE /beta/servicePrincipals/{id}`: deletes an agent identity.
+- `GET /beta/servicePrincipals/{id}/sponsors`: the people sponsoring an agent identity are not read.
+
 ### The register read
 
 Source kind `inflect-register`. Reads from: the tenant you configure, and only when this source is configured.
@@ -385,6 +437,8 @@ written or logged.
 | `entra` | `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token` | client credentials |
 | `gcp-iam` | `POST https://oauth2.googleapis.com/token` | JWT bearer (RFC 7523): an assertion signed with the service-account key |
 | `entra-integrations` | `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token` | client credentials |
+| `agent365` | `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token` | client credentials |
+| `entra-agent-id` | `POST https://login.microsoftonline.com/{directoryId}/oauth2/v2.0/token` | client credentials |
 
 ## The three posts
 

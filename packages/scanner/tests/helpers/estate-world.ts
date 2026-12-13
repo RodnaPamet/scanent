@@ -15,6 +15,8 @@
  */
 import type { FetchLike } from '../../src/http';
 import {
+    AGENT365_CLIENT_ID,
+    AGENT_IDENTITY_CLIENT_ID,
     AZURE_CLIENT_ID,
     AZURE_CLIENT_SECRET_VALUE,
     AZURE_TENANT,
@@ -370,6 +372,9 @@ export const ESTATE_SOURCES = {
     mcp: { kind: 'mcp', servers: [{ label: 'crm', url: MCP_CRM }, { label: 'tickets', url: MCP_TICKETS, readTokenEnv: 'MCP_TICKETS_TOKEN' }] },
     code: { kind: 'code', product: 'langchain', roots: [{ label: 'example', path: CODE_ROOT }] },
     'inflect-register': { kind: 'inflect-register' },
+    // Each with an application of its own in the same directory, so a test can tell the three Graph sources' exchanges apart.
+    agent365: { kind: 'agent365', directoryId: ENTRA_DIRECTORY_ID, clientId: AGENT365_CLIENT_ID, clientSecretEnv: 'ENTRA_CLIENT_SECRET' },
+    'entra-agent-id': { kind: 'entra-agent-id', directoryId: ENTRA_DIRECTORY_ID, clientId: AGENT_IDENTITY_CLIENT_ID, clientSecretEnv: 'ENTRA_CLIENT_SECRET' },
 } as const;
 
 /**

@@ -53,6 +53,11 @@
  * `report.pdf` and `manifest.json` carry new hashes in every scenario, and so
  * does `agents.csv` in the two estate scenarios (an H4 or H5 cell's word). Those
  * entries were replaced and nothing else: the signed reports are unchanged.
+ *
+ * A SIXTH. #128 adds a sixth sign of a model (a directory lists the principal
+ * as an agent), and the page's sentence on what an unregistered identity is
+ * names it, so every scenario's `summary.html` and `manifest.json` carry new
+ * hashes. Those sixteen entries were replaced and nothing else.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -68,14 +73,13 @@ jest.mock('crypto', () => {
     };
 });
 
-import type { HarnessReportBodyV4 } from '@rodnapamet/scanent-contract/harness-contract';
 import { loadInventoryFile } from '../src/inventory-file';
 import { parseScannerConfig, type ScannerConfig } from '../src/config';
 import { renderRunFiles, writeRun } from '../src/file-output';
 import { scoreScanLocally } from '../src/local-results';
 import { jsonLineLog } from '../src/log';
 import { previousRunOf } from '../src/previous-run';
-import { signReport } from '../src/report';
+import { signReport, type ScannerReportBody } from '../src/report';
 import { runScan, type ScanDeps } from '../src/scan';
 import { SCANNER_VERSION, scannerManifestHash } from '../src/scanner-surface';
 import { isAgentSourceKind } from '../src/scanners';
@@ -138,7 +142,11 @@ function estateDeps(failOkta: boolean) {
 }
 
 /** Every agent source of the fake estate, and no integrations source: what the recording was made with. */
-const everyAgentSource = Object.values(ESTATE_SOURCES);
+// The agent sources the recording was made with: the two Agent 365 sources (#128) came later, and a
+// report holding them speaks `/6`, which the 0.14.0 recording cannot.
+const everyAgentSource = Object.entries(ESTATE_SOURCES)
+    .filter(([kind]) => kind !== 'agent365' && kind !== 'entra-agent-id')
+    .map(([, source]) => source);
 // The fake estate's rows are the agent scanner's alone, so the scenarios are agents-only by construction.
 if (!everyAgentSource.every((s) => isAgentSourceKind(s.kind))) throw new Error('an estate row is not an agent source');
 
@@ -166,11 +174,11 @@ const recordedScannerOf = (raw: string): RecordedScanner => {
 };
 
 /** One scan, with the recorded manifest hash and version put back and the body signed again. */
-async function scanAt(s: Scenario, now: number, recorded: RecordedScanner | null): Promise<{ raw: string; body: HarnessReportBodyV4; sourceNotes: Parameters<typeof scoreScanLocally>[0]['sourceNotes'] }> {
+async function scanAt(s: Scenario, now: number, recorded: RecordedScanner | null): Promise<{ raw: string; body: ScannerReportBody; sourceNotes: Parameters<typeof scoreScanLocally>[0]['sourceNotes'] }> {
     const scan = await runScan(s.deps(s.config, now));
     expect(scan.body.scan.scanner.manifestHash).toBe(scannerManifestHash());
     if (recorded === null) return scan;
-    const body: HarnessReportBodyV4 = { ...scan.body, scan: { ...scan.body.scan, scanner: { ...scan.body.scan.scanner, ...recorded } } };
+    const body: ScannerReportBody = { ...scan.body, scan: { ...scan.body.scan, scanner: { ...scan.body.scan.scanner, ...recorded } } };
     return { raw: signReport(body, KEYS), body, sourceNotes: scan.sourceNotes };
 }
 

@@ -60,6 +60,8 @@ export function hostsFor(config: ScannerConfig): HostEntry[] {
         switch (s.kind) {
             case 'entra-sp':
             case 'entra-integrations':
+            case 'agent365':
+            case 'entra-agent-id':
                 add(AZURE_LOGIN_ORIGIN, s.kind, 'token', 'fixed');
                 add(GRAPH_ORIGIN, s.kind, 'read', 'fixed');
                 break;

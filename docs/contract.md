@@ -24,7 +24,7 @@ that accepts more is not reading this contract.
 
 ## Contract ids
 
-Five ids of the agent report have existed. A new id is a new strict schema
+Seven ids of the agent report have existed. A new id is a new strict schema
 beside the others, never a looser schema that reads several. The integrations
 scanner's report has ids of its own: see "The integrations contract".
 
@@ -34,8 +34,10 @@ scanner's report has ids of its own: see "The integrations contract".
 | `inflect-agent-harness/1` | Retired: refused as `SCHEMA` | The first contract |
 | `inflect-agent-harness/2` | Accepted | The `code` source kind, the `UNPARSEABLE` reason, `unboundCredentials[]`, a tool's optional `calls` and `windowDays`, an agent's optional `models[]` |
 | `inflect-agent-harness/3` | Accepted | The `gcp-sa` source kind, and nothing else |
-| `inflect-agent-harness/4` | Accepted; what scanent writes with one signing key | An agent's optional `paymentCapabilities[]`, and nothing else. See "Payment capabilities" |
+| `inflect-agent-harness/4` | Accepted; what scanent writes with one signing key when no Agent 365 source is configured | An agent's optional `paymentCapabilities[]`, and nothing else. See "Payment capabilities" |
 | `inflect-agent-harness/5` | Accepted; signed with the hybrid suite only | `/4`'s body, member for member, signed with `ed25519+ml-dsa-65`. See "The hybrid signature" |
+| `inflect-agent-harness/6` | Accepted; what scanent writes with one signing key when a report carries an Agent 365 source | The `agent365` and `entra-agent-id` source kinds, and nothing else |
+| `inflect-agent-harness/7` | Accepted; signed with the hybrid suite only | `/6`'s body, member for member, signed with `ed25519+ml-dsa-65` |
 <!-- /contract:ids -->
 
 The source kinds are a closed list on the wire, which is why `/3` is a new id
@@ -44,7 +46,11 @@ verifier refuses a `/3` report. `/4` is a new id for the same reason: a `/3`
 verifier refuses the new member, and a `/3` report that carries it is refused
 here. `/5` adds no member: its id says the report is signed with the hybrid
 suite, so a stored report attests how it was signed, and `/2` to `/4` are
-signed with Ed25519 alone. The id names itself with the product it was
+signed with Ed25519 alone. `/6` adds two source kinds, so it is a new id for
+the reason `/3` was, and `/7` is to `/6` what `/5` is to `/4`. scanent writes
+`/6` (or `/7`) only for a report that carries one of the two kinds, and `/4`
+(or `/5`) otherwise, so a reader on `/4` keeps reading every report that has
+no Agent 365 source. The id names itself with the product it was
 first written for; it is an identifier and is not changed.
 
 ## The body
@@ -87,6 +93,8 @@ Source kinds, by the id that carries them:
 | `inflect-register` | `/2` | The consumer's own agent register |
 | `code` | `/2` | Agent definitions read from source code |
 | `gcp-sa` | `/3` | A Google Cloud project's service accounts |
+| `agent365` | `/6` | The agents a Microsoft 365 tenant's Agent 365 catalogue lists |
+| `entra-agent-id` | `/6` | A Microsoft Entra directory's agent identities |
 <!-- /contract:source-kinds -->
 
 Why a source was not read in full:

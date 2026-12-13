@@ -37,6 +37,8 @@ administration screens, as listed further down this page.
 | LangSmith | `runtime` | A service key with the workspace Viewer role | `LANGSMITH_API_KEY` | 1 |
 | MCP servers | `mcp` | For each server, a token that can list the server's tools and do nothing else. None if the server needs none | `MCP_<LABEL>_TOKEN` | 1 |
 | Agent code in folders | `code` | Permission to read the folders. Nothing else | none | 1 |
+| Microsoft Agent 365 | `agent365` | The Microsoft Graph application permission `CopilotPackages.Read.All`, with admin consent. Your tenant needs a Microsoft Agent 365 licence | `ENTRA_CLIENT_SECRET` | 4 |
+| Microsoft Entra agent identities | `entra-agent-id` | The Microsoft Graph application permission `AgentIdentity.Read.All`, with admin consent | `ENTRA_CLIENT_SECRET` | 4 |
 | An Inflect tenant (optional) | `inflect-register` | An API key for the scanner with the scope `admin:harness_ingest`, plus `mcp:read` if the tenant's list of agents is read | `INFLECT_INGEST_KEY` | 1 |
 | Microsoft Entra ID, for integrations | `entra-integrations` | The Microsoft Graph application permissions `Application.Read.All` and `Directory.Read.All`, with admin consent; `AuditLog.Read.All` as well only to read when each application last signed in | `ENTRA_INTEGRATIONS_CLIENT_SECRET` | 5 |
 | Okta, for integrations | `okta-integrations` | An API token made by a user who holds the Read-only Administrator role and no other. It may be the token of the Okta row above | `OKTA_API_TOKEN` | 2 |
@@ -278,6 +280,62 @@ key.
    how.
 
 **Do not grant.** Permission to write to the folders.
+
+### Microsoft Agent 365
+
+**Looks at.** The agents your Microsoft Agent 365 catalogue lists: each one's
+id, name, type, publisher, whether it is blocked, whom it is deployed to, and
+the Entra agent identity it runs as. An agent that runs as an identity is
+reported once, under that identity, together with what the `entra-agent-id`
+row reads about it. Only the ids reach the report sent anywhere; the name and
+the other details stay in your local files.
+
+**Never asks for.** The catalogue's owners, or any one agent's details. It
+cannot block, change or remove an agent.
+
+Without a Microsoft Agent 365 licence, Microsoft refuses the read. The report
+then says this system could not be read in full, and the `entra-agent-id` row
+is still read on its own.
+
+**How to grant it.**
+
+1. Microsoft Entra admin centre: App registrations. Use the application the
+   Entra row reads with, or make a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application
+   permissions, `CopilotPackages.Read.All`.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none
+   yet.
+
+**Do not grant.** `CopilotPackages.ReadWrite.All`. Any permission whose name
+has ReadWrite. Any delegated permission. Any directory role.
+
+### Microsoft Entra agent identities
+
+**Looks at.** The agent identities in your directory: each one's id, name,
+whether it is enabled, and whether it names a blueprint. A disabled identity is
+left out. Only the id reaches the report sent anywhere; the name stays in your
+local files.
+
+**Never asks for.** Who sponsors an identity. It cannot change, disable or
+remove one.
+
+Microsoft serves agent identities only on its beta endpoint, which it may
+change. If the answer changes shape, the report says this system could not be
+read in full, never that there are no agent identities.
+
+**How to grant it.**
+
+1. Microsoft Entra admin centre: App registrations. Use the application the
+   Entra row reads with, or make a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application
+   permissions, `AgentIdentity.Read.All`.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none
+   yet.
+
+**Do not grant.** `AgentIdentity.ReadWrite.All`. Any permission whose name has
+ReadWrite. Any delegated permission. Any directory role.
 
 ### An Inflect tenant (optional)
 

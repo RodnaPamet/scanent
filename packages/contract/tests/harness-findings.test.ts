@@ -49,11 +49,15 @@ import {
 } from '../src/harness-findings';
 import {
     HARNESS_CONTRACT_V3,
+    HARNESS_CONTRACT_V6,
     SOURCE_KINDS,
+    SOURCE_KINDS_ADDED_IN_V6,
+    SOURCE_KINDS_V3,
     verifyAndParseHarnessReport,
     type HarnessReportBody,
     type HarnessReportBodyV2,
     type HarnessReportBodyV3,
+    type HarnessReportBodyV6,
 } from '../src/harness-contract';
 import { isHarnessCriterionId, type HarnessLevel } from '../src/harness-ladder';
 
@@ -579,7 +583,7 @@ describe('ORPHAN_CREDENTIAL is derived from unboundCredentials[], on positive ev
          * early. Under `/3`, so every kind the contract has can be the one that
          * stopped (`gcp-sa` is `/3`'s).
          */
-        const withIncomplete = (kind: (typeof SOURCE_KINDS)[number]): HarnessReportBodyV3 => {
+        const withIncomplete = (kind: (typeof SOURCE_KINDS_V3)[number]): HarnessReportBodyV3 => {
             const body: HarnessReportBodyV3 = { ...vault('COMPLETE'), contract: HARNESS_CONTRACT_V3 };
             const stopped = { kind, status: 'INCOMPLETE' as const, reason: 'TIME_BOX' as const, rows: 1 };
             body.population.sources = body.population.sources.some((s) => s.kind === kind)
@@ -602,7 +606,7 @@ describe('ORPHAN_CREDENTIAL is derived from unboundCredentials[], on positive ev
         });
 
         it('every identity-bearing kind holds it back when stopped early; mcp does not', () => {
-            for (const kind of SOURCE_KINDS) {
+            for (const kind of SOURCE_KINDS_V3) {
                 if (kind === 'vault') continue;
                 const expected = IDENTITY_BEARING_SOURCE[kind] ? [] : [VAULT_ORPHAN];
                 expect({ kind, orphans: orphans(planHarnessScan(withIncomplete(kind), prior())) }).toEqual({ kind, orphans: expected });
@@ -628,9 +632,13 @@ describe('ORPHAN_CREDENTIAL is derived from unboundCredentials[], on positive ev
             expect(resolvedOrphans(planHarnessScan(body, withOpen(VAULT_ORPHAN)))).toEqual([VAULT_ORPHAN]);
         });
 
-        it('the classification covers every source kind, and only mcp is not identity-bearing', () => {
+        it('the classification covers every source kind, and only mcp and the two that report no credential are not identity-bearing', () => {
             expect(Object.keys(IDENTITY_BEARING_SOURCE).sort()).toEqual([...SOURCE_KINDS].sort());
-            expect(Object.entries(IDENTITY_BEARING_SOURCE).filter(([, bearing]) => !bearing).map(([kind]) => kind)).toEqual(['mcp']);
+            expect(Object.entries(IDENTITY_BEARING_SOURCE).filter(([, bearing]) => !bearing).map(([kind]) => kind)).toEqual([
+                'mcp',
+                'agent365',
+                'entra-agent-id',
+            ]);
             expect(isIdentityBearingSource('mcp')).toBe(false);
             expect(isIdentityBearingSource('entra-sp')).toBe(true);
             // A kind the table does not name is treated as identity-bearing: the side that opens nothing.
@@ -750,12 +758,20 @@ describe('an unregistered identity is not a shadow agent (owner decisions, 2026-
     const SHADOW_REF = shadowRefOf(IDENTITY);
     const IDENTITY_REF = unregisteredIdentityRefOf(IDENTITY);
     const SHORTFALL_REF = shortfallRefOf(IDENTITY);
-    type Agent = HarnessReportBodyV2['agents'][number];
+    type Agent = HarnessReportBodyV6['agents'][number];
     const tool = { server: 'https://mcp.internal.example/crm', name: 'list_accounts', manifestHash: null, pinned: true, readOnlyHint: true };
 
-    /** `validV2CompleteReportBody` (every source COMPLETE, `code` among them) plus the principal. */
-    const body = (over: Partial<Agent> = {}, opts: { incomplete?: boolean } = {}): HarnessReportBodyV2 => {
-        const base = validV2CompleteReportBody();
+    /**
+     * `validV2CompleteReportBody` (every source COMPLETE, `code` among them)
+     * plus the principal, under `/6` when it is found by a kind only `/6` has.
+     */
+    const body = (over: Partial<Agent> = {}, opts: { incomplete?: boolean } = {}): HarnessReportBody => {
+        const base = validV2CompleteReportBody() as unknown as HarnessReportBodyV6;
+        const v6Kinds = (over.discoveredVia ?? []).filter((k) => (SOURCE_KINDS_ADDED_IN_V6 as readonly string[]).includes(k));
+        if (v6Kinds.length > 0) {
+            base.contract = HARNESS_CONTRACT_V6;
+            for (const kind of v6Kinds) base.population.sources.push({ kind, status: 'COMPLETE', rows: 1 });
+        }
         base.population.sources.push({ kind: 'runtime', status: 'COMPLETE', rows: 1 });
         if (opts.incomplete) {
             base.population.sources = base.population.sources.map((src) =>
@@ -787,8 +803,9 @@ describe('an unregistered identity is not a shadow agent (owner decisions, 2026-
         plan.resolve.filter((r) => r.endsWith(`:${IDENTITY}`)).sort();
     const onRecordAsAgent = prior({ onRecordAsAgent: new Set([IDENTITY]) });
 
-    it('the signs are the five the standalone scanner goes by, in its order, and the finding code is on the list', () => {
-        expect(MODEL_SIGNS).toEqual(['FOUND_IN_CODE', 'FOUND_IN_RUNTIME', 'FOUND_ON_MCP_SERVER', 'LISTS_A_TOOL', 'LISTS_A_MODEL']);
+    it('the signs are the six the standalone scanner goes by, in its order, and the finding code is on the list', () => {
+        // The sixth was added last (scanent #128), so the first five keep their order.
+        expect(MODEL_SIGNS).toEqual(['FOUND_IN_CODE', 'FOUND_IN_RUNTIME', 'FOUND_ON_MCP_SERVER', 'LISTS_A_TOOL', 'LISTS_A_MODEL', 'LISTED_AS_AN_AGENT']);
         expect(HARNESS_FINDING_CODES).toContain('UNREGISTERED_IDENTITY');
     });
 
@@ -826,6 +843,9 @@ describe('an unregistered identity is not a shadow agent (owner decisions, 2026-
         ['it was found on an MCP server', { discoveredVia: ['entra-sp', 'mcp'] }, ['FOUND_ON_MCP_SERVER']],
         ['it lists a tool', { tools: [tool] }, ['LISTS_A_TOOL']],
         ['it lists a model endpoint', { models: [{ endpoint: 'https://api.model.example', model: 'm-1' }] }, ['LISTS_A_MODEL']],
+        ['the Agent 365 catalogue lists it', { discoveredVia: ['agent365'] }, ['LISTED_AS_AN_AGENT']],
+        ['the directory holds it as an agent identity', { discoveredVia: ['entra-agent-id'] }, ['LISTED_AS_AN_AGENT']],
+        ['both list it, which is still one sign', { discoveredVia: ['agent365', 'entra-agent-id'] }, ['LISTED_AS_AN_AGENT']],
         ['it shows two signs', { discoveredVia: ['code'], tools: [tool] }, ['FOUND_IN_CODE', 'LISTS_A_TOOL']],
     ])('with a sign of a model it is a shadow agent, held to the bar: %s', (_label, over, signs) => {
         const plan = planHarnessScan(body(over), prior());
@@ -941,7 +961,7 @@ describe('an unregistered identity is not a shadow agent (owner decisions, 2026-
         // asserted finding is open, a resolved one is closed, and the next
         // scan's prior is read back off the open findings by the ingest's own
         // reader.
-        const run = (scans: readonly HarnessReportBodyV2[]) => {
+        const run = (scans: readonly HarnessReportBody[]) => {
             const status = new Map<string, 'OPEN' | 'CLOSED'>();
             const history: string[][] = [];
             for (const scan of scans) {

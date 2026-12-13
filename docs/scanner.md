@@ -6,8 +6,10 @@ Ed25519 key, and either prints it (`scan --dry-run`) or posts it unchanged to
 an Inflect tenant's ingest. The report's schema, the ladder its verdicts are
 scored on and the signature rule are `@rodnapamet/scanent-contract`
 (`packages/contract/src/harness-contract.ts` is the specification of record).
-The verifier accepts `/2`, `/3` and `/4`; `/3` adds the `gcp-sa` source kind,
-and `/4` an agent's `paymentCapabilities[]`. `/1` is retired.
+The verifier accepts `/2`, `/3`, `/4` and `/6`; `/3` adds the `gcp-sa` source
+kind, `/4` an agent's `paymentCapabilities[]`, and `/6` the `agent365` and
+`entra-agent-id` source kinds. A report is written under `/6` only when one of
+those two sources is configured, and under `/4` otherwise. `/1` is retired.
 
 This document was carried over from the scanner's README in the repository it
 was extracted from (see [EXTRACTION.md](EXTRACTION.md)) and rewritten to this
@@ -31,6 +33,8 @@ be read is reported `INCOMPLETE` with the contract's reason, never left out.
 | `runtime` | LangSmith | Tracing projects that called a tool in a bounded window, and deployments when the estate opts in, with each one's tools and their call counts. Aggregates only: no run is ever fetched | `GET /api/v1/sessions`; with `readDeployments`, `GET /v2/deployments` (`/api-host/v2/deployments` self-hosted) |
 | `cicd` | GitHub Actions | Each workflow file on each configured repository's default branch that holds a secret, whose run token may write, or that reaches secrets dynamically; its secrets and run token by reference. The repository's Actions secrets by name, and each one no workflow references, as unbound | `GET /repos/{owner}/{repo}`, `GET /repos/{owner}/{repo}/contents/.github/workflows`, `GET …/contents/.github/workflows/{file}`, `GET /repos/{owner}/{repo}/actions/secrets` on `api.github.com` |
 | `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never in the report its e-mail address, display name or description; the e-mail address is kept in the local files only, as the account's name in the estate. Never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
+| `entra-agent-id` | Entra agent identities | Each enabled agent identity in the directory, by its object id, under the same `entra:sp:` id the `entra-sp` source and the register use. No credential (an agent identity holds none of its own), no owner, no verdict. Its name stays in the local files | `POST` the client-credentials token exchange to `login.microsoftonline.com` for the Graph audience, then `GET /beta/servicePrincipals/microsoft.graph.agentIdentity` on `graph.microsoft.com` |
+| `agent365` | Microsoft Agent 365 | Each agent the tenant's Agent 365 catalogue lists: under its agent identity's `entra:sp:` id when it runs as one, so it is one agent with that identity, and `m365:package:<id>` otherwise. No credential, no owner, no verdict; the catalogue's `owners` member is never read. Its name and what its entry says stay in the local files | `POST` the client-credentials token exchange to `login.microsoftonline.com` for the Graph audience, then `GET /v1.0/copilot/admin/catalog/packages` on `graph.microsoft.com` |
 | `code` | LangChain and LangGraph, the Claude Agent SDK; the Anthropic, OpenAI and Azure OpenAI, Google Gemini and AWS Bedrock SDKs | Agent definitions in the Python, JavaScript and TypeScript files under the configured roots: each agent's tools, the model endpoints it calls and the credentials those reference, by reference; for an Agent SDK agent, the options that fail a ladder criterion. On a provider's own SDK an agent is a model call that is given tools | None. Local reads only (`lstat`, `readdir`, `readFile`) |
 
 ### Entra
@@ -68,6 +72,38 @@ from 0.22.0, is kept as the principal's name in the estate (`observedName`) in
 `results.json`, `agents.csv`, `inventory-starter.csv` and the page. It never
 enters the signed report, and a test holds it out. It is dropped when it is
 secret-shaped, and control characters become spaces.
+
+
+### Agent 365 and Entra agent identities
+
+Two sources read what Microsoft itself records as an agent, each with its own
+completeness, so a tenant without a Microsoft Agent 365 licence still gets a
+complete read of its agent identities.
+
+`entra-agent-id` lists the directory's agent identities: the service
+principals Entra creates for agents (type `ServiceIdentity`), each made from an
+agent identity blueprint. The `entra-sp` source keeps only managed identities
+and applications, so the two never report the same principal. A disabled
+identity is counted and reported as nothing. Inflect names the identities it
+creates `Inflect: <name> (<id>)`; that is text an administrator can write, so
+it links nothing: the register links through its own record. The listing is on
+Graph's beta endpoint only, which Microsoft may change; an answer of another
+shape is a torn listing, never "no agent identities".
+
+`agent365` lists the Agent 365 catalogue
+(`GET /v1.0/copilot/admin/catalog/packages`, with no element-type filter, so
+only titles that contain an agent). A package that names an agent identity is
+reported under that identity's `entra:sp:` id, so the package and the identity
+are one agent found through both; one that names none is
+`m365:package:<packageId>`. A blocked package is still reported, and its
+summary says it is blocked. Graph refuses the read for a tenant without the
+licence, or an app without `CopilotPackages.Read.All`: the source is then
+INCOMPLETE (`AUTH_FAILED`) and its detail names both.
+
+Neither source reports a credential, an owner or a verdict, so neither is
+identity-bearing for `ORPHAN_CREDENTIAL`: an incomplete read of either holds
+back no credential finding. Being found through either is a sign of a model
+(`LISTED_AS_AN_AGENT`), the sixth in `MODEL_SIGNS`.
 
 ### MCP
 
@@ -1574,7 +1610,7 @@ through a write check that `doctor` makes and a scan never does:
 
 | Source | What shows it | Result |
 |---|---|---|
-| `entra-sp` | The access token's `roles` claim lists the application permissions | `PASS` naming the roles when none writes; `WARN` naming each role that does (`ReadWrite`, `Write`, `FullControl`, `Manage`, `AccessAsUser`) |
+| `entra-sp`, `agent365`, `entra-agent-id` | The access token's `roles` claim lists the application permissions | `PASS` naming the roles when none writes; `WARN` naming each role that does (`ReadWrite`, `Write`, `FullControl`, `Manage`, `AccessAsUser`) |
 | `cicd` | GitHub's `X-OAuth-Scopes` header lists a classic token's scopes | `WARN` for `repo`, `public_repo`, `workflow`, `delete_repo`, `admin:…` or `write:…`; `PASS` naming the scopes otherwise. A fine-grained or installation token gets no such header: `not observable` |
 | `okta-app`, `okta-integrations` | The administrator roles of the token's user: `GET /api/v1/api-tokens/current` names the user, `GET /api/v1/users/{userId}/roles` lists the roles | `PASS` when every role reads only (Read-only Administrator, Report Administrator); `WARN` naming each standard role that writes. A custom or unknown role, a refused read or an empty list: `not observable` |
 | `vault` | For each vault named in `vaultResourceIds`, Azure Resource Manager: the vault (RBAC or access policies) and the application's own effective permissions on it | `WARN` naming each write action held (a role able to change the vault, its access policies, role assignments, secrets, certificates or keys, or an access policy that writes); `PASS` when none is held. A vault with no resource id, an access-policy vault with a policy for another object (it may be a group), or a refused read: `not observable` |
@@ -1681,6 +1717,7 @@ checks `doctor` makes (purpose `preflight`), which a scan never contacts.
 | Source | Hosts |
 |---|---|
 | `entra-sp` | `login.microsoftonline.com`, `graph.microsoft.com` |
+| `agent365`, `entra-agent-id` | `login.microsoftonline.com`, `graph.microsoft.com` |
 | `vault` | `login.microsoftonline.com`, each vault's host; `management.azure.com` for `doctor` when `vaultResourceIds` is set |
 | `okta-app` | The org's host |
 | `cicd` | `api.github.com` |
@@ -1879,6 +1916,17 @@ optional `observedSummary` per agent; the signed reports are unchanged.
 a fixed set of files, or reads `agents.csv` by column position, needs both.
 The Entra source's service principal listing now selects `displayName` too;
 the request, the host and the permissions are unchanged.
+
+**A report with an Agent 365 source is written under `inflect-agent-harness/6`, from 0.29.0.**
+A configuration that names `agent365` or `entra-agent-id` produces a `/6`
+report, or `/7` signed with both keys. A consumer that accepts only `/2` to
+`/5` refuses it as `SCHEMA`; the reference verifier in
+`@rodnapamet/scanent-contract` 0.29.0 accepts it. A configuration that names
+neither is unchanged and still writes `/4` (or `/5`). An agent found through
+either source shows a sign of a model (`LISTED_AS_AN_AGENT`), so an
+unregistered one is a shadow agent, not an unregistered identity. No host is
+added; each source needs one more Graph application permission
+(`CopilotPackages.Read.All`, `AgentIdentity.Read.All`).
 
 **`doctor` reaches two more hosts, from 0.21.0.** Its write checks ask
 `management.azure.com` (a vault source with `vaultResourceIds`) and

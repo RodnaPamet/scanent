@@ -506,9 +506,9 @@ describe('6. hosts and init', () => {
     });
 
     it('init at the prompts, beside an agent source: posting the integrations report is a choice, and its key is not the agent key', async () => {
-        // entra-sp with its integrations source read by the same application; the rest of the kinds declined.
+        // entra-sp with its integrations source read by the same application, neither Agent 365 source; the rest of the kinds declined.
         const lines = (post: string[]) => [
-            'acme-prod', 'y', DIRECTORY, CLIENT, 'y', 'y', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '',
+            'acme-prod', 'y', DIRECTORY, CLIENT, 'y', 'y', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '',
             'y', 'https://tenant.example.com', 'acme', 'agt_scanner_acme', 'n', ...post,
         ];
         const declined = await collectAnswers(script(lines(['n'])).io);
