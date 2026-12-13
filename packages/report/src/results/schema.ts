@@ -212,6 +212,8 @@ const conclusions = {
     unknownPermissions: z.array(ApplicationPermissionSchema),
     usage: z.enum(['USED', 'UNUSED', 'NOT_CONCLUDED']),
     displayName: z.string().min(1).max(256).nullable(),
+    // Added with the list of vendor AI applications (#133), and optional: a file written before it carries none.
+    aiAgent: z.object({ vendor: z.string().min(1).max(64), product: z.string().min(1).max(64) }).strict().nullable().optional(),
 };
 
 const EntraApplicationSchema = z
@@ -400,7 +402,18 @@ export const LocalIntegrationsResultsSchema: z.ZodType<LocalIntegrationsResults>
         ),
         unknownPermissions: z.array(z.object({ via: z.enum(PERMISSION_VIAS), resourceAppId: guid.nullable(), name: z.string().min(1).max(256) }).strict()),
         webhooks: z.object({ read: z.boolean(), hooks: z.array(WebhookSchema) }).strict().nullable(),
-        counts: z.object({ applications: count, highPrivilege: count, unverifiedPublisher: count, noOwner: count, unused: count }).strict(),
+        counts: z
+            .object({
+                applications: count,
+                highPrivilege: count,
+                unverifiedPublisher: count,
+                noOwner: count,
+                unused: count,
+                aiAgents: count.optional(),
+                aiAgentsHighPrivilege: count.optional(),
+            })
+            .strict(),
+        aiAgentList: z.object({ version: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), entries: count }).strict().optional(),
     })
     .strict()
     .superRefine((r, ctx) => {
@@ -416,6 +429,16 @@ export const LocalIntegrationsResultsSchema: z.ZodType<LocalIntegrationsResults>
             c.unused !== by('INTEGRATION_UNUSED')
         ) {
             ctx.addIssue({ code: 'custom', message: 'the counts are the applications and findings listed', path: ['counts'] });
+        }
+        // The vendor AI label comes whole or not at all: the list, a label (or null) on every row, and its two counts.
+        const listed = r.aiAgentList !== undefined;
+        if (r.applications.some((a) => (a.aiAgent !== undefined) !== listed) || (c.aiAgents !== undefined) !== listed || (c.aiAgentsHighPrivilege !== undefined) !== listed) {
+            ctx.addIssue({ code: 'custom', message: 'the AI agent label is on every row with its list and counts, or nowhere', path: ['aiAgentList'] });
+        } else if (listed) {
+            const labelled = r.applications.filter((a) => a.aiAgent != null);
+            if (c.aiAgents !== labelled.length || c.aiAgentsHighPrivilege !== labelled.filter((a) => a.privilege === 'HIGH').length) {
+                ctx.addIssue({ code: 'custom', message: 'the AI agent counts are the labelled rows', path: ['counts'] });
+            }
         }
         if (new Set(r.applications.map((a) => a.id)).size !== r.applications.length) {
             ctx.addIssue({ code: 'custom', message: 'an application id appears once', path: ['applications'] });

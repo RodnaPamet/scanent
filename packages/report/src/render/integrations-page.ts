@@ -173,9 +173,28 @@ export interface IntegrationsPageData {
 
 export const INTEGRATIONS_COLUMNS = ['Application', 'Product', 'Publisher', 'Owners', 'Grants', 'Privilege', 'Last sign-in', 'Findings'] as const;
 
+/** The vendor AI label in words (#133); empty when the row has none. */
+export function aiAgentText(a: LocalApplicationResult): string {
+    return a.aiAgent == null ? '' : `AI agent: ${a.aiAgent.product}, published by ${a.aiAgent.vendor}`;
+}
+
+/** What the stats and the PDF say of the vendor AI label; null for a file written before the list. */
+export function aiAgentCountText(i: LocalIntegrationsResults): string | null {
+    const n = i.counts.aiAgents;
+    if (i.aiAgentList === undefined || n === undefined) return null;
+    return `${n}${n === 0 ? '' : `, ${i.counts.aiAgentsHighPrivilege ?? 0} with a high-privilege grant`}`;
+}
+
+/** Where the vendor AI label comes from, in one sentence: a list, not something the scan observed. */
+export function aiAgentListNote(i: LocalIntegrationsResults): string | null {
+    if (i.aiAgentList === undefined) return null;
+    return `Applications their own vendor publishes to run its AI on what they are granted, matched on the vendor's id for the application (never its name) against the list reviewed ${i.aiAgentList.version} (${plural(i.aiAgentList.entries, 'application', 'applications')}). A label, not a finding: what each may do is judged from its grants, and an application the list does not name may still run a model.`;
+}
+
 export function integrationCells(a: LocalApplicationResult, findings: readonly LocalIntegrationFinding[]): string[] {
+    const label = aiAgentText(a);
     return [
-        a.displayName === null ? a.id : `${a.displayName} (${a.id})`,
+        `${a.displayName === null ? a.id : `${a.displayName} (${a.id})`}${label === '' ? '' : ` · ${label}`}`,
         INTEGRATIONS_PRODUCT_TITLE[a.sourceKind],
         publisherText(a),
         ownersText(a),
@@ -254,7 +273,8 @@ function applicationsTable(i: LocalIntegrationsResults): SafeHtml {
 <tbody>
 ${shown.map(({ app, findings }) => {
         const cells = integrationCells(app, findings);
-        return html`<tr><th scope="row">${app.displayName === null ? '' : html`<span class="name">${app.displayName}</span><br>`}<code class="id">${app.id}</code></th>${cells.slice(1).map((c) => html`<td>${c}</td>`)}</tr>`;
+        const label = aiAgentText(app);
+        return html`<tr><th scope="row">${app.displayName === null ? '' : html`<span class="name">${app.displayName}</span><br>`}<code class="id">${app.id}</code>${label === '' ? '' : html`<br><span class="tag plain">${label}</span>`}</th>${cells.slice(1).map((c) => html`<td>${c}</td>`)}</tr>`;
     })}
 </tbody>
 </table></div>`;
@@ -396,7 +416,9 @@ ${sourcesTable(i)}
 <div class="stat"><dt>Unverified publisher</dt><dd><span class="big">${c.unverifiedPublisher}</span></dd></div>
 <div class="stat"><dt>No owner</dt><dd><span class="big">${c.noOwner}</span></dd></div>
 <div class="stat"><dt>Unused for ${i.unusedDays} days</dt><dd><span class="big">${c.unused}</span>${signInRead ? '' : html` <span class="note">sign-in activity not read</span>`}</dd></div>
+${c.aiAgents === undefined ? '' : html`<div class="stat"><dt>Vendor AI agents</dt><dd><span class="big">${c.aiAgents}</span>${c.aiAgents === 0 ? '' : html` <span class="note">${c.aiAgentsHighPrivilege ?? 0} with a high-privilege grant</span>`}</dd></div>`}
 </dl>
+${aiAgentListNote(i) === null ? '' : html`<p class="note">${aiAgentListNote(i) ?? ''}</p>`}
 ${findingsTable(i)}
 ${notConcluded(i)}
 <div id="integrations-dash" hidden></div>

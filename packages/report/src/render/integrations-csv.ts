@@ -55,6 +55,7 @@ export const INTEGRATIONS_CSV_COLUMNS = [
     'usage',
     'credentials',
     'findings',
+    'aiAgent',
 ] as const;
 
 /**
@@ -113,6 +114,8 @@ function applicationRow(app: LocalApplicationResult, findings: readonly string[]
         app.usage,
         entra === null ? NA : entra.credentials,
         findings.join(';'),
+        // The vendor AI label (#133): "<product> (<vendor>)", empty when the list names it not, NOT_CHECKED for a file written before the list.
+        app.aiAgent === undefined ? 'NOT_CHECKED' : app.aiAgent === null ? '' : `${app.aiAgent.product} (${app.aiAgent.vendor})`,
     ];
 }
 

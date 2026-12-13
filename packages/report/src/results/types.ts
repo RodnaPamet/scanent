@@ -493,6 +493,14 @@ interface LocalApplicationCommon {
     readonly unknownPermissions: readonly LocalApplicationPermission[];
     /** Always NOT_CONCLUDED for Okta and GitHub, whose APIs record no use. */
     readonly usage: 'USED' | 'UNUSED' | 'NOT_CONCLUDED';
+    /**
+     * The vendor and AI product, when the list of applications a vendor
+     * publishes to run its AI names this one by its vendor id (#133); null
+     * when the list does not name it. A label, never a finding. ABSENT in a
+     * file written before the list: absent is not null, which says the list
+     * was consulted and named nothing.
+     */
+    readonly aiAgent?: { readonly vendor: string; readonly product: string } | null;
 }
 
 export interface LocalEntraApplicationResult extends LocalApplicationCommon {
@@ -593,5 +601,14 @@ export interface LocalIntegrationsResults {
         readonly unverifiedPublisher: number;
         readonly noOwner: number;
         readonly unused: number;
+        /** Applications the list labels as a vendor's AI agent; absent exactly when `aiAgentList` is. */
+        readonly aiAgents?: number;
+        /** Of those, the ones with a high-privilege grant; absent exactly when `aiAgentList` is. */
+        readonly aiAgentsHighPrivilege?: number;
     };
+    /**
+     * The list every row's `aiAgent` was looked up in: its reviewed date and
+     * how many applications it names. ABSENT in a file written before it.
+     */
+    readonly aiAgentList?: { readonly version: string; readonly entries: number };
 }

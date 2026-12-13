@@ -11,6 +11,7 @@
 import type { IntegrationsReportApplication, IntegrationsReportBody } from '@rodnapamet/scanent-contract/integrations-contract';
 import { isIntegrationsScanComplete } from '@rodnapamet/scanent-contract/integrations-contract-rules';
 import { planIntegrationsScan, type PlannedApplication, type PlannedPermission } from '@rodnapamet/scanent-contract/integrations-findings';
+import { KNOWN_AI_AGENT_APPS, KNOWN_AI_AGENT_APPS_VERSION, knownAiAgentAppOf } from '@rodnapamet/scanent-contract/known-ai-agent-apps';
 
 import type { LocalApplicationPermission, LocalApplicationResult, LocalIntegrationsResults, SourceNote } from './types';
 
@@ -38,6 +39,8 @@ function applicationResult(app: IntegrationsReportApplication, p: PlannedApplica
         highPermissions: p.highPermissions.map(permission),
         unknownPermissions: p.unknownPermissions.map(permission),
         usage: p.usage,
+        // A label from the vendor's own id, never from a name (#133).
+        aiAgent: knownAiAgentAppOf(app.sourceKind, app.appId, app.sourceKind === 'github-integrations' ? app.appSlug : null),
     };
     if (app.sourceKind === 'okta-integrations') {
         return {
@@ -142,6 +145,9 @@ export function scoreIntegrationsLocally(input: IntegrationsScoreInput): LocalIn
             unverifiedPublisher: count('INTEGRATION_UNVERIFIED_PUBLISHER'),
             noOwner: count('INTEGRATION_NO_OWNER'),
             unused: count('INTEGRATION_UNUSED'),
+            aiAgents: applications.filter((a) => a.aiAgent != null).length,
+            aiAgentsHighPrivilege: applications.filter((a) => a.aiAgent != null && a.privilege === 'HIGH').length,
         },
+        aiAgentList: { version: KNOWN_AI_AGENT_APPS_VERSION, entries: KNOWN_AI_AGENT_APPS.length },
     };
 }

@@ -360,6 +360,19 @@ answer it. Permissions the scanner's lists do not know are listed next, for
 you to judge, and last, for GitHub, the organisation's webhooks: where it
 sends its events, by the server's name only.
 
+**"AI agent: Codex, published by OpenAI"** under an application's name means
+it is on scanent's list of applications whose own vendor publishes them to run
+its AI on what they are granted: AI coding agents installed as GitHub Apps,
+for example. The match is on the vendor's own id for the application (a GitHub
+App's id and its name, or an Entra application id), never on the name it was
+given, and the counts say how many such applications there are and how many of
+them hold a high-privilege grant. It is a label, not a finding: what the
+application may do is still judged from its grants, and an application the
+list does not name may run a model too. Each entry on the list cites the
+application's public page and the vendor's own documentation; ask your scanner
+provider which applications it names. These applications are not in the agent table: an installed application lists
+no tool, model or code the agent scanner can read.
+
 The same section is in `report.pdf`, and the same rows are in
 `integrations.csv` and `integration-findings.csv`. The signed report it comes
 from is `report.integrations.signed.json`, beside `report.signed.json`.
