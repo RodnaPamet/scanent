@@ -138,5 +138,14 @@ where 0.26.0's said no source reads them (`NO_READER`); nothing else moved but
 the version and the manifest hash. Its doctor report is 0.26.0's, with the
 version, the manifest hash and the key moved.
 
+`0.28.0` was made from the commit that raises the version to 0.28.0, with an
+Ed25519 key alone, as 0.27.0's was. Nothing the offline example's scan reads
+or writes changed from 0.27.0: its run has the same ten files, and only the
+version and the manifest hash in them moved. The release labels an
+integrations row from a list of applications a vendor publishes to run its
+AI, and the offline example reads no integrations source, so its files carry
+no such row. Its doctor report is 0.27.0's, with the version, the manifest
+hash and the key moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

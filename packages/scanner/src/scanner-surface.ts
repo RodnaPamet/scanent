@@ -107,6 +107,11 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * facts the register holds about each agent's operation, which become the
  * nine H4 and H5 verdicts (#86); the register read itself is unchanged. No
  * request was added; the version names the image, so the hash moved.
+ * 0.28.0: an integrations row is labelled when the list of applications a
+ * vendor publishes to run its AI names it by the vendor's id (#133), and a
+ * read-only high-privilege grant is described as one that reads (#132). No
+ * request was added and no signed report changed; the version names the
+ * image, so the hash moved.
  * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
  * from what each source already read saying what the agent presumably does,
  * and the inventory reads that column and ignores it. No request was added,
@@ -117,7 +122,7 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * grant and removal scripts for an administrator to run. No request was
  * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.27.0';
+export const SCANNER_VERSION = '0.28.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';
