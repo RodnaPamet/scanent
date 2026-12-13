@@ -25,7 +25,7 @@ changes any of your systems.
 Download the finished scanner:
 
 ```bash
-export IMAGE=ghcr.io/rodnapamet/scanent:0.26.0
+export IMAGE=ghcr.io/rodnapamet/scanent:0.27.0
 docker pull "$IMAGE"
 ```
 

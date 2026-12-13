@@ -130,5 +130,13 @@ the manifest hash and the key moved. The release adds the Linux and macOS
 zips and the launcher zip, and the scanner gains `scanent mounts`, which
 writes nothing.
 
+`0.27.0` was made from the commit that raises the version to 0.27.0, with an
+Ed25519 key alone, as 0.26.0's was. Its run has the same ten files as
+0.26.0's. In `results.json` the nine H4 and H5 criteria now name the Inflect
+register as their reader and say it is not configured (`READER_NOT_CONFIGURED`),
+where 0.26.0's said no source reads them (`NO_READER`); nothing else moved but
+the version and the manifest hash. Its doctor report is 0.26.0's, with the
+version, the manifest hash and the key moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
