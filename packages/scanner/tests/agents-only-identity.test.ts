@@ -46,6 +46,13 @@
  * text, fonts and layout, in slightly different bytes, so the two estate
  * scenarios' `report.pdf` and `manifest.json` (which hashes it) carry new
  * hashes. Those eight entries were replaced and nothing else.
+ *
+ * A FIFTH. The register reads H4 and H5 since #86, so a run's coverage says a
+ * missing register is a reader not configured, where it said no reader exists,
+ * and a run with the register can reach H5. `results.json`, `summary.html`,
+ * `report.pdf` and `manifest.json` carry new hashes in every scenario, and so
+ * does `agents.csv` in the two estate scenarios (an H4 or H5 cell's word). Those
+ * entries were replaced and nothing else: the signed reports are unchanged.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

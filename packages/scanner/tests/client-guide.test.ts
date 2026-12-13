@@ -99,10 +99,10 @@ describe('docs/guide/read-the-report.md: the ladder', () => {
             reachable([...sources, 'inflect-register']),
         ]);
         // The three the page writes out, so a change of ceiling fails here by name.
-        expect(tableRows(text, 'ceilings').map((r) => r[1])).toEqual(['H0', 'H1', 'H3']);
+        expect(tableRows(text, 'ceilings').map((r) => r[1])).toEqual(['H0', 'H1', 'H5']);
     });
 
-    it('says which levels only a tenant can confirm, and that nothing reads H4 or H5: true of the readers', () => {
+    it('says which levels only a tenant can confirm, H4 and H5 among them: true of the readers', () => {
         const metBy = (criterion: (typeof ALL_HARNESS_CRITERIA)[number]): readonly ReaderKind[] => CRITERION_READERS[criterion].metBy;
         // "Two of its five checks can be confirmed only through an Inflect tenant."
         expect(HARNESS_CRITERIA.H2.length).toBe(5);
@@ -116,8 +116,9 @@ describe('docs/guide/read-the-report.md: the ladder', () => {
         // "From agent code the scan can show three of them as failed, never as met."
         expect(HARNESS_CRITERIA.H3.filter((c) => CRITERION_READERS[c].reportedBy.includes('code')).length).toBe(3);
         expect(text).toContain('show three of them as **failed**');
-        // "Nothing in the scanner checks this level today."
-        for (const c of [...HARNESS_CRITERIA.H4, ...HARNESS_CRITERIA.H5]) expect(CRITERION_READERS[c].reportedBy).toEqual([]);
+        // H4 and H5: "Every check on it can be confirmed only through an Inflect tenant" (#86).
+        expect(text).toContain("| H4 | No. Every check on it can be confirmed only through an Inflect tenant");
+        for (const c of [...HARNESS_CRITERIA.H4, ...HARNESS_CRITERIA.H5]) expect(CRITERION_READERS[c]).toEqual({ reportedBy: ['inflect-register'], metBy: ['inflect-register'] });
         // The inventory supplies the four H1 checks and nothing else.
         expect(ALL_HARNESS_CRITERIA.filter((c) => metBy(c).includes('inventory'))).toEqual([...HARNESS_CRITERIA.H1]);
     });

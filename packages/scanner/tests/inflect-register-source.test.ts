@@ -20,6 +20,10 @@
  *   7. THE EGRESS PROOF (#5004 part C): this scan's, on the scanner's own agent
  *      only, a "no" when it failed, nothing when no proxy is configured — and
  *      through the runner, taken before the sources read.
+ *   8. WHAT THE AGENT'S OPERATION HAS RECORDED (#86): each of the nine H4 and
+ *      H5 criteria is the register's own `met`; a fact read in part is
+ *      unanswered; an older Inflect without the block answers none; a member a
+ *      newer Inflect adds inside the block is dropped, not torn.
  */
 import { generateKeyPairSync } from 'crypto';
 
@@ -48,7 +52,7 @@ import {
     isDeclaredRegisterMessage,
     isDeclaredRequest,
 } from '../src/scanner-surface';
-import { inflectRegisterSource, READ_ONLY_BOUND_CRITERIA } from '../src/sources/inflect-register';
+import { inflectRegisterSource, OPERATION_CRITERIA, READ_ONLY_BOUND_CRITERIA } from '../src/sources/inflect-register';
 import type { SourceRead } from '../src/source';
 import type { EgressProbe, EgressProof } from '../src/egress-proof';
 
@@ -412,5 +416,84 @@ describe('7. the egress proof', () => {
         ]) {
             expect(withEgress(bad)).toThrow(ConfigError);
         }
+    });
+});
+
+describe('8. what the agent\'s operation has recorded (#86)', () => {
+    const operation = (met: boolean | null = true) => ({
+        decisionLog: { baselineDays: 30, windowDays: 30, firstAt: '2026-08-01T00:00:00.000Z', lastAt: '2026-10-18T00:00:00.000Z', countInWindow: 12, met: met ?? false },
+        receipts: { windowDays: 30, inWindow: 4, verifiedInWindow: 4, met },
+        killDrill: {
+            windowDays: 30,
+            tenantFact: true,
+            lastAt: '2026-10-15T00:00:00.000Z',
+            lastOutcome: 'PASSED',
+            lastPassedAt: '2026-10-15T00:00:00.000Z',
+            agentScopeHonoured: true,
+            callsAfterKill: 0,
+            met: met ?? false,
+        },
+        tokenBudget: { monthly: true, met: met ?? false },
+        asiCoverage: { windowDays: 30, controls: 3, evidenced: 3, met },
+        evidence: { lastClosedMonth: '2026-09', kinds: 2, approved: true, met },
+        skills: { windowDays: 30, mounted: 1, profileNamesNone: false, met },
+        sampleAudit: { windowDays: 90, drawn: 2, answered: 1, disagreements: 0, met },
+        independentAudit: { windowDays: 90, tenantFact: true, lastWorkpaperAt: '2026-10-01T00:00:00.000Z', reviewed: true, met },
+    });
+    const observe = async (register: RegisterFixture) => {
+        const result = await read(createSourceFakes({ register }));
+        expect(result.status).toBe('COMPLETE');
+        const obs = result.observations.find((o) => o.registeredAgentId === 'agt_scanner_acme')!;
+        return new Map<string, (typeof obs.verdicts)[number]>(obs.verdicts.map((v) => [v.criterion, v]));
+    };
+
+    it('an Inflect without the block answers none of the nine', async () => {
+        const verdicts = await observe(registerFixture());
+        for (const [criterion] of OPERATION_CRITERIA) expect(verdicts.has(criterion)).toBe(false);
+    });
+
+    it('each criterion is the register\'s met, pointing at its fact; the tenant\'s two say so', async () => {
+        const register = registerFixture();
+        register.agents[0].operation = operation(true);
+        const verdicts = await observe(register);
+        expect(OPERATION_CRITERIA).toHaveLength(9);
+        for (const [criterion, fact] of OPERATION_CRITERIA) {
+            const tenant = fact === 'killDrill' || fact === 'independentAudit' ? '.tenant' : '';
+            expect(verdicts.get(criterion)).toEqual({
+                criterion,
+                met: true,
+                evidence: `inflect-register:agents/agt_scanner_acme#operation.${fact}${tenant}`,
+            });
+        }
+    });
+
+    it('false is a no; a fact read only in part is unanswered, never a guess', async () => {
+        const register = registerFixture();
+        register.agents[0].operation = operation(false);
+        expect([...(await observe(register)).values()].filter((v) => v.criterion.startsWith('H4') || v.criterion.startsWith('H5')).every((v) => v.met === false)).toBe(true);
+        register.agents[0].operation = operation(null);
+        const verdicts = await observe(register);
+        // Four facts always decide; the other five were read in part.
+        expect(['H4.ledger_baseline', 'H4.kill_switch_drilled', 'H4.token_budget'].every((c) => verdicts.get(c)?.met === false)).toBe(true);
+        for (const c of ['H4.receipts', 'H5.asi_coverage', 'H5.evidence_emitted', 'H5.skills_evaluated', 'H5.sample_audit', 'H5.independent_audit']) {
+            expect(verdicts.has(c)).toBe(false);
+        }
+    });
+
+    it('a member a newer Inflect adds inside the block is dropped, not torn; one outside it still tears', async () => {
+        const register = registerFixture();
+        const op = operation(true);
+        register.agents[0].operation = { ...op, laterFact: { met: true }, receipts: { ...op.receipts, laterField: 1 } };
+        expect((await observe(register)).get('H4.receipts')?.met).toBe(true);
+        const torn = registerFixture();
+        (torn.agents[0] as Record<string, unknown>).laterTopLevel = true;
+        const result = await read(createSourceFakes({ register: torn }));
+        expect(result).toMatchObject({ status: 'INCOMPLETE', reason: 'PAGINATION_TORN' });
+    });
+
+    it('a block that breaks a rule it does carry tears the source', async () => {
+        const register = registerFixture();
+        register.agents[0].operation = { ...operation(true), killDrill: { ...operation(true).killDrill, tenantFact: false } };
+        expect(await read(createSourceFakes({ register }))).toMatchObject({ status: 'INCOMPLETE', reason: 'PAGINATION_TORN' });
     });
 });

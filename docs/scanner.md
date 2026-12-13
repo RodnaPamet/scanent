@@ -166,7 +166,16 @@ it reports (owner decision 4):
 - on the scanner's OWN agent only: `H3.payloads_guarded` (the scanner refuses to
   sign a report with a secret-shaped member, and the ingest refuses one again)
   and, when the configuration names an egress proxy, `H3.egress_enforced` from
-  this scan's own proof (The egress proxy, below).
+  this scan's own proof (The egress proxy, below);
+- what the agent's operation has recorded (#86): the nine H4 and H5 criteria,
+  each the `met` Inflect decided on one fact of its `operation` block, with the
+  owner's windows (decision log 30 days, receipts 30, the kill drill 30, the
+  sample audit and the independent audit 90). A fact Inflect could not read in
+  full is unanswered, and so are all nine when an Inflect older than #86 sends
+  no block. The kill-switch drill and the independent audit are the tenant's
+  facts, not the agent's, and their pointers end `.tenant`. A member a newer
+  Inflect adds inside the block is dropped; one added anywhere else in the
+  read still tears the source.
 
 It is the only source whose `registeredAgentId` reaches the report. A register
 larger than one read returns is read as far as it goes and reported `BYTE_CAP`.
@@ -2097,8 +2106,10 @@ What the results say, and do not:
   marked readable or not: whether any reader this run configured could have
   reported it met. `coverage.reachableLevel` is the highest level the run could
   have stated. Without the `inflect-register` source that is H1 at most (with
-  an inventory), because two H2 criteria have no other reader; with it, H3.
-  No reader evidences H4 or H5. So in a run with no register every judged
+  an inventory), because two H2 criteria have no other reader; with it, H5.
+  Only the register evidences H4 and H5, from the operation facts its
+  `get_harness_register` read returns (#86); an Inflect too old to return
+  them leaves the nine unanswered. So in a run with no register every judged
   agent is below its bar, and the files say that this is a limit of what was
   read.
 - **Declared is not observed.** What the inventory supplies is labelled
