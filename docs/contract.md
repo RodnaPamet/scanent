@@ -1045,7 +1045,7 @@ import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
 ```
 
 <!-- contract:package-modules -->
-`agent-rules`, `agent-rules-contract`, `agent-rules-contract-rules`, `agent-rules-evaluation`, `agent-rules-findings`, `audit-redact`, `canonical-json`, `cidr`, `harness-contract`, `harness-contract-rules`, `harness-findings`, `harness-ladder`, `harness-matrix-model`, `integrations-contract`, `integrations-contract-rules`, `integrations-findings`, `integrations-scopes`, `probes-contract`, `probes-contract-rules`, `receipt-verification`, `vulnerabilities-contract`, `vulnerabilities-contract-rules`, `vulnerabilities-evaluation`, `vulnerabilities-findings`
+`agent-rules`, `agent-rules-contract`, `agent-rules-contract-rules`, `agent-rules-evaluation`, `agent-rules-findings`, `audit-redact`, `canonical-json`, `cidr`, `harness-contract`, `harness-contract-rules`, `harness-findings`, `harness-ladder`, `harness-matrix-model`, `integrations-contract`, `integrations-contract-rules`, `integrations-findings`, `integrations-scopes`, `known-ai-agent-apps`, `probes-contract`, `probes-contract-rules`, `receipt-verification`, `vulnerabilities-contract`, `vulnerabilities-contract-rules`, `vulnerabilities-evaluation`, `vulnerabilities-findings`
 <!-- /contract:package-modules -->
 
 - The package holds compiled CommonJS and type declarations, for Node 24.7 or
@@ -1059,7 +1059,9 @@ import { canonicalJson } from '@rodnapamet/scanent-contract/canonical-json';
   import only `agent-rules-contract-rules` at run time, which imports nothing.
   So is the vulnerabilities planner: `vulnerabilities-findings` imports only
   `vulnerabilities-contract-rules` at run time, which imports nothing.
-  `probes-contract-rules` imports nothing, so a page may import it.
+  `probes-contract-rules` imports nothing, so a page may import it, and so
+  does `known-ai-agent-apps`, the list of applications a vendor publishes to
+  run its AI, which labels an integrations row and decides nothing.
 - Its one dependency is `zod`, at an exact version. A consumer that passes
   the exported schemas to its own `zod` needs that same version; with another
   one, npm installs a second copy for the package.

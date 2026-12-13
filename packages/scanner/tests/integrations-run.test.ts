@@ -105,7 +105,7 @@ describe('2. the results', () => {
         expect(LocalResultsSchema.safeParse(r).success).toBe(true);
         const i = r.integrations;
         expect(i).toMatchObject({ contract: 'scanent-integrations/1', complete: true, unusedDays: 90, report: { file: 'report.integrations.signed.json' } });
-        expect(i?.counts).toEqual({ applications: 3, highPrivilege: 2, unverifiedPublisher: 1, noOwner: 1, unused: 2 });
+        expect(i?.counts).toEqual({ applications: 3, highPrivilege: 2, unverifiedPublisher: 1, noOwner: 1, unused: 2, aiAgents: 0, aiAgentsHighPrivilege: 0 });
         expect(i?.findings.map((f) => `${f.code} ${f.applicationId?.slice(-36)}`)).toEqual([
             `INTEGRATION_HIGH_PRIVILEGE_GRANT ${ENTRA.spReporting}`,
             `INTEGRATION_UNUSED ${ENTRA.spReporting}`,

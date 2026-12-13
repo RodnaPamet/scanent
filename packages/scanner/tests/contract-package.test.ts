@@ -229,6 +229,7 @@ describe('what npm pack puts in the package', () => {
             'integrations-contract.ts',
             'integrations-findings.ts',
             'integrations-scopes.ts',
+            'known-ai-agent-apps.ts',
             'probes-contract-rules.ts',
             'probes-contract.ts',
             'receipt-verification.ts',

@@ -52,6 +52,8 @@ import { SUBJECT_KIND_TITLE } from '@rodnapamet/scanent-contract/agent-rules-con
 import {
     applicationsByConcern,
     exclusionText,
+    aiAgentCountText,
+    aiAgentListNote,
     INTEGRATIONS_COLUMNS,
     integrationCells,
     NOT_CONCLUDED_TEXT,
@@ -660,7 +662,9 @@ function integrationsSection(w: Writer, i: LocalIntegrationsResults, opts: { rea
         ['Unverified publisher', String(i.counts.unverifiedPublisher)],
         ['No owner', String(i.counts.noOwner)],
         [`Unused for ${i.unusedDays} days`, String(i.counts.unused)],
+        ...(aiAgentCountText(i) === null ? [] : ([['Vendor AI agents', aiAgentCountText(i) ?? '']] as [string, string][])),
     ]);
+    if (aiAgentListNote(i) !== null) w.para(aiAgentListNote(i) ?? '', { size: 8.5, color: MUTED });
     w.heading('Integration findings', 3);
     const order: Readonly<Record<string, number>> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
     const findings = i.findings.map((f, k): [typeof f, number] => [f, k]).sort(([a, x], [b, y]) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9) || x - y).map(([f]) => f);

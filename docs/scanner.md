@@ -860,6 +860,21 @@ not answer is `NOT_EXPOSED`, another product's column `n/a`) and
 what was not concluded grouped by product, and a GitHub source's webhooks by
 host. A page or a PDF of an agents-only run holds none of it.
 
+**Applications a vendor publishes to run its AI** (#133). Each application in
+the `integrations` section carries `aiAgent`: `{ "vendor", "product" }` when
+the list in `packages/contract/src/known-ai-agent-apps.ts` names it by the
+vendor's own id (a GitHub App's id and slug together, or an Entra application
+id; never a display name, never an Okta app), and `null` when it does not. The
+section carries `aiAgentList` (the list's reviewed date and how many
+applications it names), and `counts` carries `aiAgents` and
+`aiAgentsHighPrivilege`. All four are absent in a file written before the list
+and present together after it; `integrations.csv` gains a last column,
+`aiAgent`, which is `NOT_CHECKED` for a row from such a file. The label raises
+no finding, changes no other conclusion, and does not make the application an
+agent in the agent report: the five model signs are what a scan observed, and
+the list is what scanent asserts. The signed report is unchanged: Inflect
+looks the same id up in the same list.
+
 **On its own**, a run's directory holds `report.integrations.signed.json`,
 `results.json`, `integrations.csv`, `integration-findings.csv`,
 `summary.html`, `report.pdf` and `manifest.json`, and no agent file: an empty
