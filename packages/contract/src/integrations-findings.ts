@@ -365,7 +365,10 @@ export function planIntegrationsScan(body: IntegrationsReportBody, opts: { reado
                 description:
                     `It holds ${high.length === 1 ? 'a permission that reaches' : `${high.length} permissions that reach`} ${classes.map((c) => CLASS_WORDS[c]).join(', ')}: ` +
                     `${high.slice(0, 10).map(permissionWords).join(', ')}${high.length > 10 ? `, and ${high.length - 10} more` : ''}. ` +
-                    'An application holding such a grant can read or change what it names for as long as the grant stands.',
+                    // A grant none of whose permissions writes is read-only, and is said so (#132): the scope tables give every write its WRITE class.
+                    (classes.includes('WRITE')
+                        ? 'An application holding such a grant can read or change what it names for as long as the grant stands.'
+                        : 'An application holding such a grant can read what it names for as long as the grant stands; none of these permissions writes.'),
             });
         } else if (privilege === 'NOT_CONCLUDED') {
             notHere('INTEGRATION_HIGH_PRIVILEGE_GRANT', allRead ? 'ONLY_UNKNOWN_PERMISSIONS' : 'GRANTS_NOT_READ_IN_FULL');
