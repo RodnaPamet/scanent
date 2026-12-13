@@ -92,6 +92,32 @@ describe('each finding', () => {
         }
     });
 
+    it('INTEGRATION_HIGH_PRIVILEGE_GRANT says "read" for a grant that only reads, and "read or change" once one permission writes (#132)', () => {
+        const withScopes = (scopes: string[], roles: string[] = []) =>
+            planIntegrationsScan(
+                body({
+                    applications: [
+                        lowOnly({
+                            delegatedGrants: { read: true, grants: [{ resourceAppId: GRAPH, consentType: 'AllPrincipals', principalCount: null, scopes, unreadableScopes: 0 }] },
+                            applicationPermissions: { read: true, permissions: roles.map((name, i) => ({ resourceAppId: GRAPH, roleId: `a000000${i}-0000-4000-8000-000000000132`, name })) },
+                        }),
+                    ],
+                }),
+            ).findings.find((f) => f.code === 'INTEGRATION_HIGH_PRIVILEGE_GRANT')!.description;
+        const readOnly = 'can read what it names for as long as the grant stands; none of these permissions writes.';
+        const writes = 'can read or change what it names for as long as the grant stands.';
+        // Directory-wide reads only, delegated and application: the pilot's three findings.
+        for (const d of [withScopes(['GroupMember.Read.All']), withScopes([], ['Application.Read.All', 'Directory.Read.All']), withScopes(['Files.Read.All', 'Sites.Read.All'])]) {
+            expect(d).toContain(readOnly);
+            expect(d).not.toContain('read or change');
+        }
+        // One write among reads, delegated or application, is enough.
+        for (const d of [withScopes(['Files.Read.All', 'Files.ReadWrite.All']), withScopes(['GroupMember.Read.All'], ['Application.ReadWrite.OwnedBy'])]) {
+            expect(d).toContain(writes);
+            expect(d).not.toContain('none of these permissions writes');
+        }
+    });
+
     it('INTEGRATION_UNVERIFIED_PUBLISHER: only beside a high grant, never for the directory\'s own application, and never on an unknown publisher', () => {
         expect(codes(planIntegrationsScan(body({ applications: [application({ origin: 'THIS_DIRECTORY', owners: [{ kind: 'user', id: 'c0000001-0000-4000-8000-000000003686' }] })] })))).toEqual([
             'INTEGRATION_HIGH_PRIVILEGE_GRANT',

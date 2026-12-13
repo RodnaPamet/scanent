@@ -412,8 +412,10 @@ whether each was granted on behalf of people ("delegated") or to the
 application itself.
 
 **Why it matters.** A permission like this is used without anybody signing in
-each time. Whoever controls the application can read or change what the
-permission names, for as long as the grant stands.
+each time. Whoever controls the application can read what the permission
+names, for as long as the grant stands, and change it too when one of the
+permissions writes. The finding says which: a grant whose permissions only
+read is described as read-only.
 
 **What to do.**
 
