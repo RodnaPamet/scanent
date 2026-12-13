@@ -217,8 +217,12 @@ echo "== 3. a proxy inspecting TLS, its authority given to the scanner"
 asked_of_server
 chmod 0777 "$WORK/mitm"
 # Unbuffered, or mitmdump's log reaches the container's log only when it exits.
-"$RUNTIME" run -d --name "$TAG-mitm" --network "$OUTER" -e PYTHONUNBUFFERED=1 -v "$WORK/mitm:/home/mitmproxy/.mitmproxy" -v "$WORK/tls:/tls:ro" \
-    "$MITM_IMAGE" mitmdump --listen-port 3128 --set ssl_verify_upstream_trusted_ca=/tls/ca.pem --flow-detail 1 > /dev/null \
+# The image's entrypoint renames its user to the mounted folder's owner, which
+# fails for a runner's uid with no group of that number in the image; so
+# mitmdump runs as the invoking user, its authority in a folder of its own.
+"$RUNTIME" run -d --name "$TAG-mitm" --network "$OUTER" -e PYTHONUNBUFFERED=1 -e HOME=/conf \
+    --user "$(id -u):$(id -g)" --entrypoint mitmdump -v "$WORK/mitm:/conf" -v "$WORK/tls:/tls:ro" \
+    "$MITM_IMAGE" --set confdir=/conf --listen-port 3128 --set ssl_verify_upstream_trusted_ca=/tls/ca.pem --flow-detail 1 > /dev/null \
     || fail "mitmproxy did not start"
 "$RUNTIME" network connect "$INNER" "$TAG-mitm" || fail "mitmproxy could not join the scanner's network"
 wait_for "$TAG-mitm" 'proxy listening'

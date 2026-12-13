@@ -82,7 +82,9 @@ networkPolicy:
   # Where the pods' DNS lookups go. The default fits a cluster whose DNS is the
   # kube-dns / CoreDNS pods on port 53. Two that differ (README.md, "DNS"):
   #   NodeLocal DNSCache: the pods ask a node address, which no pod selector
-  #     matches. Add it: cidrs: [169.254.20.10/32]
+  #     matches, and in its iptables mode the kube-dns Service address too.
+  #     Add both: cidrs: [169.254.20.10/32, 10.96.0.10/32] (your kube-dns
+  #     Service's address in place of kubeadm's 10.96.0.10).
   #   OpenShift: namespace openshift-dns, podLabels
   #     {k8s-app: null, dns.operator.openshift.io/daemonset-dns: default},
   #     port 5353. The null drops the default label: values merge.

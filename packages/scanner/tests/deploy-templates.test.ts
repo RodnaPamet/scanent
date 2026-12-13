@@ -2542,7 +2542,11 @@ describe('deploy/kind-dns-test.sh: the two DNS value sets, probed under the poli
     });
 
     it('the value sets say what the README says, and the OpenShift set drops the default kube-dns label', () => {
-        expect(values('nodelocal-dns')).toEqual({ networkPolicy: { dns: { cidrs: ['169.254.20.10/32'] } } });
+        expect(values('nodelocal-dns')).toEqual({ networkPolicy: { dns: { cidrs: ['169.254.20.10/32', '10.96.0.10/32'] } } });
+        // In iptables mode the link-local address alone drops the scanner's own lookups: probed, not assumed.
+        expect(script).toContain('install "$NS_LINKLOCAL" "" --set "networkPolicy.dns.cidrs={$NODELOCAL_IP/32}"');
+        expect(script).toMatch(/BLOCKED \\\n\s+"\$\(probe "\$NS_LINKLOCAL" linklocal-own yes ""\)"/);
+        expect(script).toMatch(/ANSWERED \\\n\s+"\$\(probe "\$NS_NODELOCAL" nodelocal-own yes ""\)"/);
         expect(values('openshift-dns')).toEqual({
             networkPolicy: { dns: { namespace: 'openshift-dns', podLabels: { 'k8s-app': null, 'dns.operator.openshift.io/daemonset-dns': 'default' }, port: 5353 } },
         });

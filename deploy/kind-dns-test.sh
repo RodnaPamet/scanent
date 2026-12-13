@@ -11,12 +11,13 @@
 # NodeLocal DNSCache's own, pinned by digest below.
 #
 # Each probe is a pod that asks for kubernetes.default.svc.cluster.local and
-# prints ANSWERED, BLOCKED (a timeout or a refusal) or the error it got. Three
+# prints ANSWERED, BLOCKED (a timeout or a refusal) or the error it got. Four
 # namespaces, each with the chart installed under the scanner's labels:
 #
 #   base       ci/base-values.yaml
 #   openshift  ci/base-values.yaml + ci/openshift-dns-values.yaml
 #   nodelocal  ci/base-values.yaml + ci/nodelocal-dns-values.yaml
+#   linklocal  ci/base-values.yaml + only 169.254.20.10/32 named
 #
 # It checks, in order:
 #
@@ -33,8 +34,9 @@
 #      Service address. A pod with no policy gets an answer from
 #      169.254.20.10; one with the scanner's labels under the NodeLocal values
 #      does; one under the base values does not. Then the scanner's own
-#      resolver (the Service address, which the cache now answers on the node)
-#      is asked under the NodeLocal values, and what it got is printed.
+#      resolver, the kube-dns Service address the cache now answers on: it
+#      gets an answer under the NodeLocal values, which name that address too,
+#      and none when the link-local address is the only one named.
 #
 # When a pod with no policy gets no answer, or a pod under the base values does
 # get one, the probe proves nothing and the script fails.
@@ -50,6 +52,7 @@ CHART="$HERE/helm/scanent"
 NS_BASE="scanent-dns-base-$$"
 NS_OPENSHIFT="scanent-dns-openshift-$$"
 NS_NODELOCAL="scanent-dns-nodelocal-$$"
+NS_LINKLOCAL="scanent-dns-linklocal-$$"
 # The OpenShift value set names this namespace, so the stand-in lives in it.
 STANDIN_NS="openshift-dns"
 NODELOCAL_IP="169.254.20.10"
@@ -58,7 +61,7 @@ NAME="kubernetes.default.svc.cluster.local"
 
 fail() {
     echo "FAIL $*" >&2
-    for ns in "$NS_BASE" "$NS_OPENSHIFT" "$NS_NODELOCAL" "$STANDIN_NS"; do
+    for ns in "$NS_BASE" "$NS_OPENSHIFT" "$NS_NODELOCAL" "$NS_LINKLOCAL" "$STANDIN_NS"; do
         echo "--- pods in $ns" >&2
         kubectl -n "$ns" get pods -o wide >&2 || true
     done
@@ -71,7 +74,7 @@ fail() {
 }
 cleanup() {
     if [ "${KEEP:-}" != "1" ]; then
-        kubectl delete namespace "$NS_BASE" "$NS_OPENSHIFT" "$NS_NODELOCAL" "$STANDIN_NS" --wait=false > /dev/null 2>&1 || true
+        kubectl delete namespace "$NS_BASE" "$NS_OPENSHIFT" "$NS_NODELOCAL" "$NS_LINKLOCAL" "$STANDIN_NS" --wait=false > /dev/null 2>&1 || true
         kubectl -n kube-system delete daemonset scanent-node-local-dns --wait=false > /dev/null 2>&1 || true
         kubectl -n kube-system delete configmap scanent-node-local-dns > /dev/null 2>&1 || true
         kubectl -n kube-system delete service scanent-kube-dns-upstream > /dev/null 2>&1 || true
@@ -89,6 +92,8 @@ namespace() {
 install() {
     local ns="$1" set="$2" extra=()
     [ -n "$set" ] && extra=(-f "$CHART/ci/$set-values.yaml")
+    shift 2
+    extra+=("$@")
     helm install scanent "$CHART" --namespace "$ns" -f "$CHART/ci/base-values.yaml" "${extra[@]}" \
         --set image.repository="$REPOSITORY" --set image.tag="$TAG" --set image.pullPolicy=Never --set strict=true \
         > "/dev/null" 2> "${TMPDIR:-/tmp}/kind-dns-helm-$$.log" || { cat "${TMPDIR:-/tmp}/kind-dns-helm-$$.log" >&2; fail "helm install into $ns failed"; }
@@ -176,6 +181,9 @@ expect() {
 
 KUBE_DNS_IP="$(kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}')"
 [ -n "$KUBE_DNS_IP" ] || fail "the kube-dns Service's address could not be read"
+# The NodeLocal value set names the kube-dns address kubeadm and kind give.
+grep -qx "      - $KUBE_DNS_IP/32" "$CHART/ci/nodelocal-dns-values.yaml" \
+    || fail "the kube-dns Service is at $KUBE_DNS_IP, which ci/nodelocal-dns-values.yaml does not name"
 COREDNS_IMAGE="$(kubectl -n kube-system get deployment coredns -o jsonpath='{.spec.template.spec.containers[0].image}')"
 [ -n "$COREDNS_IMAGE" ] || fail "the cluster's CoreDNS image could not be read"
 
@@ -351,7 +359,14 @@ expect "a pod with the scanner's labels, NodeLocal values, the node's cache" ANS
     "$(probe "$NS_NODELOCAL" nodelocal-scanner yes "$NODELOCAL_IP")"
 expect "a pod with the scanner's labels, base values, the node's cache" BLOCKED \
     "$(probe "$NS_BASE" base-nodelocal yes "$NODELOCAL_IP")"
-own="$(probe "$NS_NODELOCAL" nodelocal-own yes "")"
-echo "note a pod with the scanner's labels, NodeLocal values, its own resolver ($KUBE_DNS_IP, answered by the cache on the node): $own"
+# In iptables mode the cache also answers on the kube-dns Service address, which
+# the pods' resolv.conf names. The policy sees that address, not a kube-dns pod,
+# so the link-local address alone leaves the scanner's own lookups dropped.
+expect "a pod with the scanner's labels, NodeLocal values, its own resolver ($KUBE_DNS_IP, answered by the cache)" ANSWERED \
+    "$(probe "$NS_NODELOCAL" nodelocal-own yes "")"
+namespace "$NS_LINKLOCAL"
+install "$NS_LINKLOCAL" "" --set "networkPolicy.dns.cidrs={$NODELOCAL_IP/32}"
+expect "a pod with the scanner's labels, the link-local address alone, its own resolver" BLOCKED \
+    "$(probe "$NS_LINKLOCAL" linklocal-own yes "")"
 
 echo "kind-dns-test: passed"

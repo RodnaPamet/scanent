@@ -124,8 +124,10 @@ maker's own estate, and nothing measured against an independent inventory.
   probed on kind since 2026-12-13 (`deploy/kind-dns-test.sh`), under the
   policy kind's own network plugin enforces. NodeLocal DNSCache is its own
   DaemonSet; OpenShift is a stand-in, CoreDNS with the operator's label in
-  `openshift-dns`. No client's cluster and no OpenShift cluster has been
-  tried.
+  `openshift-dns`. Running them corrected two documented value sets: the
+  OpenShift one needs `k8s-app: null`, and NodeLocal DNSCache in its
+  iptables mode needs the kube-dns Service address beside 169.254.20.10. No
+  client's cluster and no OpenShift cluster has been tried.
 
 The integrations scanner was run on the same estate on 2026-11-14, from
 0.16.0, on the production machine: Microsoft Entra ID and one GitHub
