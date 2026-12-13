@@ -1765,6 +1765,14 @@ check when `HTTPS_PROXY` is set without it, because the requests would
 silently go direct. scanent adds no proxy library, and never logs or prints a
 proxy URL, which may carry a password.
 
+A proxy demanding Basic authentication takes the user and password in the URL
+(`http://user:password@proxy:3128`). NTLM and Kerberos are not supported: Node
+offers no such scheme. A proxy that inspects TLS needs its authority in
+`NODE_EXTRA_CA_CERTS` (below). CI runs each image through both kinds
+(`deploy/proxy-smoke.sh`: Squid with Basic authentication, and mitmproxy
+inspecting TLS), and through each refusal: a wrong password, an authority not
+given, no proxy, no resolver for a named host.
+
 `NO_PROXY` follows the rules of the Node that runs, and they are not the same
 in every Node: `fetch` takes them from the undici library inside Node, which
 has changed them twice. Entries are separated by commas or by spaces, and may

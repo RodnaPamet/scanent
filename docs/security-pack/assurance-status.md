@@ -113,8 +113,21 @@ maker's own estate, and nothing measured against an independent inventory.
   with imitations in place of the network. They are the scanner's own cost,
   not a measurement on a real estate.
 - Proxy support relies on Node's own handling of `HTTPS_PROXY`. The pilot
-  ran through an egress proxy of the scanner's own kind. It has not been
-  confirmed against a real corporate proxy (issue 18).
+  ran through an egress proxy of the scanner's own kind. Since 2026-12-13 CI
+  also runs every image through two third-party proxies
+  (`deploy/proxy-smoke.sh`): Squid demanding Basic authentication, and
+  mitmproxy inspecting TLS with its authority given in `NODE_EXTRA_CA_CERTS`,
+  each with its refusal. No client's own proxy has been tried, and other
+  authentication schemes (NTLM, Kerberos) are not supported by Node's
+  handling at all.
+- The chart's two DNS value sets (NodeLocal DNSCache, OpenShift's DNS) are
+  probed on kind since 2026-12-13 (`deploy/kind-dns-test.sh`), under the
+  policy kind's own network plugin enforces. NodeLocal DNSCache is its own
+  DaemonSet; OpenShift is a stand-in, CoreDNS with the operator's label in
+  `openshift-dns`. Running them corrected two documented value sets: the
+  OpenShift one needs `k8s-app: null`, and NodeLocal DNSCache in its
+  iptables mode needs the kube-dns Service address beside 169.254.20.10. No
+  client's cluster and no OpenShift cluster has been tried.
 
 The integrations scanner was run on the same estate on 2026-11-14, from
 0.16.0, on the production machine: Microsoft Entra ID and one GitHub
@@ -391,10 +404,10 @@ On 2026-11-13 every job below passed on `main` at commit `8388ff0`:
 | Job | What it does |
 |---|---|
 | Lint, type-check, build, test, on Node 24 | Lint, type-check, build and the unit and property tests (Node 22 was dropped in 0.20.0: ML-DSA-65 needs Node 24.7). The tests run under an 80% coverage gate, followed by the reproducible-build check. `npm audit` of production dependencies (moderate and above) and the licence allowlist are steps of the same job |
-| Image | Builds the image; runs the 11-step smoke test (`deploy/smoke.sh`) against it under Docker; scans it with Trivy and with Grype |
+| Image | Builds the image; runs the 11-step smoke test (`deploy/smoke.sh`) against it under Docker, then the scan through two third-party forward proxies (`deploy/proxy-smoke.sh`); scans it with Trivy and with Grype |
 | Image, under rootless Podman | Builds and runs the smoke test as a non-root user, without the egress-overlay step |
 | Helm chart | Lints and renders the chart with each of its value sets |
-| Helm chart, installed on kind | Installs the chart on a throwaway cluster, runs one scan, reads the result back, and probes the NetworkPolicy (`deploy/kind-test.sh`) |
+| Helm chart, installed on kind | Installs the chart on a throwaway cluster, runs one scan, reads the result back, and probes the NetworkPolicy (`deploy/kind-test.sh`); then probes the NodeLocal DNSCache and OpenShift DNS value sets under the policy (`deploy/kind-dns-test.sh`) |
 | CodeQL | Static analysis of the TypeScript |
 | Scorecard | OpenSSF Scorecard analysis |
 

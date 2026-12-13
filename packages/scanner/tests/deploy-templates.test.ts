@@ -2351,6 +2351,9 @@ describe('the CI gates', () => {
         expect(text).toContain('docker build -f deploy/Dockerfile -t "${IMAGE_REPOSITORY}:${IMAGE_TAG}" .');
         expect(text).toContain('kind load docker-image "${IMAGE_REPOSITORY}:${IMAGE_TAG}" --name scanent');
         expect(text).toContain('deploy/kind-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"');
+        // The DNS value sets are probed on the same cluster, after the scan (#18).
+        expect(text).toContain('deploy/kind-dns-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"');
+        expect(text.indexOf('deploy/kind-dns-test.sh')).toBeGreaterThan(text.indexOf('deploy/kind-test.sh'));
         // Registry-less: the image name cannot be pulled from anywhere.
         expect(job.env.IMAGE_REPOSITORY).toBe('scanent');
     });
@@ -2507,6 +2510,57 @@ describe('deploy/kind-test.sh', () => {
     });
 });
 
+describe('deploy/kind-dns-test.sh: the two DNS value sets, probed under the policy (#18)', () => {
+    const script = read('deploy/kind-dns-test.sh');
+    const values = (set: string): Json => yaml.load(read(`${CHART}/ci/${set}-values.yaml`)) as Json;
+
+    it('is executable, installs the chart with each set beside the base values, and pins the one image it pulls', () => {
+        expect(execFileSync('git', ['ls-files', '-s', 'deploy/kind-dns-test.sh'], { cwd: REPO_ROOT, encoding: 'utf8' })).toMatch(/^100755 /);
+        expect(script).not.toMatch(/\b(curl|wget)\b|docker (pull|push|build)|helm (push|repo)|kubectl (cp|exec)\b/);
+        expect(script).toContain('helm install scanent "$CHART" --namespace "$ns" -f "$CHART/ci/base-values.yaml" "${extra[@]}"');
+        expect(script).toContain('extra=(-f "$CHART/ci/$set-values.yaml")');
+        expect(script).toContain('install "$NS_OPENSHIFT" openshift-dns');
+        expect(script).toContain('install "$NS_NODELOCAL" nodelocal-dns');
+        expect(script).toMatch(/^NODE_CACHE_IMAGE="registry\.k8s\.io\/dns\/k8s-dns-node-cache@sha256:[0-9a-f]{64}"/m);
+        expect(script).not.toMatch(/:latest\b/);
+    });
+
+    it('has the three steps, and each value set is shown both to admit its DNS and to be what admits it', () => {
+        expect([...script.matchAll(/^echo "== (\d+)\. /gm)].map((m) => Number(m[1]))).toEqual([1, 2, 3]);
+        // For each set: a pod with no policy is answered (the server works), a
+        // labelled pod under the set is answered, one under the base values is not.
+        for (const [ns, server] of [['NS_OPENSHIFT', 'STANDIN_IP'], ['NS_NODELOCAL', 'NODELOCAL_IP']] as const) {
+            expect(script).toMatch(new RegExp(`ANSWERED \\\\\\n\\s+"\\$\\(probe "\\$${ns}" \\S+ no "\\$${server}"\\)"`));
+            expect(script).toMatch(new RegExp(`ANSWERED \\\\\\n\\s+"\\$\\(probe "\\$${ns}" \\S+ yes "\\$${server}"\\)"`));
+            expect(script).toMatch(new RegExp(`BLOCKED \\\\\\n\\s+"\\$\\(probe "\\$NS_BASE" \\S+ yes "\\$${server}"\\)"`));
+        }
+        // The probes carry the labels the chart's policy selects.
+        expect(script).toContain('app.kubernetes.io/name: scanent\n    app.kubernetes.io/instance: scanent\n    app.kubernetes.io/component: scanner');
+        // Every probe pod runs non-root, read-only, with nothing added, from the image it was given.
+        expect(script).toContain('runAsNonRoot: true\n    runAsUser: 1000');
+        expect(script).toContain('image: $IMAGE\n      imagePullPolicy: Never');
+    });
+
+    it('the value sets say what the README says, and the OpenShift set drops the default kube-dns label', () => {
+        expect(values('nodelocal-dns')).toEqual({ networkPolicy: { dns: { cidrs: ['169.254.20.10/32', '10.96.0.10/32'] } } });
+        // In iptables mode the link-local address alone drops the scanner's own lookups: probed, not assumed.
+        expect(script).toContain('install "$NS_LINKLOCAL" "" --set "networkPolicy.dns.cidrs={$NODELOCAL_IP/32}"');
+        expect(script).toMatch(/BLOCKED \\\n\s+"\$\(probe "\$NS_LINKLOCAL" linklocal-own yes ""\)"/);
+        expect(script).toMatch(/ANSWERED \\\n\s+"\$\(probe "\$NS_NODELOCAL" nodelocal-own yes ""\)"/);
+        expect(values('openshift-dns')).toEqual({
+            networkPolicy: { dns: { namespace: 'openshift-dns', podLabels: { 'k8s-app': null, 'dns.operator.openshift.io/daemonset-dns': 'default' }, port: 5353 } },
+        });
+        // The stand-in is in the namespace, carries the label and listens on the port the set names.
+        expect(script).toContain('STANDIN_NS="openshift-dns"');
+        expect(script).toContain('    .:5353 {');
+        expect(script).toContain('dns.operator.openshift.io/daemonset-dns: default\n    spec:');
+        expect(script).toContain('NODELOCAL_IP="169.254.20.10"');
+        const readme = read(`${CHART}/README.md`);
+        expect(readme).toContain('k8s-app: null');
+        expect(readme).toContain('deploy/kind-dns-test.sh');
+    });
+});
+
 describe('the CI chart job', () => {
     const ci = yaml.load(read('.github/workflows/ci.yml')) as Json;
 
@@ -2519,10 +2573,41 @@ describe('the CI chart job', () => {
             .readdirSync(abs(`${CHART}/ci`))
             .map((f) => f.replace('-values.yaml', ''))
             .sort();
-        expect(sets).toEqual(['base', 'cilium', 'egress-proxy', 'proxy-and-ca']);
+        expect(sets).toEqual(['base', 'cilium', 'egress-proxy', 'nodelocal-dns', 'openshift-dns', 'proxy-and-ca']);
         for (const set of sets.filter((s) => s !== 'base')) expect(text).toMatch(new RegExp(`for set in [^;]*\\b${set}\\b`));
         const jest = (job.steps as Json[]).find((s) => typeof s.run === 'string' && s.run.includes('deploy-templates.test.ts'));
         expect(jest?.env).toEqual({ REQUIRE_HELM: '1' });
+    });
+});
+
+describe('deploy/proxy-smoke.sh: the scanner behind a site\'s forward proxy (#18)', () => {
+    const script = read('deploy/proxy-smoke.sh');
+    const ci = yaml.load(read('.github/workflows/ci.yml')) as Json;
+    const steps = (job: Json): Json[] => job.steps as Json[];
+
+    it('is executable, and the Image job runs it on the image it built, after the smoke test', () => {
+        expect(execFileSync('git', ['ls-files', '-s', 'deploy/proxy-smoke.sh'], { cwd: REPO_ROOT, encoding: 'utf8' })).toMatch(/^100755 /);
+        const all = steps(ci.jobs.image).map((s) => String(s.run ?? ''));
+        const smoke = all.findIndex((r) => r.includes('deploy/smoke.sh'));
+        const proxy = all.findIndex((r) => r === 'deploy/proxy-smoke.sh "${IMAGE_REF}"');
+        expect(proxy).toBeGreaterThan(smoke);
+        expect(smoke).toBeGreaterThanOrEqual(0);
+    });
+
+    it('pins both third-party proxies by digest', () => {
+        expect(script).toMatch(/^SQUID_IMAGE="docker\.io\/ubuntu\/squid@sha256:[0-9a-f]{64}"$/m);
+        expect(script).toMatch(/^MITM_IMAGE="docker\.io\/mitmproxy\/mitmproxy@sha256:[0-9a-f]{64}"$/m);
+        expect(script).not.toMatch(/(squid|mitmproxy):latest/);
+    });
+
+    it('runs the scanner only on a network with no way out, hardened, and checks every refusal', () => {
+        expect(script).toContain('"$RUNTIME" network create --internal "$INNER"');
+        expect(script).toContain('"$RUNTIME" run --rm --network "$INNER" "${hosts[@]}" --read-only --cap-drop ALL --security-opt no-new-privileges');
+        for (const step of ['== 1. Squid with Basic authentication', '== 2. Squid with the wrong password', '== 3. a proxy inspecting TLS', '== 4. the same proxy, its authority not given', '== 5. no proxy at all', "== 6. Squid, the machine unable to resolve the server's name"]) {
+            expect(script).toContain(step);
+        }
+        // The scanner's own address check is never handed to a proxy it did not ship.
+        expect(script).not.toContain('EGRESS_PROXY_CHECKS_ADDRESSES');
     });
 });
 

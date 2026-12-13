@@ -153,6 +153,13 @@ jobs:
       - name: Smoke-test the image
         run: deploy/smoke.sh "${IMAGE_REF}"
 
+      # The scanner behind a site's own forward proxy, for real (#18): Squid
+      # demanding Basic authentication, and a proxy inspecting TLS whose
+      # authority the scanner is given, each with its refusal. Both proxies are
+      # pinned by digest in the script.
+      - name: Scan through a site's forward proxy
+        run: deploy/proxy-smoke.sh "${IMAGE_REF}"
+
       # The launcher zip's scripts, run for real against the image just built:
       # init, doctor, assess and verify through same-path mounts, and the refusal
       # of a configuration naming a folder this computer lacks (#104).
@@ -309,7 +316,7 @@ jobs:
           set -euo pipefail
           chart=deploy/helm/scanent
           helm lint --strict "$chart" -f "$chart/ci/base-values.yaml"
-          for set in cilium egress-proxy proxy-and-ca; do
+          for set in cilium egress-proxy proxy-and-ca nodelocal-dns openshift-dns; do
             helm lint --strict "$chart" -f "$chart/ci/base-values.yaml" -f "$chart/ci/$set-values.yaml"
           done
 
@@ -351,6 +358,11 @@ jobs:
 
       - name: Install the chart, run one scan, read it back, probe the NetworkPolicy
         run: deploy/kind-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"
+
+      # The two DNS value sets (#18): NodeLocal DNSCache's own DaemonSet, and a
+      # stand-in for OpenShift's DNS pods, each probed under the policy.
+      - name: Probe the DNS value sets (NodeLocal DNSCache, OpenShift's DNS)
+        run: deploy/kind-dns-test.sh "${IMAGE_REPOSITORY}" "${IMAGE_TAG}"
 
   # The portable zips (#105, #106). Built on Linux, as the release builds them:
   # the dependencies are plain JavaScript, and only Node differs by platform.

@@ -1,0 +1,14 @@
+# A cluster running NodeLocal DNSCache. Each node's cache answers on the
+# link-local address 169.254.20.10, which no pod selector can match. In its
+# default iptables mode it also answers on the kube-dns Service address, which
+# the pods' /etc/resolv.conf still names, and the policy then sees that
+# address, not a kube-dns pod: so both go in. 10.96.0.10 is kubeadm's and
+# kind's kube-dns address; read yours with
+#   kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}'
+# CI installs this beside base-values.yaml in deploy/kind-dns-test.sh, with the
+# real node-local-dns DaemonSet running.
+networkPolicy:
+  dns:
+    cidrs:
+      - 169.254.20.10/32
+      - 10.96.0.10/32
