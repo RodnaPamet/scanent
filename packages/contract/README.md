@@ -53,6 +53,7 @@ Each module is imported by its own path. There is no index module.
 | `@rodnapamet/scanent-contract/integrations-contract` | The integrations scanner's report: `IntegrationsReportBodyV1Schema`, `verifyAndParseIntegrationsReport` |
 | `@rodnapamet/scanent-contract/integrations-contract-rules` | Its contract id, source kinds and limits: `INTEGRATIONS_CONTRACT_V1`, `INTEGRATIONS_SOURCE_KINDS`, `isIntegrationsScanComplete` |
 | `@rodnapamet/scanent-contract/integrations-scopes` | Which Microsoft Graph permissions are high-privilege: `GRAPH_PERMISSION_CLASSES`, `classifyPermission` |
+| `@rodnapamet/scanent-contract/known-ai-agent-apps` | The applications a vendor publishes to run its AI, keyed on the vendor's own id: `KNOWN_AI_AGENT_APPS`, `knownAiAgentAppOf`. A label for an integrations row, never a finding. Imports nothing, so a page may use it |
 | `@rodnapamet/scanent-contract/integrations-findings` | `planIntegrationsScan`: the integration findings, and what is not concluded |
 | `@rodnapamet/scanent-contract/agent-rules-contract` | The agent-rules scanner's report: `AgentRulesReportBodyV1Schema`, `verifyAndParseAgentRulesReport` |
 | `@rodnapamet/scanent-contract/agent-rules-contract-rules` | Its contract id, subject kinds, finding codes and the kinds each is raised on, severity ceilings, locators and origin refs |
@@ -81,8 +82,9 @@ The package is CommonJS with type declarations, for Node 22 or later. It uses
 Node's `crypto`, so it runs on a server and not in a browser, except
 `harness-matrix-model` and the `harness-ladder` it imports, which import
 nothing else, `integrations-findings` with the `integrations-scopes` it
-imports, and `vulnerabilities-findings` with the `vulnerabilities-contract-rules`
-it imports, which import nothing else at run time. Its one dependency is `zod`,
+imports, `vulnerabilities-findings` with the `vulnerabilities-contract-rules`
+it imports, which import nothing else at run time, and `known-ai-agent-apps`,
+which imports nothing. Its one dependency is `zod`,
 at an exact version.
 
 ## Licence
