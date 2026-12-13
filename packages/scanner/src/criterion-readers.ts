@@ -32,7 +32,6 @@ import type { ScannerConfig } from './config';
 import { isAgentSourceKind } from './scanners';
 
 const both = (...readers: ReaderKind[]) => ({ reportedBy: readers, metBy: readers });
-const NO_READER = { reportedBy: [], metBy: [] } as const;
 
 export const CRITERION_READERS: CriterionReaders = Object.freeze({
     'H1.registered': both('inflect-register', 'inventory'),
@@ -57,16 +56,16 @@ export const CRITERION_READERS: CriterionReaders = Object.freeze({
     'H3.delegation_narrows': both('inflect-register'),
     'H3.egress_enforced': both('inflect-register'),
 
-    'H4.ledger_baseline': NO_READER,
-    'H4.receipts': NO_READER,
-    'H4.kill_switch_drilled': NO_READER,
-    'H4.token_budget': NO_READER,
+    'H4.ledger_baseline': both('inflect-register'),
+    'H4.receipts': both('inflect-register'),
+    'H4.kill_switch_drilled': both('inflect-register'),
+    'H4.token_budget': both('inflect-register'),
 
-    'H5.asi_coverage': NO_READER,
-    'H5.evidence_emitted': NO_READER,
-    'H5.skills_evaluated': NO_READER,
-    'H5.sample_audit': NO_READER,
-    'H5.independent_audit': NO_READER,
+    'H5.asi_coverage': both('inflect-register'),
+    'H5.evidence_emitted': both('inflect-register'),
+    'H5.skills_evaluated': both('inflect-register'),
+    'H5.sample_audit': both('inflect-register'),
+    'H5.independent_audit': both('inflect-register'),
 });
 
 /**

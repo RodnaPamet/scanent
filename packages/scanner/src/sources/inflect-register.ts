@@ -51,8 +51,20 @@
  *     with the same check, over every string (`ingestHarnessReport`). That is a fact about this program, so it says
  *     nothing about any other agent.
  *
+ * AND WHAT THE AGENT'S OPERATION HAS RECORDED (#86), from the register's
+ * `operation` block: the nine H4 and H5 criteria, each the register's own
+ * `met`, decided with the owner's windows (Inflect decides; this source never
+ * computes a window or a threshold). A fact the register could not read in
+ * full (`met: null`) leaves its criterion unanswered, and so does an Inflect
+ * too old to send the block. `false` is a "no": nothing else reads these. Two
+ * of the nine are the tenant's facts, not the agent's — the kill-switch drill
+ * and the independent audit — and their evidence pointer says so (`.tenant`).
+ *
  * The payload is checked against a strict schema; one it cannot read tears the
- * source. A register the server reports as truncated is read as far as it went
+ * source. The `operation` block alone is read leniently: a member a newer
+ * Inflect adds inside it is dropped, never read, so a new fact does not tear
+ * an older scanner (#86: the strict agent object is why the block must reach
+ * the scanner before Inflect sends it). A register the server reports as truncated is read as far as it went
  * and is INCOMPLETE `BYTE_CAP`.
  */
 import { z } from 'zod';
@@ -95,6 +107,59 @@ export const INFLECT_TOKEN_PATH = '/api/mcp/token';
 const plainId = z.string().refine(isPlainId, 'an id');
 const isoDate = z.string().datetime();
 const count = z.number().int().min(0).max(100_000);
+/** A count of records over a window (decisions, receipts): larger than any count above. */
+const records = z.number().int().min(0).max(1_000_000_000);
+const days = z.number().int().min(1).max(3650);
+
+/**
+ * The register's operation facts (#86). Lenient on purpose: unknown members are
+ * dropped (`z.object`, not `.strict()`), so a fact a newer Inflect adds cannot
+ * tear an older scanner. Every member this source reads is still checked.
+ */
+const OperationSchema = z.object({
+    decisionLog: z.object({
+        baselineDays: days,
+        windowDays: days,
+        firstAt: isoDate.nullable(),
+        lastAt: isoDate.nullable(),
+        countInWindow: records,
+        met: z.boolean(),
+    }),
+    receipts: z.object({ windowDays: days, inWindow: records.nullable(), verifiedInWindow: records.nullable(), met: z.boolean().nullable() }),
+    killDrill: z.object({
+        windowDays: days,
+        tenantFact: z.literal(true),
+        lastAt: isoDate.nullable(),
+        lastOutcome: z.string().max(16).nullable(),
+        lastPassedAt: isoDate.nullable(),
+        agentScopeHonoured: z.boolean(),
+        callsAfterKill: records.nullable(),
+        met: z.boolean(),
+    }),
+    tokenBudget: z.object({ monthly: z.boolean(), met: z.boolean() }),
+    asiCoverage: z.object({ windowDays: days, controls: count.nullable(), evidenced: count.nullable(), met: z.boolean().nullable() }),
+    evidence: z.object({
+        lastClosedMonth: z.string().regex(/^\d{4}-\d{2}$/),
+        kinds: count.nullable(),
+        approved: z.boolean().nullable(),
+        met: z.boolean().nullable(),
+    }),
+    skills: z.object({ windowDays: days, mounted: count.nullable(), profileNamesNone: z.boolean(), met: z.boolean().nullable() }),
+    sampleAudit: z.object({
+        windowDays: days,
+        drawn: records.nullable(),
+        answered: records.nullable(),
+        disagreements: records.nullable(),
+        met: z.boolean().nullable(),
+    }),
+    independentAudit: z.object({
+        windowDays: days,
+        tenantFact: z.literal(true),
+        lastWorkpaperAt: isoDate.nullable(),
+        reviewed: z.boolean().nullable(),
+        met: z.boolean().nullable(),
+    }),
+});
 
 const RegisterViewSchema = z
     .object({
@@ -135,6 +200,8 @@ const RegisterViewSchema = z
                                 skillsMounted: z.boolean().nullable(),
                             })
                             .strict(),
+                        // Absent from an Inflect older than #86: the nine criteria stay unanswered.
+                        operation: OperationSchema.optional(),
                     })
                     .strict(),
             )
@@ -168,6 +235,37 @@ export const READ_ONLY_BOUND_CRITERIA = [
     'H3.skills_declared',
     'H3.delegation_narrows',
 ] as const;
+
+type Operation = z.infer<typeof OperationSchema>;
+
+/**
+ * The nine H4 and H5 criteria, each the register's own `met` on the fact it
+ * names. A fact read only in part (`met: null`) gives no verdict. The tenant's
+ * facts carry `.tenant` in their pointer.
+ */
+export const OPERATION_CRITERIA = [
+    ['H4.ledger_baseline', 'decisionLog'],
+    ['H4.receipts', 'receipts'],
+    ['H4.kill_switch_drilled', 'killDrill'],
+    ['H4.token_budget', 'tokenBudget'],
+    ['H5.asi_coverage', 'asiCoverage'],
+    ['H5.evidence_emitted', 'evidence'],
+    ['H5.skills_evaluated', 'skills'],
+    ['H5.sample_audit', 'sampleAudit'],
+    ['H5.independent_audit', 'independentAudit'],
+] as const satisfies ReadonlyArray<readonly [CriterionVerdict['criterion'], keyof Operation]>;
+
+function operationVerdicts(operation: Operation | undefined, at: (member: string) => string): CriterionVerdict[] {
+    if (!operation) return [];
+    const out: CriterionVerdict[] = [];
+    for (const [criterion, fact] of OPERATION_CRITERIA) {
+        const block = operation[fact];
+        if (block.met === null) continue;
+        const tenant = 'tenantFact' in block && block.tenantFact === true ? '.tenant' : '';
+        out.push({ criterion, met: block.met, evidence: at(`operation.${fact}${tenant}`) });
+    }
+    return out;
+}
 
 function verdictsOf(agent: RegisterAgent, isScanner: boolean, egressProof: EgressProof | undefined): CriterionVerdict[] {
     const at = (member: string) => `inflect-register:agents/${agent.registeredAgentId}#${member}`;
@@ -209,6 +307,7 @@ function verdictsOf(agent: RegisterAgent, isScanner: boolean, egressProof: Egres
         // this program's own observation, so a failed proof is a "no".
         if (egressProof) verdicts.push({ criterion: 'H3.egress_enforced', met: egressProof.met, evidence: egressProof.evidence });
     }
+    verdicts.push(...operationVerdicts(agent.operation, at));
     return verdicts;
 }
 

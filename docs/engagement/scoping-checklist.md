@@ -130,9 +130,9 @@ Say these plainly. They are true today.
       systems in scope reveal it. The scale has six steps, H0 (lowest) to H5.
       Reaching H1 needs either the client's register in an Inflect tenant or
       a list of agents the client supplies. Going above H1 needs the register,
-      and then stops at H3. Nothing the scanner reads today gives evidence for
-      H4 or H5. The results page says, for each check, when nothing in the run
-      could have seen it.
+      and so does every check on H4 and H5: only the register holds the records
+      of an agent's work they ask about. The results page says, for each check,
+      when nothing in the run could have seen it.
 
 The full list of what has and has not been done is in
 [Assurance status](../security-pack/assurance-status.md).

@@ -64,15 +64,16 @@ Each kind is read from one product today:
 The ladder has six levels, H0 to H5. What a scan can show is limited by what
 its sources read (`packages/scanner/src/criterion-readers.ts`):
 
-- **H4 and H5: no source reports any of their nine criteria.** No agent can
-  be shown at H4 or H5 by this version, whatever its real state. The criteria
-  are a baseline ledger, receipts, a drilled kill switch and a token budget
-  (H4), and coverage, emitted evidence, evaluated skills, a sample audit and
-  an independent audit (H5).
+- **H4 and H5 need an Inflect tenant's register, and a recent one.** Their
+  nine criteria (a baseline ledger, receipts, a drilled kill switch and a
+  token budget on H4; coverage, emitted evidence, evaluated skills, a sample
+  audit and an independent audit on H5) are reported by the register source
+  only, from the operation facts Inflect returns since #86. An Inflect older
+  than that leaves them unanswered.
 - **H2 and H3 need an Inflect tenant's register.** Nine of their twelve
   criteria can be reported as met by the register source only, two of the
   five on H2 and all seven on H3. So without a register no agent is shown
-  above H1, and with one none is shown above H3.
+  above H1.
 - **H1 needs the register or an operator's inventory file.** With neither, no
   agent is shown above H0.
 

@@ -217,6 +217,8 @@ export interface RegisterFixture {
             profileInForce: boolean;
             skillsMounted: boolean | null;
         };
+        /** The H4/H5 facts (#86); absent, as an Inflect older than #86 sends it. */
+        operation?: Record<string, Record<string, unknown>>;
     }>;
 }
 

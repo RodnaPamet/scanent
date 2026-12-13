@@ -292,12 +292,23 @@ describe('4. what follows for a standalone result', () => {
         ]);
     });
 
-    it('with the register none can state a level above H3: nothing reads H4 or H5', () => {
+    it('with the register every level is reachable: it alone reads H4 and H5 (#86)', () => {
         const { coverage } = harnessCoverageOf(CRITERION_READERS, [...SOURCE_KINDS, 'inventory']);
-        expect(coverage.reachableLevel).toBe('H3');
-        expect(coverage.unreadable).toEqual(
-            [...HARNESS_CRITERIA.H4, ...HARNESS_CRITERIA.H5].map((criterion) => ({ criterion, why: 'NO_READER', readers: [] })),
+        expect(coverage.reachableLevel).toBe('H5');
+        expect(coverage.unreadable).toEqual([]);
+        for (const criterion of [...HARNESS_CRITERIA.H4, ...HARNESS_CRITERIA.H5]) {
+            expect(CRITERION_READERS[criterion]).toEqual({ reportedBy: ['inflect-register'], metBy: ['inflect-register'] });
+        }
+    });
+
+    it('without the register nothing reaches H4: a standalone scan stops at the criteria the register alone reads', () => {
+        const { coverage } = harnessCoverageOf(
+            CRITERION_READERS,
+            [...SOURCE_KINDS.filter((k) => k !== 'inflect-register'), 'inventory'],
         );
+        for (const criterion of [...HARNESS_CRITERIA.H4, ...HARNESS_CRITERIA.H5]) {
+            expect(coverage.unreadable).toContainEqual({ criterion, why: 'READER_NOT_CONFIGURED', readers: ['inflect-register'] });
+        }
     });
 
     it('with code alone nothing is readable', () => {

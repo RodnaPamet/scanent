@@ -402,12 +402,12 @@ describe('docs/roadmap.md', () => {
         expect(read('packages/scanner/src/config.ts')).not.toMatch(/openshell/i);
     });
 
-    it('says no source reports an H4 or H5 criterion, as the reader table has it', () => {
-        expect(text).toContain('**H4 and H5: no source reports any of their nine criteria.**');
+    it('says only the register reports an H4 or H5 criterion, as the reader table has it (#86)', () => {
+        expect(text).toContain('**H4 and H5 need an Inflect tenant\'s register, and a recent one.**');
         const readers = read('packages/scanner/src/criterion-readers.ts');
-        const unread = [...readers.matchAll(/^ {4}'(H\d)\.[a-z_]+': NO_READER,$/gm)].map((m) => m[1]);
-        expect(unread.filter((l) => l === 'H4').length + unread.filter((l) => l === 'H5').length).toBe(9);
-        expect(unread.every((l) => l === 'H4' || l === 'H5')).toBe(true);
+        const registerOnly = [...readers.matchAll(/^ {4}'(H\d)\.[a-z_]+': both\('inflect-register'\),$/gm)].map((m) => m[1]);
+        expect(registerOnly.filter((l) => l === 'H4' || l === 'H5').length).toBe(9);
+        expect(readers).not.toContain('NO_READER');
     });
 
     it('says where the contract package is published, and that the other two cannot be, as their manifests have it', () => {

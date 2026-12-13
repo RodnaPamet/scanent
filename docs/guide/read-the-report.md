@@ -84,15 +84,15 @@ engagement team can get it for you.
 | `H3.skills_declared` | Its instructions and skills come from places that are declared, not from whatever files happen to be on the machine |
 | `H3.delegation_narrows` | By its name: when it hands work to another agent, that agent gets less authority, not more |
 | `H3.egress_enforced` | Its outgoing network connections are held to a list, and the limit is really enforced, not only written down |
-| `H4.ledger_baseline` | By its name: a record of its actions exists |
-| `H4.receipts` | By its name: each action leaves a receipt |
-| `H4.kill_switch_drilled` | By its name: its stop switch has been tried in a drill |
-| `H4.token_budget` | By its name: it has a spending limit |
-| `H5.asi_coverage` | By its name: coverage against a set of agent security controls |
-| `H5.evidence_emitted` | By its name: it produces evidence of its controls |
-| `H5.skills_evaluated` | By its name: its skills have been evaluated |
-| `H5.sample_audit` | By its name: a sample of its work is audited |
-| `H5.independent_audit` | By its name: somebody independent audits it |
+| `H4.ledger_baseline` | A record of its decisions goes back at least 30 days, and it has one from the last 30. Checked only through an Inflect tenant |
+| `H4.receipts` | Its actions in the last 30 days left signed receipts, and every one of them checked out. Checked only through an Inflect tenant |
+| `H4.kill_switch_drilled` | The stop switch was tried in a drill in the last 30 days, it passed, and it reached agents. The drill is the organisation's, not this agent's alone. Checked only through an Inflect tenant |
+| `H4.token_budget` | A monthly limit on what agents may spend is set. Checked only through an Inflect tenant |
+| `H5.asi_coverage` | Every agent security control the organisation installed (OWASP's agentic list) has current evidence for this agent or for all agents. Checked only through an Inflect tenant |
+| `H5.evidence_emitted` | Its evidence for last month exists and was approved. Checked only through an Inflect tenant |
+| `H5.skills_evaluated` | The skills it used passed an evaluation before they were loaded, or it uses none. Checked only through an Inflect tenant |
+| `H5.sample_audit` | Somebody answered a check of a sample of its proposals in the last 90 days. Checked only through an Inflect tenant |
+| `H5.independent_audit` | An independent auditor's work in the last 90 days was itself reviewed. The audit is the organisation's, not this agent's alone. Checked only through an Inflect tenant |
 <!-- /guide:criteria -->
 
 ## What a scan on its own can show
@@ -113,7 +113,7 @@ as not done, for every agent.
 |---|---|
 | The systems only, and no inventory | H0 |
 | The systems and your inventory | H1 |
-| The systems and an Inflect tenant's register | H3 |
+| The systems and an Inflect tenant's register | H5 |
 <!-- /guide:ceilings -->
 
 Level by level:
@@ -124,7 +124,7 @@ Level by level:
 | H1 | Yes, with your inventory. Everything it rests on is then "declared by the operator" |
 | H2 | No. Two of its five checks can be confirmed only through an Inflect tenant. The scan can still show the other three one by one, from Microsoft Entra ID, Google Cloud, Okta and GitHub Actions |
 | H3 | No. Every check on it can be confirmed only through an Inflect tenant. From agent code the scan can show three of them as **failed**, never as met: code can show that a control is missing, not that one works |
-| H4 | No. Nothing in the scanner checks this level today, with or without a tenant |
+| H4 | No. Every check on it can be confirmed only through an Inflect tenant, from the records it keeps of the agent's work |
 | H5 | No. The same |
 
 So in a scan on its own, **every agent is reported below its expected

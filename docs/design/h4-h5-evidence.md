@@ -1,11 +1,11 @@
 # Evidence for H4 and H5
 
-> **Status: designed (2026-12-09); nothing built.**
-> On 2026-12-09 the owner asked for a design (issue #15). Today no source can
-> show an agent above H3, because nothing reads the evidence that H4 and H5
-> ask for. This page proposes how the `inflect-register` source could read it.
-> It lists the owner decisions it needs at the end, and nothing is built until
-> they are taken.
+> **Status: built (2026-12-13).** The owner took the six decisions below on
+> 2026-12-13 (issue #86, each as recommended). Inflect's `get_harness_register`
+> returns the `operation` block (Inflect #6354) and the `inflect-register`
+> source maps it to the nine criteria (`sources/inflect-register.ts`). How it
+> was built differs from this page in three places, listed under "As built"
+> at the end; where they disagree, that section and the code win.
 
 ## Why
 
@@ -139,3 +139,22 @@ not change that.
 3. **A release of each.** An older Inflect returns no `operation` block, and the
    scanner then reports the nine criteria unanswered, exactly as today. So the
    two can ship in either order.
+
+## As built (2026-12-13)
+
+- **Each fact carries `met`, decided by Inflect.** The page's fact shapes
+  left some judging to the scanner (comparing `firstAt` with a baseline). That
+  would have put a window in the scanner, against the page's own first rule,
+  so every block carries the register's `met` beside its facts, and the
+  scanner maps `met` alone.
+- **The two releases do NOT ship in either order.** Step 3 said they could. The
+  scanner reads the register with a strict schema, so a scanner older than
+  this change refuses a read carrying `operation` and tears its whole register
+  source. The scanner had to be released and deployed first, and Inflect's
+  change merged after. The block itself is read leniently, so a fact added to
+  it later does not repeat this.
+- **Decision 4's second arm has nothing to read.** No profile version carries
+  a token setting, and the engine's run ceiling binds every run alike. Only the
+  tenant's monthly budget meets `H4.token_budget` until a profile setting
+  exists.
+
