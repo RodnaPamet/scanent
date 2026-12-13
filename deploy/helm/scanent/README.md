@@ -121,6 +121,8 @@ each on port 443. For the `everything` example they are:
 | `runtime` | `eu.api.smith.langchain.com` |
 | `mcp` | `mcp.acme.example` |
 | `code` | none |
+| `agent365` | `graph.microsoft.com`, `login.microsoftonline.com` |
+| `entra-agent-id` | `graph.microsoft.com`, `login.microsoftonline.com` |
 | `entra-integrations` | `graph.microsoft.com`, `login.microsoftonline.com` |
 | `okta-integrations` | `acme.okta.com` |
 | `github-integrations` | `api.github.com` |

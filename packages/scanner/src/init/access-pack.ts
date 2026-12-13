@@ -212,6 +212,8 @@ function groupsOf(config: ScannerConfig, pending: readonly PendingValue[]): Grou
         const scripted = az.clientId === null;
         const app = scripted ? `a new app registration, ${grantObjectName(estate)}` : `the existing app registration whose application (client) id is ${az.clientId}`;
         const entries = AZURE_KINDS.filter((k) => has(k)).map((k) => ACCESS_GUIDE[k]);
+        // Several sources may read with one application under one variable (the Agent 365 sources share `entra-sp`'s): each name once.
+        const secretNames = [...new Set(entries.map((e) => e.credential))];
         groups.push({
             prefix: az.prefix,
             product: 'azure',
@@ -223,7 +225,7 @@ function groupsOf(config: ScannerConfig, pending: readonly PendingValue[]): Grou
             asks: [
                 `On ${app}:${roles.length === 0 ? '' : ` the Microsoft Graph application permissions ${roles.join(', ')}, with admin consent`}${roles.length > 0 && vaults.length > 0 ? ';' : ''}${vaults.length === 0 ? '' : ` ${KEY_VAULT_READER_ROLE} on ${vaults.join(', ')} (on an access-policy vault: List on secrets and on certificates only)`}.`,
                 'One client secret for it.',
-                ...(entries.length > 1 ? [`The same secret serves ${entries.map((e) => `\`${e.credential}\``).join(', ')}: put it in each.`] : []),
+                ...(secretNames.length > 1 ? [`The same secret serves ${secretNames.map((name) => `\`${name}\``).join(', ')}: put it in each.`] : []),
             ],
             sendsBack: scripted
                 ? `The file \`${az.prefix}-returned-values.json\` the script writes: the directory id and the new application's client id. Neither is a secret. Without the script, send those two ids; they go in \`answers.json\` as each source's \`clientId\`.`

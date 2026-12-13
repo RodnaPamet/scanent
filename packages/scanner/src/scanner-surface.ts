@@ -114,6 +114,14 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * read-only high-privilege grant is described as one that reads (#132). No
  * request was added and no signed report changed; the version names the
  * image, so the hash moved.
+ * 0.29.0: two read-only sources of the agent scanner (scanent #128):
+ * `agent365`, the agents a Microsoft 365 tenant's Agent 365 catalogue lists
+ * (`GET /v1.0/copilot/admin/catalog/packages`), and `entra-agent-id`, a
+ * directory's Entra agent identities (`GET /beta/servicePrincipals/microsoft.graph.agentIdentity`),
+ * each after the client-credentials exchange `entra` makes. A report that
+ * carries either kind is written under `inflect-agent-harness/6` (`/7` with
+ * both keys); every other report keeps `/4`. Two reads and two token
+ * exchanges were added, so the hash moved for them as well as the version.
  * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
  * from what each source already read saying what the agent presumably does,
  * and the inventory reads that column and ignores it. No request was added,
@@ -124,7 +132,7 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * grant and removal scripts for an administrator to run. No request was
  * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.28.0';
+export const SCANNER_VERSION = '0.29.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';

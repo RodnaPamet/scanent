@@ -147,5 +147,15 @@ AI, and the offline example reads no integrations source, so its files carry
 no such row. Its doctor report is 0.27.0's, with the version, the manifest
 hash and the key moved.
 
+`0.29.0` was made from the commit that raises the version to 0.29.0, with an
+Ed25519 key alone, as 0.28.0's was. Nothing the offline example's scan reads
+or writes changed from 0.28.0: its run has the same ten files, its report is
+still `inflect-agent-harness/4`, and only the version and the manifest hash
+in them moved. The release adds the `agent365` and `entra-agent-id` sources,
+whose reports are `/6`; the offline example reads neither. Its `configs/`
+hold the `everything` example with both sources, so this version's
+configuration naming them is read by every later one. Its doctor report is
+0.28.0's, with the version, the manifest hash and the key moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

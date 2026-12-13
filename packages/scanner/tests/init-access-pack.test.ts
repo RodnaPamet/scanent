@@ -22,7 +22,9 @@ import { InitError, parseInitAnswers, type InitAnswers } from '../src/init/answe
 import { applyReturned, parseReturnedValues, pendingValuesOf, planDraft, PENDING_CLIENT_ID } from '../src/init/draft';
 import { GCP_READ_ROLE, gcpServiceAccountName, graphRolesFor, KEY_VAULT_READER_ROLE, OKTA_READ_ROLE, psq, shq } from '../src/init/grant-scripts';
 import { planInit } from '../src/init/plan';
+import { AGENT365_REQUIRED_ROLE } from '../src/sources/agent365';
 import { ENTRA_REQUIRED_ROLE } from '../src/sources/entra';
+import { ENTRA_AGENT_IDENTITY_REQUIRED_ROLE } from '../src/sources/entra-agent-identities';
 import { ENTRA_INTEGRATIONS_REQUIRED_ROLES, ENTRA_SIGN_IN_ROLE } from '../src/sources/entra-integrations';
 
 const REPO = resolve(__dirname, '../../..');
@@ -58,6 +60,19 @@ describe('1. the grant data is the source readers\' own', () => {
         expect(graphRolesFor({ entraSp: true, entraIntegrations: true, signInActivity: false })).toEqual([...new Set([ENTRA_REQUIRED_ROLE, ...ENTRA_INTEGRATIONS_REQUIRED_ROLES])]);
         expect(graphRolesFor({ entraSp: false, entraIntegrations: true, signInActivity: true })).toEqual([...ENTRA_INTEGRATIONS_REQUIRED_ROLES, ENTRA_SIGN_IN_ROLE]);
         expect(graphRolesFor({ entraSp: false, entraIntegrations: false, signInActivity: true })).toEqual([]);
+        // The Agent 365 sources (#128) ask for their own role each, and only when configured.
+        expect(graphRolesFor({ entraSp: true, entraIntegrations: false, signInActivity: false, agent365: true, entraAgentIdentities: true })).toEqual([
+            ENTRA_REQUIRED_ROLE,
+            ENTRA_AGENT_IDENTITY_REQUIRED_ROLE,
+            AGENT365_REQUIRED_ROLE,
+        ]);
+    });
+
+    it('names a secret several sources share once, in the line that says to put it in each', () => {
+        // The example's Entra and the two Agent 365 sources read with one application, under one variable.
+        const markdown = renderRequestsMarkdown(planInit(parseInitAnswers(JSON.parse(readFileSync(join(REPO, 'deploy/examples/everything.answers.json'), 'utf8')))).config);
+        const line = markdown.split('\n').find((l) => l.includes('The same secret serves')) ?? '';
+        expect(line).toBe('- The same secret serves `ENTRA_CLIENT_SECRET`, `ENTRA_INTEGRATIONS_CLIENT_SECRET`, `AZURE_CLIENT_SECRET`: put it in each.');
     });
 
     it('names in each script the role the access guide names, and no other', () => {
@@ -87,6 +102,8 @@ describe('2. a draft', () => {
         expect(draft.pending.map((p) => [p.kind, p.group])).toEqual([
             ['entra-sp', 'azure'],
             ['vault', 'azure'],
+            ['agent365', 'azure'],
+            ['entra-agent-id', 'azure'],
             ['entra-integrations', 'azure'],
         ]);
         const names = draft.pack.map((f) => f.name);
@@ -108,7 +125,7 @@ describe('2. a draft', () => {
         (answers.sources[0] as Record<string, unknown>).clientId = NEW_APP;
         const draft = planDraft(answers);
         // The entra-sp source names an application: its request asks for the grant on it, and nothing is scripted for it.
-        expect(draft.pending.map((p) => p.group)).toEqual(['azure-2', 'azure-2']);
+        expect(draft.pending.map((p) => p.group)).toEqual(['azure-2', 'azure-2', 'azure-2', 'azure-2']);
         const first = draft.pack.find((f) => f.name === 'azure-request.md');
         expect(first?.content).toContain(`the existing app registration whose application (client) id is ${NEW_APP}`);
         expect(draft.pack.some((f) => f.name === 'azure-grant.sh')).toBe(false);
@@ -171,7 +188,7 @@ describe('3. the returned values', () => {
         const filled = applyReturned(draftAnswers(), [returned()]);
         expect(pendingValuesOf(filled)).toEqual([]);
         const plan = planInit(filled);
-        expect(plan.config.sources.filter((s) => 'clientId' in s).map((s) => (s as { clientId: string }).clientId)).toEqual([NEW_APP, NEW_APP, NEW_APP]);
+        expect(plan.config.sources.filter((s) => 'clientId' in s).map((s) => (s as { clientId: string }).clientId)).toEqual([NEW_APP, NEW_APP, NEW_APP, NEW_APP, NEW_APP]);
     });
 
     it('are refused from another directory, for a group with nothing pending, or when one is missing', () => {
@@ -220,7 +237,7 @@ describe('4. the command', () => {
         const setup = join(dir, 'setup');
         expect(await main(['init', '--answers', answers, '--returned', back, '--dir', setup, '--no-keygen'], {})).toBe(0);
         const config = JSON.parse(readFileSync(join(setup, 'config.json'), 'utf8')) as { sources: { clientId?: string }[] };
-        expect(config.sources.filter((s) => s.clientId !== undefined).map((s) => s.clientId)).toEqual([NEW_APP, NEW_APP, NEW_APP]);
+        expect(config.sources.filter((s) => s.clientId !== undefined).map((s) => s.clientId)).toEqual([NEW_APP, NEW_APP, NEW_APP, NEW_APP, NEW_APP]);
     });
 
     it('refuses --returned with --draft, or without --answers', async () => {
@@ -363,6 +380,8 @@ describe.each(shells)('6. the scripts, under $name', ({ name, run }) => {
             'az ad app permission add',
             'az ad app permission add',
             'az ad app permission add',
+            'az ad app permission add',
+            'az ad app permission add',
             'az ad app permission admin-consent',
             'az role assignment create',
             'az ad app credential reset',
@@ -371,6 +390,8 @@ describe.each(shells)('6. the scripts, under $name', ({ name, run }) => {
             'role-Application.Read.All=Role',
             'role-Directory.Read.All=Role',
             'role-AuditLog.Read.All=Role',
+            'role-AgentIdentity.Read.All=Role',
+            'role-CopilotPackages.Read.All=Role',
         ]);
         expect(stub.log().find((c) => c.startsWith('az role assignment create'))).toContain(`--role ${KEY_VAULT_READER_ROLE}`);
         expect(readFileSync(join(access, 'secret.txt'), 'utf8').trim()).toBe(PASSWORD);
@@ -383,8 +404,9 @@ describe.each(shells)('6. the scripts, under $name', ({ name, run }) => {
         const before = stub.log().length;
         expect(run(join(access, 'azure-remove.sh'), [], access, stub.env).status).toBe(0);
         expect(stub.log().slice(before).filter((c) => CHANGES.test(c))).toEqual([]);
+        const granted = stub.log().filter((c) => CHANGES.test(c)).length;
         expect(run(join(access, 'azure-remove.sh'), [flag(name, '--apply')], access, stub.env).status).toBe(0);
-        expect(stub.log().filter((c) => CHANGES.test(c)).slice(8).map((c) => c.split(' --')[0])).toEqual(['az role assignment delete', 'az ad app delete']);
+        expect(stub.log().filter((c) => CHANGES.test(c)).slice(granted).map((c) => c.split(' --')[0])).toEqual(['az role assignment delete', 'az ad app delete']);
         expect(stub.log().find((c) => c.startsWith('az ad app delete'))).toContain(NEW_APP);
     });
 
