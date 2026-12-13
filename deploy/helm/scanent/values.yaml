@@ -84,7 +84,9 @@ networkPolicy:
   #   NodeLocal DNSCache: the pods ask a node address, which no pod selector
   #     matches. Add it: cidrs: [169.254.20.10/32]
   #   OpenShift: namespace openshift-dns, podLabels
-  #     {dns.operator.openshift.io/daemonset-dns: default}, port 5353.
+  #     {k8s-app: null, dns.operator.openshift.io/daemonset-dns: default},
+  #     port 5353. The null drops the default label: values merge.
+  # Both are in ci/ and are probed on kind by deploy/kind-dns-test.sh.
   dns:
     namespace: kube-system
     podLabels:

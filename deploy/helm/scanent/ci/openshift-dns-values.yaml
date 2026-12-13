@@ -1,0 +1,13 @@
+# OpenShift's DNS: the dns-default pods in openshift-dns, listening on 5353
+# behind a Service on 53. `k8s-app: null` takes the default kube-dns label out
+# of the selector: values merge, and a selector carrying both labels matches no
+# OpenShift DNS pod. CI installs this beside base-values.yaml in
+# deploy/kind-dns-test.sh, against a stand-in for those pods (CoreDNS with the
+# operator's label, in that namespace, on that port). It is not OpenShift.
+networkPolicy:
+  dns:
+    namespace: openshift-dns
+    podLabels:
+      k8s-app: null
+      dns.operator.openshift.io/daemonset-dns: default
+    port: 5353

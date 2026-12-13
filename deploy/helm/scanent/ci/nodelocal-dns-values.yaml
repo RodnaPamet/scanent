@@ -1,0 +1,10 @@
+# A cluster running NodeLocal DNSCache: each node answers DNS on the
+# link-local address 169.254.20.10, which no pod selector can match, so the
+# address is added beside the kube-dns pods. CI installs this beside
+# base-values.yaml in deploy/kind-dns-test.sh, with the real node-local-dns
+# DaemonSet running, and checks a pod with the scanner's labels gets answers
+# there, and that one under the base values does not.
+networkPolicy:
+  dns:
+    cidrs:
+      - 169.254.20.10/32

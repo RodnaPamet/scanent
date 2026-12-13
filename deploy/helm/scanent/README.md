@@ -182,11 +182,20 @@ the values to match:
 | Cluster | Values |
 |---|---|
 | NodeLocal DNSCache | `networkPolicy.dns.cidrs: [169.254.20.10/32]` (the address in the pods' `/etc/resolv.conf`). It is a node address, which a pod selector cannot match |
-| OpenShift | `networkPolicy.dns.namespace: openshift-dns`, `networkPolicy.dns.podLabels: {dns.operator.openshift.io/daemonset-dns: default}`, `networkPolicy.dns.port: 5353` |
+| OpenShift | `networkPolicy.dns.namespace: openshift-dns`, `networkPolicy.dns.podLabels: {k8s-app: null, dns.operator.openshift.io/daemonset-dns: default}`, `networkPolicy.dns.port: 5353`. The `k8s-app: null` matters: values merge, and without it the selector asks for both labels and matches no OpenShift DNS pod |
 
+Both are in `ci/` (`nodelocal-dns-values.yaml`, `openshift-dns-values.yaml`).
 `kubectl exec` into any pod and read `/etc/resolv.conf` to see which address
-the pods ask. These two were written from the products' documentation and were
-not run on such a cluster.
+the pods ask.
+
+CI probes both on kind, under the policy kind's own network plugin enforces
+(`deploy/kind-dns-test.sh`): a pod with the scanner's labels gets answers from
+the DNS each set names, and one under the default values does not. NodeLocal
+DNSCache is its own DaemonSet, in its default iptables mode. OpenShift is a
+stand-in: CoreDNS in `openshift-dns` with the operator's pod label, on 5353
+behind a Service on 53. Neither has been run on a client's cluster, and no
+OpenShift cluster has been tried: its security context constraints and its
+network plugin are untested.
 
 ### Is the policy enforced?
 
