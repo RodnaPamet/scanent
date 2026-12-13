@@ -360,7 +360,7 @@ who made it, when and the comment; this list keeps the reasoning with the code.
   scan on Linux, and the launcher's refusal of a folder Everyone can change).
   It has not run on a client's computer, under any endpoint-protection
   product, on a locked-down workstation, or against any live source. That job
-  is not a required check. The first release to carry the zip is 0.25.0;
+  is a required check on `main` from 2026-12-12. The first release to carry the zip is 0.25.0;
   its maker verified that release's zip as a client would (its checksum, its
   keyless signature and its provenance), and unpacked it, on Linux only.
 - The Linux x64, Linux arm64 and macOS zips have run only on the maker's
@@ -371,7 +371,8 @@ who made it, when and the comment; this list keeps the reasoning with the code.
   change, and, on macOS, a run with the "downloaded from the internet" mark
   set). They have not run on a client's computer, under any
   endpoint-protection product, on musl, or against any live source. Those
-  jobs are not required checks. The first release to carry them is 0.26.0;
+  jobs, and the comparison of the zip's `app/` with the image's, are
+  required checks on `main` from 2026-12-12. The first release to carry them is 0.26.0;
   its maker verified each of that release's zips as a client would (its
   checksum, its keyless signature, its provenance and its SBOM), and
   unpacked and ran the Linux x64 one, on Linux only.
@@ -455,8 +456,9 @@ and the [threat model](../threat-model.md).
   0.21.0, an eleventh, `0.22.0`, the same for 0.22.0, a twelfth,
   `0.23.0`, the same for 0.23.0, a thirteenth, `0.24.0`, the same for
   0.24.0, which was tagged and never released, a fourteenth, `0.24.1`,
-  the same for 0.24.1, a fifteenth, `0.25.0`, the same for 0.25.0, and a
-  sixteenth, `0.26.0`, the same for 0.26.0.
+  the same for 0.24.1, a fifteenth, `0.25.0`, the same for 0.25.0, a
+  sixteenth, `0.26.0`, the same for 0.26.0, and a seventeenth, `0.27.0`,
+  the same for 0.27.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).
