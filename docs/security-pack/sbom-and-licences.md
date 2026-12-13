@@ -18,43 +18,36 @@ table is updated in the same change as any dependency.
 <!-- deps:production -->
 | Package | Version | Licence | What it is used for |
 |---|---|---|---|
-| `@noble/ciphers` | 1.3.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): ciphers for PDF encryption, which scanent does not use |
-| `@noble/hashes` | 1.8.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): the hash of the document's identifier |
-| `@swc/helpers` | 0.5.24 | Apache-2.0 | Part of `pdfkit`'s tree (`report.pdf`): compiled-code helpers of `fontkit` |
-| `base64-js` | 1.5.1 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `brotli` |
-| `brotli` | 1.3.3 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `clone` | 2.1.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `dfa` | 1.2.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `fast-deep-equal` | 3.1.3 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `fflate` | 0.8.3 | MIT | Part of `pdfkit`'s tree (`report.pdf`): compresses the PDF's streams |
-| `fontkit` | 2.0.4 | MIT | Part of `pdfkit`'s tree (`report.pdf`): font handling; scanent uses only the standard fonts, which embed nothing |
-| `linebreak` | 1.1.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): where a line of text may break |
-| `base64-js` | 0.0.8 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `linebreak` |
-| `pako` | 0.2.9 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `unicode-trie` |
-| `pdfkit` | 0.20.2 | MIT | Writes `report.pdf`, in the scanner's own process. See "The PDF library" below |
-| `png-js` | 2.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`). Its manifest states no licence; its LICENSE file is the MIT License, which the licence gate reads (below) |
+| `@noble/ciphers` | 2.5.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): ciphers for PDF encryption, which scanent does not use |
+| `@noble/hashes` | 2.5.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): the hash of the document's identifier |
+| `brotli` | 2.2.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
+| `dfa` | 2.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
+| `fflate` | 0.8.4 | MIT | Part of `pdfkit`'s tree (`report.pdf`): compresses the PDF's streams |
+| `fontkit` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): font handling; scanent uses only the standard fonts, which embed nothing |
+| `linebreak` | 2.2.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): where a line of text may break |
+| `pdfkit` | 0.21.0 | MIT | Writes `report.pdf`, in the scanner's own process. See "The PDF library" below |
+| `png-js` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): reads PNG images, which scanent does not embed |
 | `restructure` | 3.0.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `tiny-inflate` | 1.0.3 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
 | `typescript` | 5.9.3 | Apache-2.0 | Its parser reads JavaScript and TypeScript source as text, for the `code` source. Nothing is compiled or run at run time |
-| `unicode-properties` | 1.4.1 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
-| `unicode-trie` | 2.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` and `linebreak` |
+| `unicode-properties` | 2.0.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
+| `unicode-trie` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` and `linebreak` |
 | `zod` | 4.6.7 | MIT | Strict schemas for the report, the configuration and every other input |
-| `@rodnapamet/scanent-contract` | 0.20.1 | BUSL-1.1 | scanent's own package: the report contract |
+| `@rodnapamet/scanent-contract` | 0.26.0 | BUSL-1.1 | scanent's own package: the report contract |
 | `@scanent/report` | 0.0.0 | BUSL-1.1 | scanent's own package: local results |
 | `@scanent/scanner` | 0.0.0 | BUSL-1.1 | scanent's own package: the scanner and its command line |
 | `argparse` | 3.0.4 | PSF-2.0 | A dependency of `js-yaml` |
-| `js-yaml` | 5.5.0 | MIT | Reads GitHub Actions workflow files, which are YAML |
+| `js-yaml` | 5.5.1 | MIT | Reads GitHub Actions workflow files, which are YAML |
 <!-- /deps:production -->
 
-Twenty-three third-party packages: the four the scanner has always carried,
-and `pdfkit` with the eighteen it brings, which write `report.pdf`. Each is
+Sixteen third-party packages: the four the scanner has always carried, and
+`pdfkit` with the eleven it brings, which write `report.pdf`. Each is
 pinned to an exact version with an integrity hash in the lockfile.
 Development dependencies (the test runner, the linter, type definitions) are
 not in the image and are not listed here.
 
 ### The PDF library
 
-`report.pdf` is written in the scanner's own process by **pdfkit** 0.20.2: a
+`report.pdf` is written in the scanner's own process by **pdfkit** 0.21.0: a
 JavaScript library, with no native module, no headless browser and nothing it
 fetches, so it runs in the distroless image as it runs in a test. It was
 chosen over the other pure-JavaScript PDF writers on four counts:
@@ -66,6 +59,12 @@ chosen over the other pure-JavaScript PDF writers on four counts:
 | Packages installed | 19 | 5 | 23, with its optional ones |
 | Size on disk (npm install, 2026-11-13) | 26 MB | 26 MB | 59 MB |
 | Maintained | Released September 2026 | Last release May 2022 | Released March 2026 |
+
+That comparison was made on 2026-11-13, with pdfkit 0.20.2. pdfkit 0.21.0
+(2026-12-10) brings eleven packages rather than eighteen, all MIT, and each
+states its licence in its own manifest. Several of them are published only as
+ES modules, which Node 24 loads from the scanner's CommonJS natively; the
+tests transform them (`jest.config.js`).
 
 pdf-lib is the smallest tree, and it is unmaintained: a defect found in it
 would stay in an image that runs in a client's estate. jsPDF installs browser
@@ -84,10 +83,11 @@ Windows-1252 punctuation; any other character is written as a visible
 `@scanent/report` and `@scanent/scanner` show version `0.0.0` because they
 are never published. `@rodnapamet/scanent-contract` is the one package a
 release publishes, to GitHub Packages, and it carries the scanner's version;
-no version of it has been published yet. The scanner's version is a constant
+it has been published from 0.13.2 on, and each release also attaches it as a
+file. The scanner's version is a constant
 in the code (`packages/scanner/src/scanner-surface.ts`, `SCANNER_VERSION`),
 currently
-0.20.1.
+0.26.0.
 
 ### What else is in the image
 
@@ -96,6 +96,17 @@ the C library, the certificate-authority bundle and time-zone data, from a
 distroless Debian base pinned by digest in `deploy/Dockerfile`. The base
 holds no shell and no package manager. The base's own packages are not listed
 on this page; the release SBOM lists them (below).
+
+### What else is in the portable zips
+
+Each portable zip (Windows from 0.25.0; Linux x64, Linux arm64 and macOS on
+Apple silicon from 0.26.0) carries the same npm packages as the image, and in
+place of the image's base, Node.js for that platform: `node.exe` or
+`bin/node`, and Node.js's own `LICENSE` (MIT, followed by the licences of the
+components Node.js bundles), unchanged from the Node.js release pinned in
+`deploy/portable/node.json`. It holds no other program. Each zip's SBOM is
+attached to the release as `scanent-<version>-<platform>.zip.cdx.json` (0.25.0
+named the Windows one `scanent-0.25.0-windows-x64.cdx.json`).
 
 ### The licence gate
 
@@ -153,12 +164,18 @@ At a release, for each architecture (amd64 and arm64):
    `scanent-<version>-linux-<arch>.cdx.json`, and placed in the air-gapped
    bundle under `sbom/`.
 
-How to fetch and check an SBOM once a release exists is in
+From 0.25.0, the Windows zip has its own: Syft reads the folder the zip
+unpacks to, the same three packages are required of it, and it is attached
+to the release as `scanent-<version>-windows-x64.cdx.json`. It is not an
+attestation (there is no registry entry to attach it to); its integrity comes
+from the release and from the zip's own signature and provenance.
+
+How to fetch and check a release's SBOM is in
 [Verify a release](../verify-a-release.md#the-sbom).
 
-Until then, the table on this page and `node scripts/check-licences.js` are
-the bill of materials for the npm packages, and `deploy/Dockerfile` names the
-base image by digest. To produce an SBOM of an image you built yourself, run
+For an image built from source, the table on this page and
+`node scripts/check-licences.js` are the bill of materials for the npm
+packages, and `deploy/Dockerfile` names the base image by digest. To produce an SBOM of an image you built yourself, run
 an SBOM tool of your choice against it; a bundle you build yourself holds
 none unless you supply one.
 

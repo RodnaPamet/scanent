@@ -399,9 +399,9 @@ describe('docs/guide: the commands it shows', () => {
         expect([...first].sort()).toEqual(['cat', 'cd', 'chmod', 'docker', 'export', 'mkdir', 'scanent', 'scanent()', '}'].sort());
     });
 
-    it('shows the commands of a first run: init, doctor, scan, diff and hosts', () => {
-        expect([...new Set(commands.map((c) => c.command))].sort()).toEqual(['diff', 'doctor', 'hosts', 'init', 'scan']);
-        expect(commands.filter((c) => c.page === 'run-it.md').map((c) => c.command)).toEqual(['init', 'doctor', 'scan', 'diff']);
+    it('shows the commands of a first run: init, assess (the short way), doctor, scan, diff and hosts', () => {
+        expect([...new Set(commands.map((c) => c.command))].sort()).toEqual(['assess', 'diff', 'doctor', 'hosts', 'init', 'scan']);
+        expect(commands.filter((c) => c.page === 'run-it.md').map((c) => c.command)).toEqual(['init', 'assess', 'doctor', 'scan', 'diff']);
     });
 
     it('puts only container-runtime flags before the image, each with its value', () => {
@@ -455,6 +455,8 @@ describe('docs/guide: the commands it shows', () => {
                     // No terminal here: the wizard says so. A flag it did not know would print the usage alone.
                     init: 'exit 2',
                     doctor: 'exit 4',
+                    // Its first step is doctor, which reports the absent configuration.
+                    assess: 'exit 4',
                     scan: 'the configuration could not be read',
                     hosts: 'the configuration could not be read',
                 };
@@ -544,7 +546,7 @@ describe('docs/guide: written for a reader who is not an engineer', () => {
 
     it('says, on its first page and in its questions, what has not been done', () => {
         const flat = (text: string): string => text.replace(/\n\s*/g, ' ');
-        for (const said of ['One release so far.', 'Its signatures have been checked once, by its maker', 'has not yet been run at a client', 'no independent security test', 'the planned 72-hour run has not']) {
+        for (const said of ['Signed releases.', 'Their signatures have been checked by their maker', 'has not yet been run at a client', 'no independent security test', 'the planned 72-hour run has not']) {
             expect(flat(GUIDE['README.md'])).toContain(said);
         }
         expect(flat(GUIDE['faq.md'])).toContain('they were run against 0.13.2 from outside the build system');

@@ -92,7 +92,7 @@ runs nothing it reads and touches no live system
 
 ## Packaging and distribution
 
-- **One release.** The image is public (owner decision, 2026-11-12, issue 19).
+- **Releases.** The image is public (owner decision, 2026-11-12, issue 19).
   0.13.2 is the first complete release: a public, signed
   image with SBOM and provenance, a signed air-gapped bundle, and the
   contract package on GitHub Packages as `@rodnapamet/scanent-contract`
@@ -104,8 +104,10 @@ runs nothing it reads and touches no live system
   two were identical at extraction and nothing keeps them so until that
   application depends on the package (issue 7; `docs/EXTRACTION.md` lists
   what remains for it to do).
-- **The Helm chart writes to a volume only.** There is no object-store output
-  (issue 19).
+- **The Helm chart writes to a volume only, by decision** (issue 19,
+  2026-12-09): the scanner holds no write credential, and an object-store
+  output would be its first. A site copies runs from the volume to a bucket
+  itself (`deploy/helm/scanent/README.md`, "Output").
 
 ## Known gaps in what a scan reports
 

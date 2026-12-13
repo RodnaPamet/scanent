@@ -80,11 +80,12 @@ function relativeLinks(page: string): { target: string; file: string; fragment: 
 }
 
 describe('the pages exist', () => {
-    it('the engagement kit holds its five pages and an index', () => {
+    it('the engagement kit holds its six pages and an index', () => {
         expect(ENGAGEMENT.map((p) => path.basename(p))).toEqual([
             'README.md',
             'access-request-templates.md',
             'data-handling.md',
+            'journey.md',
             'run-book.md',
             'sample-report.md',
             'scoping-checklist.md',
@@ -297,16 +298,17 @@ describe('docs/security-pack/assurance-status.md', () => {
         for (const topic of ['penetration test', 'real estate', '72-hour soak', '0.13.2 is the first release']) expect(theirs).toContain(topic);
     });
 
-    it('claims nothing the repository cannot show: no release directory of fixtures beyond the nine it names', () => {
+    it('claims nothing the repository cannot show: no release directory of fixtures beyond the sixteen it names', () => {
         const compat = fs
             .readdirSync(path.join(REPO, 'packages/scanner/tests/fixtures/compat'), { withFileTypes: true })
             .filter((e) => e.isDirectory())
             .map((e) => e.name);
-        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1']);
+        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1', '0.21.0', '0.22.0', '0.23.0', '0.24.0', '0.24.1', '0.25.0', '0.26.0']);
         // The first is named for a version that was never released: the page says which commit made it. The second is the first release's.
         expect(text).toContain('Files written by an earlier commit of the code');
         expect(text).toContain('the earlier unreleased version 0.12.0');
-        expect(text).toContain('No released version exists to compare with');
+        expect(text).not.toContain('No released version exists to compare with');
+        expect(text).toContain('The released versions are compared with through the');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.12.0` was made from commit `190f3fb`');
         expect(text).toContain('`190f3fb`');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.13.0` was made from commit `8388ff0`');
@@ -321,6 +323,11 @@ describe('docs/security-pack/assurance-status.md', () => {
         expect(text).toContain('sixth, `0.18.1`, the same for 0.18.1');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.20.1` was made from the commit that raises the version to 0.20.1');
         expect(text).toContain('a ninth, `0.20.1`, the same for 0.20.1');
+        expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.21.0` was made from the commit that raises the version to 0.21.0');
+        expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.24.1` was made from the commit that raises the version to 0.24.1');
+        expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.25.0` was made from the commit that raises the version to 0.25.0');
+        expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.26.0` was made from the commit that raises the version to 0.26.0');
+        expect(text).toContain('a fifteenth, `0.25.0`, the same for 0.25.0, and a\n  sixteenth, `0.26.0`, the same for 0.26.0');
     });
 
     it('names the CI jobs as the workflow names them', () => {

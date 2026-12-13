@@ -44,22 +44,36 @@ Words used on this page:
 
 ### 2. Request access (one week before)
 
-- [ ] For each system in scope, send the matching request from the
-      [access request templates](access-request-templates.md).
+- [ ] Write the access pack from the scoping answers:
+      `scanent init --draft` (or `--draft --answers <file>`). It needs no
+      access and no credential, and writes `answers.json` and `access/`. See
+      [the scanner reference](../scanner.md#--draft-scoping-before-any-access-exists).
+- [ ] Send each administrator their request from `access/`, with the grant
+      and removal scripts beside it where there are any. The scripts change
+      nothing unless run with `--apply`, so the administrator can read what
+      they would do first. The [access request templates](access-request-templates.md)
+      show the same requests for an example estate.
 - [ ] Confirm who on the client side will hold each credential.
-- [ ] If the client has a firewall for outbound traffic, ask the network team
-      to allow the addresses the scanner needs. The operator can print the
-      exact list once set-up is done (step 4). The general list is in
+- [ ] If the client has a firewall for outbound traffic, send the network team
+      `access/firewall-hosts.txt`. The general list is in
       [Network and permissions](../network-and-permissions.md).
+- [ ] Ask the Azure administrator to send back the
+      `azure-returned-values.json` their script wrote (ids only, no secret):
+      the set-up (step 4) needs it.
 
 ### 3. Prepare the machine (a few days before)
 
 - [ ] The operator confirms the machine can run containers (Docker or Podman),
       or that a Kubernetes cluster is available.
-- [ ] Get the scanner. **No release has been published yet**, so today the
-      operator builds it from the source code (quick start, step 0). Once a
-      release exists, the operator downloads it and checks its signature as
-      [Verify a release](../verify-a-release.md) describes.
+- [ ] Get the scanner: the operator downloads the published image (quick
+      start, step 0) and checks its signature as
+      [Verify a release](../verify-a-release.md) describes. A site with no
+      internet uses the signed offline bundle attached to the same release.
+- [ ] Optionally, from 0.26.0, the launcher zip from the same release, checked
+      the same way: `scanent.sh` or `scanent.ps1` types the hardened run lines,
+      and the set-up then names this machine's own folders
+      ([With the launcher zip](../guide/run-it.md#with-the-launcher-zip)).
+      With no container runtime at all, a portable zip instead.
 - [ ] Create the set-up folder and the results folder, private to the operator.
 
 ### 4. Set up and check (the day before)
@@ -68,6 +82,8 @@ Words used on this page:
       are in scope and for their identifiers. It never asks for a credential.
       It writes three files into the set-up folder: the configuration, a file
       that lists the names of the credentials to fill in, and the signing key.
+      After a draft (step 2) it asks nothing:
+      `scanent init --answers answers.json --returned access/azure-returned-values.json`.
 - [ ] The person who holds each credential puts it into that file (quick
       start, step 2). Nobody types a credential into the scanner or sends one
       by e-mail.
@@ -89,13 +105,20 @@ says "Ready" or the only remaining items are understood and written down.
 ### 5. Scan
 
 - [ ] The operator runs one scan (quick start, step 4). The offline example
-      takes a few seconds. The one real estate scanned so far (four systems, 40
-      agents) took 14 seconds; a larger one has not been measured.
+      takes a few seconds. The one real estate scanned so far, the maker's own
+      (four systems, 40 identities), took 14 seconds; a larger one has not
+      been measured.
       The whole scan is given ten minutes unless the set-up changes it.
       Systems are read side by side, and one that is not finished by then is
       marked incomplete, with the reason `TIME_BOX`.
 - [ ] The last line of output should say "results written". That line alone
       does not mean everything was read. See the next step.
+- [ ] Once the check is ready, `scanent assess` does step 4's check, this
+      scan and step 10's pack in one command, and stops at the first that is
+      not right. Its last lines say where the results and the pack are, and
+      whether each system was read in full. It scans only when the check says
+      "Ready"; `--continue-on-warn` lets it scan past warnings that have been
+      understood and written down.
 
 ### 6. Look at completeness first
 
@@ -111,8 +134,8 @@ says "Ready" or the only remaining items are understood and written down.
 
 ### 7. Check the results against what the client knows
 
-The scanner has not yet been run against real organisations' systems. So on
-the first run:
+The scanner has been run against its maker's own systems only, not yet at a
+client. So on the first run:
 
 - [ ] Pick a handful of agents or accounts the client knows well. Confirm
       each appears, with the right owner and credentials.
@@ -158,6 +181,12 @@ and what to do about it.
 - [ ] The results folder stays with the client.
 - [ ] If the engagement team takes a copy, take only the files agreed in the
       scoping checklist, and record what was taken and where it is held.
+      `scanent share` makes one .zip of a run, checked against the run's
+      manifest; `--without-local-names` leaves out the names the scan read
+      and what the inventory declares, where the scoping said so.
+- [ ] Read out the signer's fingerprint (`SIGNER.txt` in the pack) to the
+      recipient by another channel than the pack, for example on the
+      walk-through call. `VERIFY.md` in the pack tells them how to check it.
 - [ ] If a result will be used as evidence, keep `report.signed.json` with it.
       It is the one file that carries a signature.
 

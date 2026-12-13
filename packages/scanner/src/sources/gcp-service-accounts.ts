@@ -53,12 +53,15 @@ import {
     SourceReadError,
     type HarnessSource,
     type Observation,
+    withObservedName,
+    withObservedSummary,
     type ObservedCredential,
     type ProbeStep,
     type SourceContext,
     type SourceRead,
     type WriteObservation,
 } from '../source';
+import { gcpAccountSummary } from '../summaries/principal-summary';
 import { GCP_WRITE_PERMISSIONS } from '../http';
 
 /** The one host this source reads from. */
@@ -268,7 +271,7 @@ export function gcpServiceAccountSource(opts: GcpServiceAccountSourceOptions): H
                 for (const project of opts.projects) {
                     if (!GCP_PROJECT_ID.test(project)) throw new SourceReadError('UNPARSEABLE', 'a project that is not a project id');
                     const accountsUrl = `${GCP_IAM_ORIGIN}/v1/projects/${project}/serviceAccounts?pageSize=${PAGE_SIZE}`;
-                    const accounts: string[] = [];
+                    const accounts: { readonly uniqueId: string; readonly email: string }[] = [];
                     const seen = new Set<string>();
                     for await (const page of readPages(ctx.http, accountsUrl, {
                         origin: GCP_IAM_ORIGIN,
@@ -286,11 +289,11 @@ export function gcpServiceAccountSource(opts: GcpServiceAccountSourceOptions): H
                             if (item.disabled === true) continue;
                             // The scanner itself: read, counted, and not a principal it reports.
                             if (email === key.clientEmail) continue;
-                            accounts.push(uniqueId);
+                            accounts.push({ uniqueId, email });
                         }
                     }
 
-                    for (const uniqueId of accounts) {
+                    for (const { uniqueId, email } of accounts) {
                         const keysUrl = `${GCP_IAM_ORIGIN}/v1/projects/${project}/serviceAccounts/${uniqueId}/keys?keyTypes=USER_MANAGED`;
                         const { body } = await ctx.http.getJson(keysUrl, { origin: GCP_IAM_ORIGIN, headers });
                         const listing = googlePage('keys', keysUrl)(body);
@@ -310,6 +313,9 @@ export function gcpServiceAccountSource(opts: GcpServiceAccountSourceOptions): H
                         const at = `gcp-sa:projects/${project}/serviceAccounts/${uniqueId}`;
                         observations.push({
                             discoveredId: `gcp:sa:${uniqueId}`,
+                            // The account's email: what a person knows it by (#92; local files only).
+                            ...withObservedName(email),
+                            ...withObservedSummary(gcpAccountSummary(email, project, credentials.length)),
                             owner: null,
                             credentials,
                             // A service account acts as itself: every credential it

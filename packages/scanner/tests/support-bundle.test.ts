@@ -30,7 +30,7 @@ import {
     type SupportBundle,
     type SupportFs,
 } from '../src/support-bundle';
-import { NEVER_REPORTED } from './helpers/agent-harness-source-fakes';
+import { LOCAL_ONLY_NAMES, NEVER_REPORTED } from './helpers/agent-harness-source-fakes';
 import { createEstateWorld, ESTATE_SOURCES, estateConfig, estateEnv, PUBLIC_RESOLVER } from './helpers/estate-world';
 import { CANARIES, capturedLog, configJson, ENV, EXAMPLE_AGENT } from './helpers/output-fixtures';
 
@@ -243,7 +243,7 @@ describe('the last run', () => {
         for (const a of lastRun?.agents ?? []) expect(a.id).toMatch(/^agent-[0-9a-f]{8}$/);
         expect(lastRun?.counts?.findings).toBeGreaterThan(0);
         expect(Object.values(lastRun?.counts?.findingsByCode ?? {}).reduce((a, b) => a + b, 0)).toBe(lastRun?.counts?.findings);
-        expect(lastRun?.files.map((f) => f.name).sort()).toEqual(['agent-rule-findings.csv', 'agents.csv', 'findings.csv', 'report.agent-rules.signed.json', 'report.pdf', 'report.signed.json', 'results.json', 'summary.html']);
+        expect(lastRun?.files.map((f) => f.name).sort()).toEqual(['agent-rule-findings.csv', 'agents.csv', 'findings.csv', 'inventory-starter.csv', 'report.agent-rules.signed.json', 'report.pdf', 'report.signed.json', 'results.json', 'summary.html']);
         for (const f of lastRun?.files ?? []) expect(f.bytes).toBeGreaterThan(0);
         // A run records neither on disk, and the bundle says so instead of leaving a gap.
         expect(lastRun?.notRecorded).toEqual(['exitCode', 'durations']);
@@ -453,7 +453,7 @@ describe('secrets', () => {
         await scanEstate();
         for (const includeIdentifiers of [false, true]) {
             const text = renderSupportBundle(await build({ includeIdentifiers }));
-            for (const never of NEVER_REPORTED) expect(text).not.toContain(never);
+            for (const never of [...NEVER_REPORTED, ...LOCAL_ONLY_NAMES]) expect(text).not.toContain(never);
             for (const value of Object.values(estateEnv())) expect(text).not.toContain(value);
         }
     });

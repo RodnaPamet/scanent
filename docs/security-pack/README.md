@@ -7,7 +7,8 @@ to stay where they are; nothing here repeats them.
 **Read [Assurance status](assurance-status.md) first.** scanent has been
 tested and hardened in development. It has been run against one real
 estate, its maker's own, and never at a client. It has had no external
-penetration test, and has no published signed release. That page lists what has and has not been done.
+penetration test. Each release is published signed, with an SBOM and build
+provenance. That page lists what has and has not been done.
 
 ## What is in the pack
 
@@ -23,7 +24,7 @@ penetration test, and has no published signed release. That page lists what has 
 
 | Question | Read |
 |---|---|
-| What does it defend against, how, and what is left? | [Threat model](../threat-model.md): STRIDE by trust boundary, 15 residual risks |
+| What does it defend against, how, and what is left? | [Threat model](../threat-model.md): STRIDE by trust boundary, 17 residual risks |
 | Exactly which requests can it make, and which grants does it ask for? | [Network and permissions](../network-and-permissions.md), generated from the code and checked against it |
 | Which read-only grant does each source need? | [Access the scanner needs](../access.md), generated from the code |
 | What personal data does it touch? Is there a DPIA template? | [Data protection](../data-protection.md) |
@@ -48,7 +49,8 @@ For the people arranging a scan, not reviewing the software, there is the
    reference. One listing that carries secret values (LangSmith deployments)
    is off by default; see the threat model, residual risk 10.
 3. **It sends nothing by default.** Results are files in a directory the
-   operator chooses. Posting to a tenant is optional. There is no telemetry.
+   operator chooses. Posting to a tenant is optional. There is no telemetry,
+   and no AI model: nothing it reads is given to one.
 4. **A partial read is reported as partial.** A source that could not be read
    in full is `INCOMPLETE` with a reason, and nothing about it is reported as
    resolved.

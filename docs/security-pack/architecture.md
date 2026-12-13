@@ -24,6 +24,7 @@ It is three packages in one repository, and one container image:
 | Report | `packages/report` | Local results: scores a signed report against the ladder, renders `results.json`, the CSV files and `summary.html`, compares two runs. Pure functions: lint refuses Node built-ins, the clock, the process and the network there |
 | Image | `deploy/Dockerfile` | Compiled JavaScript on a distroless Node base, uid 1000, no shell and no package manager |
 | Deployment templates | `deploy/compose.yaml`, `deploy/compose.egress.yaml`, `deploy/helm/scanent` | Compose, an egress overlay, a Helm chart |
+| Portable zips | `scripts/build-portable-zip.js`, `deploy/portable`, `deploy/windows`, `deploy/unix` | The same compiled JavaScript with Node.js for the platform and a launcher that checks the folders' permissions, for a site with no container runtime: Windows from 0.25.0, Linux and macOS from 0.26.0. No container hardening applies to them ([Controls](controls.md#the-windows-zip)) |
 
 Run-time dependencies from outside the repository: `zod`, `typescript` (its
 parser only, to read JavaScript and TypeScript as text), `js-yaml` and its
@@ -69,7 +70,7 @@ flowchart LR
     PROXY -.-> NAMED
     SRC --> BUILD
     BUILD --> SCORE
-    SCORE -- "6: six files per run" --> OUT
+    SCORE -- "6: eight or more files per run" --> OUT
     BUILD -. "7: signed report, one POST" .-> TEN
 ```
 

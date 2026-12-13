@@ -10,6 +10,9 @@
  *   schedule    --config <file> [--out <dir>]               scan now, then every `schedule.everyHours`
  *   public-key  --config <file> [--ml-dsa]                  print the raw public key (or its ML-DSA-65 half) to register in the tenant
  *   diff        <old> <new> [...]                           what changed between two runs (`diff-command.ts`)
+ *   verify      <report.signed.json>... [--trust-key ...]   check a signed report offline (`verify-command.ts`)
+ *   share       --config <file> [--out <dir>] [...]         one run as one .zip, for the person it is for (`share.ts`)
+ *   assess      --config <file> [--out <dir>] [...]         doctor, then scan, then share, stopping at the first step that is not right
  *   support-bundle --config <file> [--out <file>] [...]     how this deployment is set up and how its last run went, for support (`support-bundle.ts`)
  *   help                                                    the commands
  *
@@ -28,30 +31,37 @@
  * The CLI passes no `fetchImpl`: that seam belongs to the tests.
  */
 import { createPublicKey } from 'crypto';
-import { readFileSync, writeFileSync } from 'fs';
-import { isAbsolute, resolve as resolvePath } from 'path';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { isAbsolute, join, resolve as resolvePath } from 'path';
 import { createInterface } from 'readline';
 
 import { rawPublicKeyHexOf } from '@rodnapamet/scanent-contract/harness-contract';
+import { terminalLine } from '@scanent/report/render/escape';
 import { InventoryRefused } from '@scanent/report/results/inventory';
 
 import { ConfigError, parseScannerConfig, type ScannerConfig } from './config';
 import { runDiff } from './diff-command';
+import { runVerify } from './verify-command';
+import { buildSharePack, ShareRefused } from './share';
 import { renderDoctorJson, renderDoctorText } from './doctor/render';
 import { runDoctor } from './doctor/run';
 import { EXIT } from './exit-codes';
-import { OutputRefusedLocally } from './file-output';
+import { OutputRefusedLocally, ShareExists, writeShareArchive } from './file-output';
 import { HOSTS_FORMATS, hostsFor, renderHosts, type HostsFormat } from './hosts';
 import { renderAccessText } from './init/access-guide';
 import { InitError, parseInitAnswers, type InitAnswers } from './init/answers';
-import { planInit } from './init/plan';
+import { applyReturned, parseReturnedValues, pendingValuesOf, planDraft } from './init/draft';
+import { defaultOutputDirFor, planInit } from './init/plan';
 import { collectAnswers, InitAborted, type PromptIo } from './init/prompts';
-import { checkInitTarget, CONFIG_FILE, InitRefused, writeInit } from './init/write';
+import { ACCESS_PACK_DIR, FIREWALL_FILE } from './init/access-pack';
+import { ANSWERS_FILE, checkInitTarget, CONFIG_FILE, InitRefused, writeDraft, writeInit } from './init/write';
 import { addMlDsaKey, generateSigningKey, KeygenError } from './keygen';
 import { jsonLineLog } from './log';
+import { MOUNTS_FORMATS, mountsFor, MountsRefused, renderMounts, type MountsFormat } from './mounts';
 import { OutputsError, resolveOutputs, scanAndDeliver } from './outputs';
+import { isAbsoluteCleanPath, isCleanPath, pathPlatform } from './paths';
 import { publicKeyFingerprint, rawPublicKeyHex } from './report';
-import { loadSigningKey } from './scan';
+import { loadSigningKey, type RunScan } from './scan';
 import { runOnSchedule } from './schedule';
 import { resolveSecretEnv, SecretFileError } from './secrets';
 import type { ScannerSourceKind } from './scanners';
@@ -95,9 +105,12 @@ const FLAGS: Readonly<Record<string, { readonly value: readonly string[]; readon
     'public-key': { value: ['--config', '--out'], bare: ['--dry-run', '--ml-dsa'] },
     doctor: { value: ['--config', '--out', '--source'], bare: ['--json'] },
     hosts: { value: ['--config', '--format'], bare: [] },
-    init: { value: ['--dir', '--answers'], bare: ['--force', '--no-keygen', '--print-access'] },
+    mounts: { value: ['--config', '--format', '--out'], bare: [] },
+    init: { value: ['--dir', '--answers', '--returned'], bare: ['--force', '--no-keygen', '--print-access', '--draft'] },
     keygen: { value: ['--out', '--add-ml-dsa'], bare: ['--ml-dsa'] },
     'support-bundle': { value: ['--config', '--out', '--runs'], bare: ['--include-identifiers', '--doctor'] },
+    share: { value: ['--config', '--out', '--run'], bare: ['--without-local-names'] },
+    assess: { value: ['--config', '--out'], bare: ['--continue-on-warn', '--without-local-names'] },
 };
 
 /**
@@ -122,25 +135,34 @@ function unknownArgument(command: string, rest: readonly string[]): string | nul
  * commands, so a second line points to `help` and names every command.
  */
 const USAGE_LINE = 'usage: scanent <scan|schedule|public-key> --config <file> [--dry-run]\n';
-export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, scan, schedule, public-key, diff, support-bundle\n";
+export const USAGE_HINT = "run 'scanent help' for every command: init, keygen, doctor, hosts, mounts, scan, schedule, public-key, diff, verify, share, assess, support-bundle\n";
 const USAGE = `${USAGE_LINE}${USAGE_HINT}`;
 const DOCTOR_USAGE = `usage: scanent doctor --config <file> [--json] [--out <absolute dir>] [--source <kind>]...\n`;
 const HOSTS_USAGE = 'usage: scanent hosts --config <file> [--format lines|json|egress-allow]\n';
+const MOUNTS_USAGE = 'usage: scanent mounts --config <file> [--format json|lines] [--out <absolute dir>]\n';
+const SHARE_USAGE = 'usage: scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]\n';
+const ASSESS_USAGE = 'usage: scanent assess --config <file> [--out <absolute dir>] [--continue-on-warn] [--without-local-names]\n';
 const SUPPORT_USAGE = 'usage: scanent support-bundle --config <file> [--out <file>] [--runs <absolute dir>] [--doctor] [--include-identifiers]\n';
 
 export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
 
   scanent init       [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]
+  scanent init       --draft [--dir <dir>] [--answers <file>] [--force]
+  scanent init       --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]
   scanent keygen     --out <file> [--ml-dsa]
   scanent keygen     --add-ml-dsa <file>
   scanent doctor     --config <file> [--json] [--out <dir>] [--source <kind>]...
   scanent hosts      --config <file> [--format lines|json|egress-allow]
+  scanent mounts     --config <file> [--format json|lines] [--out <dir>]
   scanent scan       --config <file> [--out <dir>] [--dry-run] [--strict]
   scanent schedule   --config <file> [--out <dir>]
   scanent public-key --config <file> [--ml-dsa]
   scanent diff <old> <new> [--format text|json] [--trust-key <hex>[:<ml-dsa-65 hex>]] [--allow-different-scanner]
+  scanent verify <report.signed.json>... [--trust-key <hex>[:<ml-dsa-65 hex>]] [--json]
+  scanent share      --config <file> [--out <dir>] [--run <scanId>] [--without-local-names]
+  scanent assess     --config <file> [--out <dir>] [--continue-on-warn] [--without-local-names]
   scanent support-bundle --config <file> [--out <file>] [--runs <dir>] [--doctor] [--include-identifiers]
-  scanent help        (also --help or -h, alone or after any command but diff)
+  scanent help        (also --help or -h, alone or after any command but diff and verify)
 
   init         Write a configuration, an env template of credential NAMES and a
                signing key under <dir> (default ./scanent), and print the
@@ -150,6 +172,15 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                                (a signing key is never replaced)
                --no-keygen     do not create a signing key
                --print-access  print the access tables and write nothing
+               --draft         scoping, before any access exists: an Entra
+                               application's client id may be left out. Writes
+                               answers.json and the access pack under
+                               <dir>/access/ (a request per administrator,
+                               grant and removal scripts, the firewall hosts),
+                               and no configuration
+               --returned <file>  an *-returned-values.json a grant script
+                               wrote: fills the client ids a draft left out
+                               (repeat it for each)
   keygen       Create an Ed25519 signing key in a new file (mode 0600) and
                print its public key. An existing file is never replaced.
                --ml-dsa            also an ML-DSA-65 key in the same file:
@@ -166,10 +197,18 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                5 a credential, 6 the network.
   hosts        Print the hosts the configuration reaches, each on port 443.
                Offline. --format egress-allow prints the EGRESS_ALLOW value.
+  mounts       Print the paths the configuration needs on the computer that
+               runs the container: its own folder, each code root, the
+               inventory and each secret file named by a NAME_FILE variable
+               (read-only), and the output folder (writable). For a launcher
+               that mounts each at the same path. Offline; reads no secret.
+               --format lines  one "ro<TAB>path" or "rw<TAB>path" per line
+               --out <dir>     also the output folder a run is given
   scan         One scan, delivered to the configuration's outputs.
                --out <dir>   also write the run's files under <dir>/runs/<scanId>/
                              (report.signed.json, results.json, agents.csv,
-                             findings.csv, summary.html, manifest.json)
+                             findings.csv, inventory-starter.csv, summary.html,
+                             report.pdf, manifest.json, and more per source)
                --dry-run     post nothing; print the signed report to stdout
                --strict      exit 3 when the run was delivered but a source was
                              incomplete or no agent was found
@@ -179,6 +218,30 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
   diff         Compare two runs: results.json files or signed reports.
                Exit 0 no difference, 1 a difference, 2 an error,
                3 no difference found but not everything could be compared.
+  verify       Check signed reports offline: that each is a report a scan
+               writes, unchanged since it was signed, and by which key.
+               --trust-key <key>  the key it must be signed by; without it,
+                                  the key the report carries, which shows
+                                  only that it was not changed
+               --json             one scanent-verify/1 document on stdout
+               Exit 0 every file verified, 1 one was refused, 2 an error.
+  share        One run as one .zip under <dir>/shares/ (mode 0600), for the
+               person the report is for: the run's files, checked against its
+               manifest, its signed reports, checked, SIGNER.txt (the key's
+               fingerprint, to confirm by another channel), VERIFY.md and
+               SHA256SUMS. <dir> is the file output's, or --out's.
+               --run <scanId>          this run, not the latest
+               --without-local-names   leave out the name each system gives a
+                                       principal and what the inventory
+                                       declares; the files are rendered again
+  assess       doctor, then one scan, then its share pack: the three commands
+               in order, stopping at the first that is not right. Doctor's
+               report is printed; a scan runs only when doctor says Ready.
+               --continue-on-warn      scan also when doctor only warned (a
+                                       failure or a blocked check still stops)
+               --without-local-names   as for share
+               Exit as doctor when it stops there; else 0, or 3 when a
+               source was incomplete or nothing was found.
   support-bundle
                One scanent-support/1 document for whoever helps with this
                deployment: versions, the shape of the configuration, which
@@ -256,8 +319,6 @@ export function exitCodeForError(err: unknown): number {
 
 const stdout = (text: string) => void process.stdout.write(text);
 const stderr = (text: string) => void process.stderr.write(text);
-
-const isCleanPath = (v: string): boolean => !v.split('/').includes('..') && ![...v].some((ch) => ch.charCodeAt(0) < 0x20);
 
 const KEYGEN_USAGE = 'usage: scanent keygen --out <file> [--ml-dsa]\n       scanent keygen --add-ml-dsa <file>\n';
 
@@ -343,14 +404,63 @@ export function terminalPrompt(
     };
 }
 
-const INIT_USAGE = 'usage: scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]\n';
+/** Set by the Linux and macOS zips' launcher (deploy/unix/scanent): no container, so no /out to mount. */
+export const PORTABLE_ENV = 'SCANENT_PORTABLE';
+
+const INIT_USAGE =
+    'usage: scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]\n' +
+    '       scanent init --draft [--dir <dir>] [--answers <file>] [--force]\n' +
+    '       scanent init --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]\n';
+
+/** `scanent init --draft`: the answers and the access pack, and nothing else. */
+function writeDraftFiles(answers: InitAnswers, dir: string, portable: boolean, force: boolean, refused: (err: InitRefused) => number): number {
+    let draft;
+    try {
+        draft = planDraft(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
+    } catch (err) {
+        if (!(err instanceof InitError)) throw err;
+        stderr(`${err.message}\n`);
+        return EXIT.CONFIG;
+    }
+    let written;
+    try {
+        written = writeDraft(`${JSON.stringify(draft.answers, null, 2)}\n`, draft.pack, dir, { force });
+    } catch (err) {
+        if (!(err instanceof InitRefused)) throw err;
+        return refused(err);
+    }
+    const groups = [...new Set(draft.pending.map((p) => p.group))];
+    const lines: string[] = ['', 'Written (a draft: no configuration yet):'];
+    for (const f of written.files) lines.push(`  ${f}`);
+    if (written.warnings.length > 0) lines.push('', ...written.warnings.map((w) => `Warning: ${w}`));
+    lines.push(
+        '',
+        'Next:',
+        `  1. Send each ${written.packDir}/*-request.md, with its scripts, to the administrator it names; ${FIREWALL_FILE} to the network team.`,
+        groups.length === 0
+            ? `  2. When the credentials are in place: scanent init --answers ${written.answersPath} --dir ${dir}`
+            : `  2. When the grants are done: scanent init --answers ${written.answersPath} --dir ${dir}${groups.map((g) => ` --returned ${written.packDir}/${g}-returned-values.json`).join('')}`,
+        '  3. Then scanent doctor, one source at a time as its credential arrives (--source <kind>).',
+        '',
+    );
+    stderr(lines.join('\n'));
+    return EXIT.OK;
+}
 
 /** `scanent init`. Makes no network request and reads no credential. */
-async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
+async function runInit(argv: readonly string[], io: CliIo, env: NodeJS.ProcessEnv): Promise<number> {
+    const portable = env[PORTABLE_ENV] === '1';
     const cwd = io.cwd ?? process.cwd();
     const missingValue = (['--dir', '--answers'] as const).some((flag) => named(argv, flag) && arg(argv, flag) === null);
     const dirArg = arg(argv, '--dir');
-    if (unknownArgument('init', argv) !== null || missingValue || (dirArg !== null && !isCleanPath(dirArg))) {
+    const draft = argv.includes('--draft');
+    const returnedFiles = args(argv, '--returned');
+    // A draft writes no configuration, so it takes no returned values and makes no key; returned values need the draft's answers.
+    const conflicting =
+        (draft && (returnedFiles.length > 0 || argv.includes('--print-access') || argv.includes('--no-keygen'))) ||
+        (returnedFiles.length > 0 && arg(argv, '--answers') === null) ||
+        (named(argv, '--returned') && returnedFiles.some((f) => f === ''));
+    if (unknownArgument('init', argv) !== null || missingValue || conflicting || (dirArg !== null && !isCleanPath(dirArg))) {
         stderr(INIT_USAGE);
         return EXIT.USAGE;
     }
@@ -365,7 +475,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
     // way is said now, not after the whole wizard has been answered.
     if (!argv.includes('--print-access')) {
         try {
-            checkInitTarget(dir, { force: argv.includes('--force') });
+            checkInitTarget(dir, { force: argv.includes('--force'), ...(draft ? { files: [ANSWERS_FILE, ACCESS_PACK_DIR] } : {}) });
         } catch (err) {
             if (!(err instanceof InitRefused)) throw err;
             return refused(err);
@@ -396,7 +506,7 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
         const terminal = io.prompt === undefined ? terminalPrompt() : null;
         try {
-            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io);
+            answers = await collectAnswers(io.prompt ?? (terminal as NonNullable<typeof terminal>).io, { draft, defaultOutputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
         } catch (err) {
             if (!(err instanceof InitAborted)) throw err;
             stderr(`${err.message}\n`);
@@ -406,9 +516,38 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         }
     }
 
+    if (draft) return writeDraftFiles(answers, dir, portable, argv.includes('--force'), refused);
+
+    try {
+        if (returnedFiles.length > 0) {
+            answers = applyReturned(
+                answers,
+                returnedFiles.map((f, i) => {
+                    let json: unknown;
+                    try {
+                        json = JSON.parse(readFileSync(isAbsolute(f) ? f : resolvePath(cwd, f), 'utf8'));
+                    } catch (err) {
+                        const code = (err as NodeJS.ErrnoException).code;
+                        throw new InitError([`--returned ${i + 1}: could not be read: ${typeof code === 'string' ? code : 'not JSON'}`]);
+                    }
+                    return parseReturnedValues(json, `--returned ${i + 1}`);
+                }),
+            );
+        } else {
+            const pending = pendingValuesOf(answers);
+            if (pending.length > 0) {
+                throw new InitError(pending.map((p) => `sources.${p.source}.clientId: not given yet; pass --returned ${ACCESS_PACK_DIR}/${p.group}-returned-values.json, or --draft to write the access pack`));
+            }
+        }
+    } catch (err) {
+        if (!(err instanceof InitError)) throw err;
+        stderr(`${err.message}\n`);
+        return EXIT.CONFIG;
+    }
+
     let plan;
     try {
-        plan = planInit(answers);
+        plan = planInit(answers, { outputDir: defaultOutputDirFor(dir, pathPlatform(), portable) });
     } catch (err) {
         if (!(err instanceof InitError)) throw err;
         stderr(`${err.message}\n`);
@@ -428,7 +567,8 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
         return refused(err);
     }
     const lines: string[] = ['', 'Written:'];
-    for (const f of written.files) lines.push(`  ${f.path}  (mode 0${f.mode.toString(8)})`);
+    // Windows keeps no permission bits, so a mode there would be a number nothing enforces.
+    for (const f of written.files) lines.push(pathPlatform() === 'win32' ? `  ${f.path}` : `  ${f.path}  (mode 0${f.mode.toString(8)})`);
     if (written.signingKey === null) {
         lines.push('', 'No signing key was created. Create one with: scanent keygen --out <file>');
     } else {
@@ -464,11 +604,159 @@ async function runInit(argv: readonly string[], io: CliIo): Promise<number> {
  * resolves no credential and makes no request; with it, the preflight resolves
  * and uses every credential, as `scanent doctor` does.
  */
+/** The directory the file output writes to, with `--out` applied, or null when there is no file output. */
+function fileOutputDir(config: ScannerConfig, out: string | null): string | null {
+    try {
+        const file = resolveOutputs(config, { out }).find((o) => o.kind === 'file');
+        return file?.kind === 'file' ? file.dir : null;
+    } catch (err) {
+        if (!(err instanceof OutputsError)) throw err;
+        return null;
+    }
+}
+
+const NO_FILE_OUTPUT = (command: string) => `${command} packs a run the file output wrote, and the configuration has no file output: pass --out <the directory scan writes to>\n`;
+
+/** Pack one run and write the pack, saying what it holds. Null when the pack was refused (the reason is on stderr). */
+function writeSharePack(dir: string, scanId: string | null, withoutLocalNames: boolean): { readonly path: string } | null {
+    try {
+        const pack = buildSharePack(dir, { scanId, withoutLocalNames });
+        const path = writeShareArchive(dir, pack.name, pack.bytes);
+        stdout(
+            [
+                `Written: ${path} (${pack.entries.length} files, mode 0600)`,
+                ...pack.signers.map((s) => `  ${s.file}: verified, signed by ${s.fingerprint}`),
+                ...(withoutLocalNames
+                    ? [`  local names withheld for ${pack.withheld} agent${pack.withheld === 1 ? '' : 's'}; re-rendered: ${pack.rerendered.length === 0 ? 'nothing' : pack.rerendered.join(', ')}`]
+                    : []),
+                'Send the fingerprint by another channel than the pack, so that whoever receives it can check it (VERIFY.md in the pack says how).',
+                '',
+            ].join('\n'),
+        );
+        return { path };
+    } catch (err) {
+        if (!(err instanceof ShareRefused) && !(err instanceof ShareExists) && !(err instanceof OutputRefusedLocally)) throw err;
+        stderr(`share: ${err.message}\n`);
+        return null;
+    }
+}
+
+/** `scanent share`: the pack of one run of the file output, written under its `shares/`. */
+function runShare(argv: readonly string[], config: ScannerConfig): number {
+    const run = arg(argv, '--run');
+    const out = arg(argv, '--out');
+    if ((named(argv, '--run') && run === null) || (named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 })))) {
+        stderr(SHARE_USAGE);
+        return EXIT.USAGE;
+    }
+    const dir = fileOutputDir(config, out);
+    if (dir === null) {
+        stderr(`${NO_FILE_OUTPUT('share')}${SHARE_USAGE}`);
+        return EXIT.USAGE;
+    }
+    return writeSharePack(dir, run, argv.includes('--without-local-names')) === null ? EXIT.FAILED : EXIT.OK;
+}
+
+/**
+ * Whether a delivered run could not establish everything, for any scanner
+ * that ran: a source INCOMPLETE, or nothing found. Zero is never complete.
+ * What `scan --strict` and `assess` exit 3 on.
+ */
+function scanIncomplete(scan: RunScan): boolean {
+    const { agents, integrations } = scan;
+    if (agents !== null && (agents.body.agents.length === 0 || agents.body.population.sources.some((s) => s.status === 'INCOMPLETE'))) return true;
+    return integrations !== null && (integrations.body.applications.length === 0 || integrations.body.sources.some((s) => s.status === 'INCOMPLETE' || s.signInActivity.status === 'INCOMPLETE'));
+}
+
+/** One line per source a scanner read: its kind, COMPLETE or INCOMPLETE (with the reason), and its rows. */
+function completenessLines(scan: RunScan): string[] {
+    const sources = [
+        ...(scan.agents === null ? [] : scan.agents.body.population.sources.map((s) => ({ scanner: 'agents', ...s }))),
+        ...(scan.integrations === null ? [] : scan.integrations.body.sources.map((s) => ({ scanner: 'integrations', ...s }))),
+    ];
+    return sources.map(
+        (s) => `  ${terminalLine(s.scanner)} ${terminalLine(s.kind)}: ${s.status}${s.status === 'INCOMPLETE' && typeof s.reason === 'string' ? ` (${terminalLine(s.reason)})` : ''}, ${s.rows} row${s.rows === 1 ? '' : 's'}`,
+    );
+}
+
+/**
+ * `scanent assess`: doctor, then one scan, then its share pack, stopping at
+ * the first step that is not right. Each step is the command of its name,
+ * called as it is; nothing here reads a source or writes a file itself.
+ */
+async function runAssess(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, log: ReturnType<typeof jsonLineLog>): Promise<number> {
+    const out = arg(argv, '--out');
+    if (named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }))) {
+        stderr(ASSESS_USAGE);
+        return EXIT.USAGE;
+    }
+    if (env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+        stderr(TLS_OFF);
+        return EXIT.CONFIG;
+    }
+    // Before any request: assess ends in a pack, and a pack needs the file output.
+    // A configuration that cannot be read is doctor's to report, so that case goes on.
+    let config: ScannerConfig | null;
+    try {
+        config = loadConfig(file);
+    } catch {
+        config = null;
+    }
+    if (config !== null && fileOutputDir(config, out) === null) {
+        stderr(`${NO_FILE_OUTPUT('assess')}${ASSESS_USAGE}`);
+        return EXIT.USAGE;
+    }
+
+    stderr('assess 1/3: doctor\n');
+    const report = await runDoctor({ configPath: file, env, out });
+    stdout(renderDoctorText(report));
+    const blocked = report.checks.some((c) => c.status === 'SKIPPED' && c.cause === 'BLOCKED');
+    const warnedOnly = report.counts.FAIL === 0 && !blocked && report.counts.WARN > 0;
+    if (!report.ready && !(warnedOnly && argv.includes('--continue-on-warn'))) {
+        stderr(
+            warnedOnly
+                ? 'assess stopped after doctor: fix the warnings, or accept them with --continue-on-warn. Nothing was scanned.\n'
+                : 'assess stopped after doctor: fix what it reports and run assess again. Nothing was scanned.\n',
+        );
+        return report.exitCode;
+    }
+
+    stderr(warnedOnly ? 'assess 2/3: scan (doctor warned; --continue-on-warn)\n' : 'assess 2/3: scan\n');
+    const loaded = config ?? loadConfig(file);
+    const outputs = resolveOutputs(loaded, { out });
+    const dir = fileOutputDir(loaded, out) as string;
+    const result = await scanAndDeliver({ config: loaded, env: resolveSecretEnv(loaded, env), log, outputs });
+    if (!result.ok) {
+        const failed = result.delivered.filter((d) => !d.ok).map((d) => d.kind);
+        stderr(`assess stopped after the scan: ${failed.join(', ')} ${failed.length === 1 ? 'was' : 'were'} not delivered (see the log above). Nothing was shared.\n`);
+        return EXIT.FAILED;
+    }
+
+    stderr('assess 3/3: share\n');
+    const shared = writeSharePack(dir, result.scan.scanId, argv.includes('--without-local-names'));
+    if (shared === null) return EXIT.FAILED;
+
+    const summary = join(dir, 'runs', result.scan.scanId, 'summary.html');
+    const incomplete = scanIncomplete(result.scan);
+    stdout(
+        [
+            '',
+            ...(existsSync(summary) ? [`Results: ${summary}`] : []),
+            `Share pack: ${shared.path}`,
+            'Sources:',
+            ...completenessLines(result.scan),
+            ...(incomplete ? ['Not everything could be established: the report says what is missing and why (exit 3).'] : []),
+            '',
+        ].join('\n'),
+    );
+    return incomplete ? EXIT.INCOMPLETE : EXIT.OK;
+}
+
 async function runSupportBundle(argv: readonly string[], file: string, env: NodeJS.ProcessEnv, cwd: string): Promise<number> {
     const out = arg(argv, '--out');
     const runs = arg(argv, '--runs');
     const badOut = named(argv, '--out') && (out === null || !isCleanPath(out));
-    const badRuns = named(argv, '--runs') && (runs === null || !runs.startsWith('/') || !isCleanPath(runs));
+    const badRuns = named(argv, '--runs') && (runs === null || !isAbsoluteCleanPath(runs, { max: 1024 }));
     if (badOut || badRuns) {
         stderr(SUPPORT_USAGE);
         return EXIT.USAGE;
@@ -531,7 +819,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     const [command] = argv;
     // The commands that read no configuration.
     // `diff` takes paths of its own, so help is looked for there only as the command.
-    if (command === 'help' || (command !== 'diff' && (argv.includes('--help') || argv.includes('-h')))) {
+    if (command === 'help' || (command !== 'diff' && command !== 'verify' && (argv.includes('--help') || argv.includes('-h')))) {
         process.stdout.write(HELP);
         return 0;
     }
@@ -541,13 +829,19 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
             stderr: (text) => void process.stderr.write(text),
         });
     }
-    if (command === 'init') return runInit(argv.slice(1), io);
+    if (command === 'verify') {
+        return runVerify(argv.slice(1), {
+            stdout: (text) => void process.stdout.write(text),
+            stderr: (text) => void process.stderr.write(text),
+        });
+    }
+    if (command === 'init') return runInit(argv.slice(1), io, env);
     if (command === 'keygen') return runKeygen(argv.slice(1), io.cwd ?? process.cwd());
 
     const file = arg(argv, '--config');
     if (!command || !file) {
         // A command with usage of its own says that; everything else gets the line scripts know, and where to look.
-        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : USAGE);
+        process.stderr.write(command === 'doctor' ? DOCTOR_USAGE : command === 'hosts' ? HOSTS_USAGE : command === 'mounts' ? MOUNTS_USAGE : command === 'support-bundle' ? SUPPORT_USAGE : command === 'share' ? SHARE_USAGE : command === 'assess' ? ASSESS_USAGE : USAGE);
         return 2;
     }
     if (!(command in FLAGS)) {
@@ -564,7 +858,7 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
     if (command === 'doctor') {
         const out = arg(argv, '--out');
         const only = args(argv, '--source');
-        const badOut = named(argv, '--out') && (out === null || !out.startsWith('/') || !isCleanPath(out));
+        const badOut = named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }));
         if (badOut || only.some((k) => !(DOCTOR_KINDS as readonly string[]).includes(k)) || (named(argv, '--source') && only.length === 0)) {
             process.stderr.write(`${DOCTOR_USAGE}  kinds: ${DOCTOR_KINDS.join(', ')}\n`);
             return EXIT.USAGE;
@@ -591,6 +885,9 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
         return report.exitCode;
     }
 
+    // Before the configuration is loaded: doctor, its first step, reports a configuration it cannot read.
+    if (command === 'assess') return runAssess(argv.slice(1), file, env, log);
+
     // Before the configuration is loaded: a bundle is most wanted when it cannot be.
     if (command === 'support-bundle') return runSupportBundle(argv.slice(1), file, env, io.cwd ?? process.cwd());
 
@@ -612,6 +909,28 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
         process.stdout.write(renderHosts(hostsFor(config), format as HostsFormat));
         return EXIT.OK;
     }
+
+    if (command === 'mounts') {
+        const format = arg(argv, '--format') ?? 'json';
+        const out = arg(argv, '--out');
+        const badFormat = !(MOUNTS_FORMATS as readonly string[]).includes(format) || (named(argv, '--format') && arg(argv, '--format') === null);
+        const badOut = named(argv, '--out') && (out === null || !isAbsoluteCleanPath(out, { max: 1024 }));
+        if (badFormat || badOut) {
+            process.stderr.write(MOUNTS_USAGE);
+            return EXIT.USAGE;
+        }
+        try {
+            process.stdout.write(renderMounts(mountsFor(config, env, { configPath: file, out }), format as MountsFormat));
+        } catch (err) {
+            if (!(err instanceof MountsRefused)) throw err;
+            process.stderr.write(`${err.message}\n`);
+            return EXIT.CONFIG;
+        }
+        return EXIT.OK;
+    }
+
+    // No credential is read: a pack is made from a run already written.
+    if (command === 'share') return runShare(argv.slice(1), config);
 
     // Each credential the configuration names, from its variable or its `_FILE`.
     // Resolved once: a rotated secret file takes effect at the next start.
@@ -655,17 +974,8 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
             if (outputs === null) return 2;
             const result = await scanAndDeliver({ config, env: secrets, log, outputs });
             if (!result.ok) return EXIT.FAILED;
-            if (argv.includes('--strict')) {
-                // Delivered, and not everything could be established, for any scanner that ran: zero is never complete.
-                const { agents, integrations } = result.scan;
-                if (agents !== null && (agents.body.agents.length === 0 || agents.body.population.sources.some((s) => s.status === 'INCOMPLETE'))) return EXIT.INCOMPLETE;
-                if (
-                    integrations !== null &&
-                    (integrations.body.applications.length === 0 || integrations.body.sources.some((s) => s.status === 'INCOMPLETE' || s.signInActivity.status === 'INCOMPLETE'))
-                ) {
-                    return EXIT.INCOMPLETE;
-                }
-            }
+            // Delivered, and not everything could be established, for any scanner that ran: zero is never complete.
+            if (argv.includes('--strict') && scanIncomplete(result.scan)) return EXIT.INCOMPLETE;
             return EXIT.OK;
         }
         default: {

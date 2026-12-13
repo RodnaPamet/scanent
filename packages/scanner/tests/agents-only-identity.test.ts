@@ -25,6 +25,27 @@
  * hashes them) carry new hashes. Those seven entries were replaced and nothing
  * else: each recording's signed report, results and CSV files are still
  * 0.14.0's, byte for byte.
+ *
+ * A SECOND SINCE IT. 0.22.0 (#92) keeps the name the estate gives each
+ * principal for the local files, and writes `inventory-starter.csv`. Every
+ * agent's results gain `observedName` (null here: no recorded source names
+ * one), `agents.csv` an `observedName` column, the page and the PDF the name
+ * and the new file, so `results.json`, `agents.csv`, `summary.html`,
+ * `report.pdf` and `manifest.json` carry new hashes, and `inventory-starter.csv`
+ * is new. Those entries were replaced and nothing else: each recording's
+ * signed report (`raw`) is still 0.14.0's, which is what #92 promised.
+ *
+ * A THIRD. 0.24.0 writes what each principal presumably does
+ * (`observedSummary`) into the local results and a `summary` column into
+ * `inventory-starter.csv`, so `results.json`, `inventory-starter.csv` and
+ * `manifest.json` carry new hashes. Those entries were replaced and nothing
+ * else: the signed reports, `agents.csv`, the page and the PDF are unchanged,
+ * which is the proof that the summary never reaches the signed report.
+ *
+ * A FOURTH. pdfkit 0.20.2 → 0.21.0 (#72) writes the same pages with the same
+ * text, fonts and layout, in slightly different bytes, so the two estate
+ * scenarios' `report.pdf` and `manifest.json` (which hashes it) carry new
+ * hashes. Those eight entries were replaced and nothing else.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

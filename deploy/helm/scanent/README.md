@@ -96,7 +96,14 @@ credential this chart does not hold.
 | `existingClaim` | The claim named in `output.existingClaim` |
 | `emptyDir` | Nothing is kept after the pod ends. Refused unless `config` also delivers each run to `inflect` or `stdout`. Refused with `existingConfigMap`, where the chart cannot read the outputs |
 
-There is no object-store output.
+There is no object-store output, by decision (2026-12-09): the scanner holds
+no write credential for anything, and an output to a bucket would be the first.
+A site that wants its runs in an object store copies them from the volume
+itself, with a credential the scanner never sees: for example a CronJob, or a
+sidecar, that mounts the claim read-only and runs `rclone copy` (or `gsutil
+rsync`, `aws s3 sync`, `azcopy sync`) to the bucket. A run's directory is
+written under a temporary name and renamed into place, so a directory that
+carries a scan id is whole ([docs/scanner.md](../../../docs/scanner.md)).
 
 ## Network
 

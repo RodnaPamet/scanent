@@ -1,6 +1,6 @@
 # Read the report
 
-Each scan writes one folder with seven files, and two more when it read MCP servers or agent code (which holds agent skills):
+Each scan writes one folder with eight files, and two more when it read MCP servers or agent code (which holds agent skills):
 
 | File | What it is for |
 |---|---|
@@ -8,6 +8,7 @@ Each scan writes one folder with seven files, and two more when it read MCP serv
 | `report.pdf` | The same report as a document, to file, print or send. Its text can be selected and searched |
 | `agents.csv` | One line for each agent, for a spreadsheet |
 | `findings.csv` | One line for each finding, for a spreadsheet |
+| `inventory-starter.csv` | Your inventory, started for you: one line for each agent no register and no inventory names, ready to fill in. See "inventory-starter.csv" below |
 | `results.json` | Everything above, as data for another program |
 | `report.signed.json` | The signed record of what the scanner read. The other files are worked out from it |
 | `manifest.json` | The size and a checksum of each of the other files, to check that a copy of the folder is whole. A checksum is a short code worked out from a file; if the file changes, so does the code |
@@ -15,7 +16,7 @@ Each scan writes one folder with seven files, and two more when it read MCP serv
 | `agent-rule-findings.csv` | One line for each rule that fired, for a spreadsheet |
 
 This page explains `summary.html` from top to bottom, then `report.pdf`, then
-the two spreadsheets, then how to compare two scans.
+the spreadsheets, then how to compare two scans.
 
 ## The one rule behind everything
 
@@ -542,6 +543,7 @@ One line for each agent. The first columns:
 | Column | Meaning |
 |---|---|
 | `discoveredId` | The scanner's id for the agent. Copy it exactly when you write an inventory |
+| `observedName` | The name the system gives it: an Entra service principal's display name, a Google service account's email, an Okta app's label or API token's name. Empty when no system gave one. It is only a label; it registers nothing |
 | `declaredName`, `declaredOwner`, `declaredPurpose` | What your inventory says. Empty if the agent is not in it |
 | `observedOwnerKind`, `observedOwnerRef` | The owner a system reported: a user or a group, and its id |
 | `discoveredVia` | The kind of system the agent was found in |
@@ -565,6 +567,37 @@ cells above.
 Useful first sorts: by `classification` to see what you did not know about; by
 `unpinnedWriteTools` to see the agents that can change the most with the
 least review; by `observedOwnerRef` to find agents with no owner.
+
+### inventory-starter.csv
+
+Your inventory, started for you. An estate with no register and no inventory
+reads every agent it has as unregistered; this file is the first draft of the
+list that says which ones you know and who owns them. It has one line for
+each agent that no register and no inventory names: with no inventory, every
+agent; with one, only the new ones, to add to it.
+
+| Column | What the scan put in it |
+|---|---|
+| `discoveredId` | The agent's id, exactly as the scan reports it |
+| `name` | The name the system gives it, or its id without the leading kind (`github:workflow:`) when the system gives none |
+| `owner` | The owner a system reported, as `user <id>` or `group <id>`, when one did. Empty otherwise |
+| `purpose` | Always empty |
+
+Fill in `owner` and `purpose` for each agent you know, and delete the line of
+any you do not: an agent with no line stays unregistered, which is the honest
+answer for one nobody owns. Then save the file, name it in the configuration
+(`"inventory": { "path": "/etc/scanent/inventory.csv" }`) and scan again.
+[The scanner guide](../scanner.md#the-inventory) has the optional columns.
+
+A line with an empty `owner` or `purpose` stops the next scan with a
+configuration error that names the line. That is on purpose: a starter nobody
+reviewed must not declare every agent registered and owned. A pre-filled
+owner is what a system reported, and you confirm it when you write the
+purpose beside it.
+
+Keep the file. Next year's scan, run with it, lists each line it no longer
+finds as declared and not found, and shows each agent that is new since as
+unregistered: that comparison is the year's change.
 
 ### findings.csv
 

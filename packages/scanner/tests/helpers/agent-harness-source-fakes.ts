@@ -81,6 +81,12 @@ export const ENTRA_MARKERS = {
     secretHint: 'marker-entra-secret-hint-3686',
     credentialName: 'marker-entra-credential-display-name-3686',
     principalName: 'marker-entra-principal-display-name-3686',
+    /**
+     * A service principal's own `displayName` (#92): read by the `entra-sp`
+     * source as the principal's observed name, so it is in the LOCAL files, and
+     * never in the signed report, the log or a support bundle.
+     */
+    servicePrincipalName: 'Marker entra service principal 92',
     applicationNotes: 'marker-entra-application-notes-3686',
     /** What the integrations source must drop: an app role's words, a resource's name, a consenting person's name. */
     roleDescription: 'marker-entra-app-role-description-3686',
@@ -356,7 +362,7 @@ export function graphFixture(): GraphFixture {
                 {
                     id: ENTRA.spSupport,
                     appId: 'e0000001-0000-4000-8000-000000003686',
-                    displayName: ENTRA_MARKERS.principalName,
+                    displayName: ENTRA_MARKERS.servicePrincipalName,
                     servicePrincipalType: 'Application',
                     appOwnerOrganizationId: ENTRA_DIRECTORY_ID,
                     accountEnabled: true,
@@ -1267,7 +1273,14 @@ export function createSourceFakes(opts: {
     return fakes;
 }
 
-/** Every string a run must never let into a report or a log line. */
+/**
+ * Names the estate gives a principal (#92): kept as its `observedName`, they
+ * reach the local files (results, `agents.csv`, the page, the PDF, the starter
+ * inventory) and never the signed report, the log or a support bundle.
+ */
+export const LOCAL_ONLY_NAMES = [ENTRA_MARKERS.servicePrincipalName] as const;
+
+/** Every string a run must never let into a report or a log line, nor into any file it writes. */
 export const NEVER_REPORTED = [
     OKTA_TOKEN_VALUE,
     AZURE_CLIENT_SECRET_VALUE,

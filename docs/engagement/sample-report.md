@@ -90,8 +90,8 @@ between the runs, so it reports no difference.
 ## When showing the sample
 
 - Say that it is made-up data.
-- Say that the scanner has not yet been run against a real organisation's
-  systems. [Assurance status](../security-pack/assurance-status.md) has the
+- Say that the scanner has been run against its maker's own systems only, not
+  yet at a client. [Assurance status](../security-pack/assurance-status.md) has the
   details.
 - Delete `$HOME/scanent-sample` and `/tmp/scanent-sample.json` when you are
   done. Close the terminal window to discard the throwaway key.

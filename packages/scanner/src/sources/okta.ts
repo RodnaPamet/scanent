@@ -53,6 +53,7 @@ import {
     SourceReadError,
     type HarnessSource,
     type Observation,
+    withObservedName,
     type ProbeStep,
     type SourceContext,
     type SourceRead,
@@ -77,6 +78,7 @@ const PAGE_LIMIT = '200';
 
 interface OktaApp {
     id?: unknown;
+    label?: unknown;
     signOnMode?: unknown;
     settings?: { oauthClient?: { application_type?: unknown } };
     profile?: Record<string, unknown> | null;
@@ -84,6 +86,7 @@ interface OktaApp {
 
 interface OktaApiToken {
     id?: unknown;
+    name?: unknown;
     userId?: unknown;
     created?: unknown;
     expiresAt?: unknown;
@@ -140,6 +143,7 @@ export function oktaSource(opts: OktaSourceOptions): HarnessSource {
                         if (item.settings?.oauthClient?.application_type !== 'service') continue;
                         add({
                             discoveredId: `okta:app:${item.id}`,
+                            ...withObservedName(item.label),
                             owner: ownerFromProfile(item.profile, opts.ownerProfileKey),
                             credentials: [
                                 {
@@ -180,6 +184,7 @@ export function oktaSource(opts: OktaSourceOptions): HarnessSource {
                         if (item.id === ownTokenId) continue;
                         add({
                             discoveredId: `okta:api-token:${item.id}`,
+                            ...withObservedName(item.name),
                             owner: isPlainId(item.userId) ? { kind: 'user', id: item.userId, source: 'okta-api-token' } : null,
                             credentials: [
                                 {

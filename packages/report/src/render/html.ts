@@ -317,9 +317,13 @@ ${e.registrationConflicts.length === 0
 }
 
 function agentLabel(agent: LocalAgentResult): SafeHtml {
-    return agent.declared === null
+    if (agent.declared !== null) {
+        return html`<span class="name">${agent.declared.name}</span> <span class="decl">(name declared by the operator)</span><br><code class="id">${agent.discoveredId}</code>`;
+    }
+    const observed = agent.observedName ?? null;
+    return observed === null
         ? html`<code class="id">${agent.discoveredId}</code>`
-        : html`<span class="name">${agent.declared.name}</span> <span class="decl">(name declared by the operator)</span><br><code class="id">${agent.discoveredId}</code>`;
+        : html`<span class="name">${observed}</span> <span class="decl">(name in the estate)</span><br><code class="id">${agent.discoveredId}</code>`;
 }
 
 /** The bar cell: the bar, and where the model says the agent stands against it. */

@@ -30,7 +30,7 @@ be read is reported `INCOMPLETE` with the contract's reason, never left out.
 | `vault` | Azure Key Vault | Secrets and certificates tagged with the principal they belong to (`inflect-principal`), with an `owner` tag | `POST` the client-credentials token exchange to `login.microsoftonline.com`, then `GET /secrets`, `GET /certificates` |
 | `runtime` | LangSmith | Tracing projects that called a tool in a bounded window, and deployments when the estate opts in, with each one's tools and their call counts. Aggregates only: no run is ever fetched | `GET /api/v1/sessions`; with `readDeployments`, `GET /v2/deployments` (`/api-host/v2/deployments` self-hosted) |
 | `cicd` | GitHub Actions | Each workflow file on each configured repository's default branch that holds a secret, whose run token may write, or that reaches secrets dynamically; its secrets and run token by reference. The repository's Actions secrets by name, and each one no workflow references, as unbound | `GET /repos/{owner}/{repo}`, `GET /repos/{owner}/{repo}/contents/.github/workflows`, `GET …/contents/.github/workflows/{file}`, `GET /repos/{owner}/{repo}/actions/secrets` on `api.github.com` |
-| `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never its e-mail address, display name or description; never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
+| `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never in the report its e-mail address, display name or description; the e-mail address is kept in the local files only, as the account's name in the estate. Never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
 | `code` | LangChain and LangGraph, the Claude Agent SDK; the Anthropic, OpenAI and Azure OpenAI, Google Gemini and AWS Bedrock SDKs | Agent definitions in the Python, JavaScript and TypeScript files under the configured roots: each agent's tools, the model endpoints it calls and the credentials those reference, by reference; for an Agent SDK agent, the options that fail a ladder criterion. On a provider's own SDK an agent is a model call that is given tools | None. Local reads only (`lstat`, `readdir`, `readFile`) |
 
 ### Entra
@@ -62,7 +62,12 @@ the directory signs in as nothing there. It is reported in `/2`'s
 Graph returns each password credential's `hint`, the first characters of the
 secret, and free-text display names, with the members the source asks for.
 Neither is read; both are dropped with the page, and the tests hold a marker in
-each out of the report and the log.
+each out of the report and the log. One display name is the exception, and it
+is local: a service principal's own `displayName`, which the source selects
+from 0.22.0, is kept as the principal's name in the estate (`observedName`) in
+`results.json`, `agents.csv`, `inventory-starter.csv` and the page. It never
+enters the signed report, and a test holds it out. It is dropped when it is
+secret-shaped, and control characters become spaces.
 
 ### MCP
 
@@ -325,10 +330,14 @@ only: there is no read of a private key after it was created.
 signs with, the account Google authenticated it as, and is not reported. This is
 the Okta source's rule for its own token.
 
-**What is never kept.** The listing returns each account's e-mail address,
+**What is never reported.** The listing returns each account's e-mail address,
 display name and description, any of which can name a person. A principal is
 its numeric id, so none of them reaches the report, and a test holds a marker in
-each out of the result.
+each out of the result. From 0.22.0 the e-mail address is kept in the local
+files only (`results.json`, `agents.csv`, `inventory-starter.csv` and the page)
+as the account's name in the estate (`observedName`), so a person reading them
+can tell which account an id is. The display name and description are still
+dropped.
 
 **Authentication** is the OAuth 2.0 JWT-bearer grant (RFC 7523):
 - The source signs a ten-minute RS256 assertion with the key, and exchanges it
@@ -1127,7 +1136,7 @@ extension), at most 5 MiB and 5,000 rows. JSON:
 
 CSV is RFC 4180, UTF-8, with a header row holding
 `discoveredId,name,owner,purpose` and any of
-`autonomyLevel,dataAccessScope,reversibility,provenance,riskTier,riskAssessedOn`.
+`summary,autonomyLevel,dataAccessScope,reversibility,provenance,riskTier,riskAssessedOn`.
 An empty optional cell is an absent value. `autonomyLevel` is written as its
 digits (`2`): a cell such as `02`, `2.0` or `two` is refused.
 
@@ -1136,6 +1145,7 @@ digits (`2`): a cell such as `02`, `2.0` or `two` is refused.
 | `discoveredId` | yes | The id the scan reports, 1 to 256 characters, once in the file |
 | `name`, `owner` | yes | 1 to 256 characters, no control character |
 | `purpose` | yes | 1 to 512 characters, no control character |
+| `summary` | no | 1 to 512 characters, no control character. What `inventory-starter.csv` presumed the agent does (0.24.0); read, kept beside the purpose and judged on nothing |
 | `axes` | no | All four or none. `autonomyLevel`: a whole number from 0 to 6. `dataAccessScope`: `NONE`, `READ_METADATA`, `READ_TENANT_DATA`, `WRITE_TENANT_DATA`, `EXTERNAL_EGRESS`. `reversibility`: `REVERSIBLE`, `COMPENSABLE`, `TERMINAL`. `provenance`: `FIRST_PARTY`, `THIRD_PARTY` |
 | `riskTier` | no | `LOW`, `MODERATE`, `HIGH`, `CRITICAL`, with `riskAssessedOn` or not at all |
 | `riskAssessedOn` | no | `YYYY-MM-DD` |
@@ -1197,6 +1207,51 @@ configuration names one. A file that is missing or refused stops the run:
 scoring against half an inventory would report known agents as shadow agents.
 It is used by the file output's local results (below) and by nothing else.
 
+**Making one from a run.** Every run with a file output writes
+`inventory-starter.csv`: one row per agent that nothing registers (no
+register link and no inventory row), in the inventory's CSV format with the
+header `discoveredId,name,summary,owner,purpose`.
+
+- `name` is the name the estate gives the agent where a source read one (an
+  Entra service principal's display name, a Google service account's e-mail
+  address, an Okta app's label or API token's name), else a name made from
+  the id.
+- `summary` (from 0.24.0) is what the agent PRESUMABLY does, in one line of
+  at most 255 characters, to help whoever writes the purpose. It is built
+  from what the scan already read, by fixed tables, never by a model:
+  - a GitHub Actions workflow: what its steps' actions and a few script
+    commands presumably do (`docker/build-push-action` builds a container
+    image, `google-github-actions/deploy-cloudrun` deploys to Cloud Run,
+    `npm publish` publishes an npm package, and so on), its `name:`, its
+    triggers, what its token may write and how many secrets it uses. Actions
+    the table does not hold are counted, not described, and a workflow whose
+    steps show no purpose says so;
+  - an Entra principal: whether it is a managed identity, an application
+    registered in the directory or another organisation's, and what it signs
+    in with;
+  - a Google service account: the default accounts recognised by their
+    address (Compute Engine, App Engine, Firebase Admin SDK), and whether it
+    has downloadable keys;
+  - any other agent: where it was found and what the scan counted on it
+    (tools, model endpoints, credentials).
+
+  Neither the Entra nor the Google source reads permissions or roles, and the
+  line says so. It is a guess: the inventory reads the column and ignores it.
+- `owner` is the owner a source observed, written as its kind and reference
+  (`user 00000000-…`), or empty.
+- `purpose` is always empty.
+
+So the file is refused as an inventory until somebody fills it in: an empty
+`owner` or `purpose` breaks the 1-character minimum, and the refusal names the
+row and field. Review every row, correct the names, fill in the owners and
+purposes, delete the rows that are not agents you mean to keep, and point
+`inventory.path` at the result. The next run then counts those agents as
+declared, and its starter holds only the ones found since. Kept from year to
+year, the file is the list a later audit compares a scan against.
+
+The starter is a local file like `agents.csv`: it is not signed, never
+posted, and never part of the signed report.
+
 ## Running
 
 From a checkout, after `npm ci && npm run build`:
@@ -1252,6 +1307,8 @@ runs.
 
 ```
 scanent init [--dir <dir>] [--answers <file>] [--force] [--no-keygen] [--print-access]
+scanent init --draft [--dir <dir>] [--answers <file>] [--force]
+scanent init --answers <file> --returned <file>... [--dir <dir>] [--force] [--no-keygen]
 ```
 
 `init` writes three files under `<dir>` (default `./scanent`, created with
@@ -1336,6 +1393,66 @@ What it will not do:
 
 `--print-access` prints the access tables for the chosen sources on stdout and
 writes nothing.
+
+#### `--draft`: scoping, before any access exists
+
+At the scoping meeting nobody has granted anything yet, so the Entra and Key
+Vault client ids do not exist. `init --draft` asks the same questions (or reads
+the same answers file), accepts a blank client id, and writes two things under
+`<dir>` and nothing else: no `config.json`, no `scanent.env`, no signing key.
+
+| File | Mode | What it holds |
+|---|---|---|
+| `answers.json` | 0600 | The answers, with each missing client id held by a placeholder GUID |
+| `access/` | 0700 | The access pack: one request per administrator, scripts where the system has a command line, and the hosts to allow |
+
+The access pack:
+
+| File | For |
+|---|---|
+| `README.md` | Who does what, in order; what each administrator sends back (never a secret); the command that finishes the set-up |
+| `<system>-request.md` | The request for one administrator, with this estate's exact identifiers: what to create, what to grant, what not to grant, where the credential goes |
+| `<system>-grant.sh` / `.ps1` | Azure (Entra and Key Vault), Google Cloud and Okta: the same grant as the request, in Bash and PowerShell 7 |
+| `<system>-remove.sh` / `.ps1` | Undoes what the grant script recorded, in reverse order |
+| `firewall-hosts.txt` | The hosts a scan reaches, as `scanent hosts` prints them |
+
+GitHub, LangSmith, MCP servers, code and Inflect get a request only: their
+credentials are made in a product's own pages.
+
+The scripts:
+
+- **Change nothing unless run with `--apply` (`-Apply`).** Without it they
+  print the commands they would run.
+- **scanent never runs them.** They are text for an administrator to read and
+  run in their own shell (Azure Cloud Shell, Google Cloud Shell, a terminal),
+  with their own sign-in.
+- Find their objects by a fixed name (`scanent-<estate>`), so running one twice
+  changes nothing the second time.
+- Put a secret or a key only in the file named by `--secret-out` (`--key-out`
+  for Google), created mode 0600, and never print it. The Okta script reads the
+  administrator's token from `OKTA_ADMIN_TOKEN` and passes it to `curl` on
+  stdin, never on a command line.
+- Write `<system>-grant-record.json` (ids only), which the removal script reads.
+  The Azure script also writes `<system>-returned-values.json`: the directory
+  id and the new client id, and nothing else.
+- Look Graph application roles up by name at run time, and refuse to run when
+  `az` is signed in to a different directory.
+
+When the grants are done, the same answers become a configuration:
+
+```
+scanent init --answers scanent/answers.json --returned scanent/access/azure-returned-values.json
+```
+
+`--returned` fills the client ids the draft left out, one file per Azure
+group. It refuses a file for a different directory, a file nothing in the
+answers waits for, and answers that still wait for one. Answers with a
+placeholder and no `--returned` are refused (exit 4), naming the source and
+the file to pass.
+
+`--draft` takes neither `--returned`, `--print-access` nor `--no-keygen`
+(exit 2). With `--force` it replaces `answers.json` and the pack's own files;
+it never touches a grant record or a returned-values file.
 
 `scanent.env` names the signing key by the path `init` wrote it to. Run
 `doctor` and `scan` where that path is the same: in a container, run `init`
@@ -1561,6 +1678,33 @@ comma-separated value the bundled proxy's `EGRESS_ALLOW` takes: one list for
 one proxy, each host once. `json` prints each entry with its scanner, source
 and purpose, the agent scanner's first.
 
+### `mounts`
+
+```
+scanent mounts --config <file> [--format json|lines] [--out <dir>]
+```
+
+Prints the paths the configuration needs on the computer that runs the
+container, for a launcher that mounts each one at the same path inside it
+(`deploy/launcher/scanent.sh` and `scanent.ps1`). It is offline and reads no
+credential: of the environment, only the `NAME_FILE` variables of the
+credentials the configuration names, and `NODE_EXTRA_CA_CERTS`, are read, and
+only as paths.
+
+| Path | Access |
+|---|---|
+| The configuration's own folder | read-only |
+| Each `code` root | read-only |
+| `inventory.path` | read-only |
+| Each file a credential's `NAME_FILE` names, and `NODE_EXTRA_CA_CERTS` | read-only |
+| The `file` output's `dir`, and `--out` when given | writable |
+
+A path named twice is listed once, writable when anything writes it. `json`
+(the default) prints `{"schema":"scanent-mounts/1","mounts":[{"path","access","why"}]}`;
+`lines` prints `ro` or `rw`, a tab and the path, one per line, sorted by path.
+A `NAME_FILE` that is not an absolute path with no `..` segment is refused
+with exit code 4, naming the variable.
+
 ### `support-bundle`
 
 ```bash
@@ -1678,6 +1822,40 @@ A certificate that is not trusted reaches the report as `UNREACHABLE`, like
 any host that could not be reached. `doctor` tells it apart and names the fix.
 
 ## Changes that can stop a setup that scanned before
+
+**A path in the configuration may not hold DEL, from 0.25.0.** The paths of
+code roots and of the inventory were refused for a control character below
+0x20; they are now also refused for DEL (0x7f), as a `*_FILE` secret path
+already was. Nothing else about a path on Linux or macOS changed. On Windows a
+path is judged as a Windows path (a drive or UNC path, no `..`, no device
+name, no alternate data stream), a configuration made for Windows needs
+Windows paths, `init`'s default results folder is `out` inside its own
+folder rather than `/out`, and `doctor` judges no permission bits: it reports
+`config.mode` as not checked, and says when the Windows launcher checked the
+folder's access list instead.
+
+**`inventory-starter.csv` gains a `summary` column, from 0.24.0.** Its header
+is `discoveredId,name,summary,owner,purpose`, and the inventory reads an
+optional `summary` column (and member) and ignores it. A starter filled in
+from 0.24.0 onwards is refused by an older scanner, which knows no such
+column: delete the column, or run 0.24.0 or later. `results.json` gains an
+optional `observedSummary` per agent; the signed reports are unchanged.
+
+**A run writes one more file, and `agents.csv` one more column, from 0.22.0.**
+`inventory-starter.csv` joins the output directory and the manifest, and
+`agents.csv` gains `observedName` after `discoveredId`. A script that expects
+a fixed set of files, or reads `agents.csv` by column position, needs both.
+The Entra source's service principal listing now selects `displayName` too;
+the request, the host and the permissions are unchanged.
+
+**`doctor` reaches two more hosts, from 0.21.0.** Its write checks ask
+`management.azure.com` (a vault source with `vaultResourceIds`) and
+`cloudresourcemanager.googleapis.com` (every `gcp-sa` source). A scan reaches
+neither. `scanent hosts --format egress-allow` lists them, under the purpose
+`preflight` in `--format json`, so a deployment whose `EGRESS_ALLOW` must
+equal that line adds them. Behind an allowlist that does not, the two checks
+report NOT_OBSERVABLE, and nothing else changes. A `gcp-sa` project whose
+Cloud Resource Manager API is off reports NOT_OBSERVABLE too, and says so.
 
 **Node 24.7 is the floor, from 0.20.0.** The image runs Node 24 and is not
 affected. Running the packages on Node 22 is no longer supported: every
@@ -1822,13 +2000,13 @@ stand-in.
 
 | Code | Name | Meaning |
 |---|---|---|
-| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready |
-| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference |
+| 0 | OK | The command did what it was asked. `scan`: every output delivered. `diff`: no difference. `doctor`: ready. `verify`: every file verified. `share`: the pack written. `assess`: doctor ready, the scan delivered and complete, the pack written |
+| 1 | FAILED | The command failed: an output was not delivered, the ingest refused the report, the signing key is missing, or an error with no class of its own. `diff`: a difference. `verify`: a file was refused. `share`: the run could not be packed as it is, or the pack exists. `assess`: the scan was not delivered or the pack not written |
 | 2 | USAGE | Wrong arguments, an unknown flag, nowhere to deliver, a refused overwrite. Nothing was read or written |
-| 3 | INCOMPLETE | Nothing failed, and not everything could be established. `scan --strict`: delivered, but a source was `INCOMPLETE` or no agent (or, for the integrations scanner, no application) was found. `diff`: could not compare everything. `doctor`: warnings or blocked checks |
-| 4 | CONFIG | The configuration, the answers file, the inventory or a secret file was refused; `NODE_TLS_REJECT_UNAUTHORIZED=0` |
-| 5 | CREDENTIAL | `doctor`: a credential is missing or refused |
-| 6 | NETWORK | `doctor`: a host could not be resolved or reached |
+| 3 | INCOMPLETE | Nothing failed, and not everything could be established. `scan --strict`: delivered, but a source was `INCOMPLETE` or no agent (or, for the integrations scanner, no application) was found. `diff`: could not compare everything. `doctor`: warnings or blocked checks. `assess`: stopped at doctor's warnings or blocked checks, or the pack was written but a source was `INCOMPLETE` or nothing was found |
+| 4 | CONFIG | The configuration, the answers file, the inventory or a secret file was refused; `NODE_TLS_REJECT_UNAUTHORIZED=0`. `assess`: as doctor, when it stops there |
+| 5 | CREDENTIAL | `doctor`, and `assess` stopped at doctor: a credential is missing or refused |
+| 6 | NETWORK | `doctor`, and `assess` stopped at doctor: a host could not be resolved or reached |
 | 130 | SIGINT | Interrupted |
 | 143 | SIGTERM | Terminated |
 
@@ -1851,12 +2029,14 @@ The file output writes one directory per run and a pointer to the newest:
       results.json               the local results (schema `scanent-results/1`)
       agents.csv
       findings.csv
+      inventory-starter.csv      the inventory, started: a row per agent nothing names
+                                 (see "The inventory"); never posted
       summary.html               the results to read in a browser; interactive with JavaScript on
       report.pdf                 the same results as a document
-      manifest.json              the names, sizes and SHA-256 of the other six
+      manifest.json              the names, sizes and SHA-256 of the other seven
       report.integrations.signed.json, integrations.csv, integration-findings.csv
                                  only for a run with an integrations source; the
-                                 manifest then names nine
+                                 manifest then names ten
       report.agent-rules.signed.json, agent-rule-findings.csv
                                  only for a run with an mcp source: the
                                  agent-surface rules' report and its findings
@@ -2085,6 +2265,125 @@ in the JSON output they are `\uXXXX` escapes, and the values are unchanged.
 | 2 | A usage or input error; nothing was compared |
 | 3 | No difference found, but something could not be compared: an incomplete scan, an agent not judged or not seen |
 
+### Sharing a run
+
+```bash
+scanent share --config <file> [--out <absolute dir>] [--run <scanId>] [--without-local-names]
+```
+
+Packs one run of the file output into one ZIP archive for the person the
+report is for, and writes it as `<dir>/shares/<scanId>.zip` (mode 0600, in a
+directory of mode 0700; an existing pack is never replaced). `<dir>` is the
+file output's directory, or `--out`'s. The run is the newest one
+(`latest.json`) unless `--run` names another. It reads no credential and makes
+no request.
+
+Before anything is packed:
+
+- every file `manifest.json` lists is read back and compared with its size and
+  SHA-256. A file that differs, is missing, or is a link refuses the pack;
+- each signed report of the run is verified, as `scanent verify` does. One
+  that does not verify refuses the pack.
+
+The archive holds one folder named for the run:
+
+| File | What it is |
+|---|---|
+| the run's files | as the run wrote them, `manifest.json` included |
+| `SIGNER.txt` | each signed report's SHA-256 and the signing key's fingerprint, and the key as `--trust-key` takes it |
+| `VERIFY.md` | how the recipient checks the pack offline: `sha256sum -c SHA256SUMS`, then `scanent verify --trust-key` through the published image with `--network none` |
+| `SHA256SUMS` | the SHA-256 of every other file in the pack |
+
+Send the fingerprint by another channel than the pack: anyone can sign a
+report with a key of their own, and the fingerprint is what says the key is
+the scanner's.
+
+The same run gives the same archive, byte for byte: every entry carries the
+scan's own time.
+
+**`--without-local-names`.** The run's local files can carry names the signed
+reports never do: the name each system gives a principal (`observedName`),
+what it presumably does (`observedSummary`, which quotes workflow names,
+projects and addresses), and what the operator's inventory declares (name,
+owner, purpose). With the flag
+they are withheld: `results.json`, the CSV files, `summary.html` and
+`report.pdf` are rendered again, by the run's own renderers and the same
+secret-shape checks, with those members null; `inventory-starter.csv` is left
+out (names are what it is for), and so is `manifest.json` (it describes the
+files as the run wrote them); the page has no comparison with the previous
+run, which can name that run's principals. The signed reports are unchanged.
+`VERIFY.md` lists the files that were rendered again, and the pack is written
+as `<scanId>-without-local-names.zip`. A run of the integrations scanner alone
+carries no local name, and is packed as it is.
+
+Exit codes: 0 written; 1 the run could not be packed as it is, or the pack
+exists; 2 a usage error, or a configuration with no file output and no
+`--out`.
+
+### Doctor, scan and share in one: assess
+
+```bash
+scanent assess --config <file> [--out <absolute dir>] [--continue-on-warn] [--without-local-names]
+```
+
+Runs three commands in order, each as it runs on its own, and stops at the
+first that is not right:
+
+1. `doctor`, whose report is printed as `scanent doctor` prints it. Unless it
+   says Ready, assess stops here with doctor's exit code, and nothing is
+   scanned. With `--continue-on-warn`, a report whose only problems are
+   warnings goes on to the scan; a failure, or a check blocked behind one,
+   always stops it.
+2. `scan`, delivered to every output in effect, as `scanent scan` delivers it.
+   If an output is not delivered, assess stops with exit 1, and nothing is
+   packed.
+3. `share` of that run (not the newest in the directory, which could be
+   another's), with `--without-local-names` when it is given.
+
+It ends with the path of the run's `summary.html`, the path of the pack, and
+one line for each source each scanner read: `COMPLETE` or `INCOMPLETE` with
+its reason, and how many rows. Progress goes to stderr (`assess 1/3: doctor`
+and so on); the scan's log lines go there too.
+
+Before doctor makes any request, a configuration with no file output and no
+`--out` is refused (exit 2): there would be nothing to pack. A configuration
+that cannot be read is doctor's to report. `NODE_TLS_REJECT_UNAUTHORIZED=0` is
+refused as for `scan`.
+
+Exit codes: as doctor's when it stops there (3, 4, 5 or 6); 1 the scan was not
+delivered or the pack not written; 2 a usage error; 3 the pack was written but
+a source was `INCOMPLETE` or nothing was found, as `scan --strict` does; 0
+otherwise.
+
+### Verifying a signed report
+
+```bash
+scanent verify <report.signed.json>... [--trust-key <hex>[:<ml-dsa-65 hex>]] [--json]
+```
+
+Checks each file offline: that it is a signed report of a kind a scan writes
+(the agent report, the integrations report, the agent-surface rules' report),
+unchanged since it was signed, and by which key. Each is checked by the
+contract's verifier for the id it names, in the contract's order: size, JSON,
+signature, then the strict schema of that id. With `--trust-key`, the report
+must be signed by that key; without it, by the key it carries, which shows only
+that it was not changed after it was signed, and the output says `NOT PINNED`
+on every file. A hybrid key is given as `<Ed25519>:<ML-DSA-65 hex>`, as
+`SIGNER.txt` spells it, and a hybrid report is refused against the Ed25519
+half alone.
+
+For each file it prints `VERIFIED` (the kind, the contract id, whether the
+scan was complete, the scan id and time, the scanner's version, the signer's
+fingerprint and the file's SHA-256) or `REFUSED` with the contract's reason
+code (`BAD_SIGNATURE`: the file was changed after it was signed;
+`UNTRUSTED_SIGNER`: another key signed it; `SCHEMA`; `NOT_A_SIGNED_REPORT`;
+and the rest). Nothing from the file is printed before it is verified, and
+what is printed after cannot start a line or send an escape sequence.
+`--json` prints one `scanent-verify/1` document instead.
+
+Exit codes: 0 every file verified; 1 at least one was refused; 2 a usage error
+or a file that could not be read.
+
 ## The egress proxy
 
 The scanner carries its own egress proxy, `packages/scanner/src/egress-proxy.ts`
@@ -2160,7 +2459,7 @@ inside the image through the image's own contract module
 (`deploy/smoke-verify.js`: the agent report's two agents, and the agent-rules
 report's complete read of the skill and the one finding it plants), that a
 scan with nowhere to post exits non-zero, and that `scan --dry-run --out /out`
-on the read-only root with one writable mount writes the nine files of a run (`report.pdf` a
+on the read-only root with one writable mount writes the ten files of a run (`report.pdf` a
 PDF, written in the image by its own library) and that a second
 run leaves the first as it was. It then runs as the invoking user (`--user`,
 with `--userns=keep-id` beside it when `CONTAINER_RUNTIME=podman`) into an output

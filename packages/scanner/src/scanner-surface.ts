@@ -81,9 +81,39 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * version moved, and so did the manifest hash. 0.20.1: nothing the scanner
  * reads or reports changed. The image's runtime base moves to the distroless
  * build whose libssl3t64 is 3.5.10-1~deb13u1 (nine High OpenSSL CVEs); the
- * version names the image, so the manifest hash moved with it.
+ * version names the image, so the manifest hash moved with it. 0.21.0:
+ * `doctor` asks whether each Okta, Key Vault and Google credential can write
+ * (the Okta token user's roles, a vault's management-plane permissions, a
+ * `testIamPermissions` POST). The requests are `preflightOnly`, so a scan
+ * sends none of them, and the POST is a family of its own
+ * (`testsPermissions`). The surface gained them, so the manifest hash moved.
+ * 0.22.0: the Entra source also selects a service principal's `displayName`,
+ * kept with Google's account e-mail and Okta's labels as an agent's observed
+ * name in the local files only, never in a report; a run also writes
+ * `inventory-starter.csv`. No request was added, but the version names the
+ * image, so the manifest hash moved with it.
+ * 0.24.1: 0.24.0 again, which was tagged and never released (its release run
+ * failed after pushing the images), with pdfkit 0.21.0 writing `report.pdf`.
+ * No request was added; the version names the image, so the hash moved.
+ * 0.25.0: the Windows zip (Node.js for Windows, the scanner and a launcher
+ * that checks the folders' access lists); typed paths judged for the platform
+ * the scanner runs on; permission bits not judged on Windows. No request was
+ * added; the version names the image, so the hash moved.
+ * 0.26.0: the Linux and macOS portable zips, the launcher zip (scripts that
+ * run the image with the hardened container line), and `scanent mounts`,
+ * which lists the host paths a configuration names and reaches no network.
+ * No request was added; the version names the image, so the hash moved.
+ * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
+ * from what each source already read saying what the agent presumably does,
+ * and the inventory reads that column and ignores it. No request was added,
+ * but the version names the image, so the manifest hash moved with it.
+ * 0.23.0: three commands that read no source of their own: `verify` checks a
+ * signed report offline, `share` packs a run as one .zip, and `assess` runs
+ * doctor, scan and share in order; `init --draft` writes an access pack with
+ * grant and removal scripts for an administrator to run. No request was
+ * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.20.1';
+export const SCANNER_VERSION = '0.26.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';

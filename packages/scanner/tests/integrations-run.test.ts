@@ -165,6 +165,7 @@ describe('3. the outputs', () => {
             'results.json',
             'agents.csv',
             'findings.csv',
+            'inventory-starter.csv',
             'summary.html',
             'report.pdf',
             'report.integrations.signed.json',
@@ -340,7 +341,7 @@ describe('5. the configuration', () => {
             expect.objectContaining({ kind: 'okta-integrations', status: 'COMPLETE', signInActivity: { status: 'NOT_READ' } }),
             expect.objectContaining({ kind: 'github-integrations', status: 'COMPLETE', signInActivity: { status: 'NOT_READ' } }),
         ]);
-        expect(fs.readdirSync(path.join(dir, 'runs', agentsOf(result).body.scan.id))).toHaveLength(10);
+        expect(fs.readdirSync(path.join(dir, 'runs', agentsOf(result).body.scan.id))).toHaveLength(11);
     });
 
     it('init: an answers file plans it, with its own secret variable unless it shares the agent source\'s', () => {

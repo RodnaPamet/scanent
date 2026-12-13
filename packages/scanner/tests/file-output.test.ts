@@ -144,8 +144,8 @@ describe('2. a write that fails leaves nothing', () => {
         let count = 0;
         const failing = (p: string, content: string | Uint8Array) => {
             count += 1;
-            // Six files and the manifest, then the pointer.
-            if (count === 8) throw new Error('pointer refused');
+            // Seven files and the manifest, then the pointer.
+            if (count === 9) throw new Error('pointer refused');
             fs.writeFileSync(p, content, { flag: 'wx' });
         };
         // The run is whole and stays; the failure is its own error and names the run, so it is not read as "nothing written".

@@ -118,7 +118,19 @@ describe('1. one inventory, two forms', () => {
     it('needs only the four required columns, in any order', () => {
         const parsed = loadInventoryFile(write('inventory.csv', 'purpose,owner,discoveredId,name\nSorts invoices,finance,entra:sp:alpha,Triage\n'));
         expect(parsed.rows).toEqual([{ discoveredId: 'entra:sp:alpha', name: 'Triage', owner: 'finance', purpose: 'Sorts invoices' }]);
-        expect([...INVENTORY_CSV_REQUIRED_COLUMNS, ...INVENTORY_CSV_OPTIONAL_COLUMNS].join(',')).toBe(HEADER);
+        // Every column there is: the header below, and the starter's summary (0.24.0).
+        expect([...INVENTORY_CSV_REQUIRED_COLUMNS, ...INVENTORY_CSV_OPTIONAL_COLUMNS].join(',')).toBe(HEADER.replace(',purpose,', ',purpose,summary,'));
+    });
+
+    it('reads the starter’s summary column and keeps it beside the purpose, where it decides nothing', () => {
+        const parsed = loadInventoryFile(
+            write('inventory.csv', 'discoveredId,name,summary,owner,purpose\nentra:sp:alpha,Triage,Presumably sorts invoices.,finance,Sorts invoices\nentra:sp:beta,Beta,,ops,Pays\n'),
+        );
+        expect(parsed.rows).toEqual([
+            { discoveredId: 'entra:sp:alpha', name: 'Triage', summary: 'Presumably sorts invoices.', owner: 'finance', purpose: 'Sorts invoices' },
+            // A blank summary is absent, like any optional cell.
+            { discoveredId: 'entra:sp:beta', name: 'Beta', owner: 'ops', purpose: 'Pays' },
+        ]);
     });
 
     it('reads an empty optional cell as absent', () => {

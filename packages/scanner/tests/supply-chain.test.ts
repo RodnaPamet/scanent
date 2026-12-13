@@ -135,9 +135,9 @@ describe('scripts/check-licences.js', () => {
             .map((line) => line.replace(/^\S+\s+/, '').replace(/@[^@]+$/, ''))
             .sort();
         expect(names).toEqual([
-            '@noble/ciphers', '@noble/hashes', '@swc/helpers', 'argparse', 'base64-js', 'base64-js', 'brotli', 'clone', 'dfa', 'fast-deep-equal', 'fflate',
-            'fontkit', 'js-yaml', 'linebreak', 'packages/contract', 'packages/report', 'packages/scanner', 'pako', 'pdfkit', 'png-js', 'restructure',
-            'tiny-inflate', 'typescript', 'unicode-properties', 'unicode-trie', 'zod',
+            '@noble/ciphers', '@noble/hashes', 'argparse', 'brotli', 'dfa', 'fflate', 'fontkit', 'js-yaml', 'linebreak',
+            'packages/contract', 'packages/report', 'packages/scanner', 'pdfkit', 'png-js', 'restructure', 'typescript',
+            'unicode-properties', 'unicode-trie', 'zod',
         ]);
     });
 

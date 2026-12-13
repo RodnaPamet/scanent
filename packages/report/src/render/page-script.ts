@@ -105,7 +105,7 @@ AGENTS.forEach(function (a, i) {
   a.order = i;
   a.findings = [];
   a.codes = {};
-  var hay = [a.id, a.name, a.owner, a.purpose, a.ref, a.observedOwner ? a.observedOwner.ref : null].concat(a.via);
+  var hay = [a.id, a.name, a.oname, a.owner, a.purpose, a.ref, a.observedOwner ? a.observedOwner.ref : null].concat(a.via);
   a.hay = hay.filter(function (x) { return typeof x === 'string'; }).join(' ').toLowerCase();
   a.evidence = {};
   for (var k = 0; k + 1 < a.ev.length; k += 2) a.evidence[a.ev[k]] = D.evidence[a.ev[k + 1]];
@@ -254,6 +254,7 @@ function showAgent(a) {
   });
   openDrawer(agentTitle(a), [
     el('p', null, [idCode(a.id), a.name === null ? null : el('span', { cls: 'decl' }, ' (name declared by the operator)')]),
+    a.oname === null ? null : el('p', null, [el('span', { cls: 'name' }, a.oname), el('span', { cls: 'decl' }, ' (the name the estate gives it, read by a source; it registers nothing)')]),
     el('p', { cls: 'tags' }, [tag(word(T.classification, a.cls, a.cls), a.cls === 'REGISTERED' ? 'ok' : a.cls === 'SHADOW_AGENT' ? 'warn' : 'plain'), ' ', standingNode(a)].concat(a.pay && a.pay.length > 0 ? [' ', tag('Can pay', 'warn')] : [])),
     !a.judged ? el('div', { cls: 'callout bad' }, [el('p', null, el('strong', null, 'Not judged: no level is stated for this agent.')), reasonList(a.notes)]) : null,
     a.judged && a.notes.length > 0 ? el('div', { cls: 'callout' }, [el('p', null, 'Judged, with a caveat:'), reasonList(a.notes)]) : null,
@@ -595,7 +596,9 @@ function drawMatrix() {
     : 'Showing ' + (shown.length === 0 ? 0 : from + 1) + ' to ' + (from + slice.length) + ' of ' + shown.length + ' matching, out of ' + plural(total, 'agent', 'agents') + '.';
   var body = el('tbody');
   slice.forEach(function (a) {
-    var name = a.name === null ? idCode(a.id) : el('span', null, [el('span', { cls: 'name' }, a.name), el('span', { cls: 'decl' }, ' (declared)'), el('br'), idCode(a.id)]);
+    var name = a.name !== null ? el('span', null, [el('span', { cls: 'name' }, a.name), el('span', { cls: 'decl' }, ' (declared)'), el('br'), idCode(a.id)])
+      : a.oname !== null ? el('span', null, [el('span', { cls: 'name' }, a.oname), el('span', { cls: 'decl' }, ' (name in the estate)'), el('br'), idCode(a.id)])
+      : idCode(a.id);
     var open = button(name, 'agent-btn', function () { showAgent(a); }, { 'aria-label': agentTitle(a) + ': show everything about this agent', 'data-col': '-1' });
     var tr = el('tr', null, [
       el('th', { scope: 'row', cls: 'agent' }, [open, el('span', { cls: 'badges' }, badges(a)),

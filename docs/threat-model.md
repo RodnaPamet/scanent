@@ -69,6 +69,8 @@ disclosure, **D**enial of service, **E**levation of privilege.
 | I | A credential pasted into the configuration file ends up in a log or an error | A secret-shaped string anywhere in the file refuses it, and no message repeats a value of the file. `packages/scanner/src/config.ts` (`firstSecretShaped`), `packages/scanner/src/cli.ts` (`loadConfig`) | `packages/scanner/tests/cli-hardening.test.ts`, `packages/scanner/tests/fuzz-inputs.test.ts` |
 | I | A credential is read from a file another local user can replace | A secret file must be a regular file, at most 64 KiB, writable by its owner alone; a variable and its `_FILE` both set is refused. The check is of the file's own mode and no more: see [Residual risks](#residual-risks), 12. `packages/scanner/src/secrets.ts` (`readSecretFile`) | `packages/scanner/tests/secrets.test.ts` |
 | I | The wizard is given a secret, or writes one where others can read it | `init` asks for names only and writes its files `0600` in a `0700` directory; a signing key is never replaced. `packages/scanner/src/init/write.ts` (`writeInit`), `packages/scanner/src/keygen.ts` (`generateSigningKey`) | `packages/scanner/tests/init-write.test.ts`, `packages/scanner/tests/keygen.test.ts` |
+| E | A grant script from the access pack grants more than the scan needs, or changes a system when it was only meant to be read | scanent never runs the scripts: an administrator does, with their own sign-in, after reading them. They change nothing without `--apply`, grant only the permissions the scanner's own sources name (Graph roles are imported from the Entra source, the Okta role from the Okta source), and write a record the removal script undoes. `packages/scanner/src/init/grant-scripts.ts` | `packages/scanner/tests/init-access-pack.test.ts` |
+| I | A grant script prints the secret it creates, or puts an administrator's token on a command line | The secret goes only to the file named by `--secret-out`/`--key-out`, created `0600`; the Okta token is read from `OKTA_ADMIN_TOKEN` and handed to `curl` on stdin. `packages/scanner/src/init/grant-scripts.ts` | `packages/scanner/tests/init-access-pack.test.ts` (no secret in stdout, stderr or the stand-ins' argument log) |
 | I | Certificate verification is switched off by a variable left in a shell profile | `scan` and `schedule` refuse to start with `NODE_TLS_REJECT_UNAUTHORIZED=0`. `packages/scanner/src/cli.ts` (`TLS_OFF`) | `packages/scanner/tests/proxy-and-tls.test.ts` |
 | D | A huge or malformed inventory or CSV | Size caps and a strict decoder; a refusal names a row and a field, never a value. `packages/scanner/src/inventory-file.ts` (`loadInventoryFile`) | `packages/scanner/tests/inventory-file.test.ts`, `packages/scanner/tests/fuzz-inputs.test.ts` |
 | E | An inventory makes an agent look better than it is | Everything it supplies is labelled declared, never observed, and a level resting on a declaration is kept apart from the observed one. `packages/report/src/results/inventory.ts` (`declaredVerdicts`) | `packages/report/tests/inventory.test.ts`, `packages/report/tests/score.test.ts` |
@@ -149,7 +151,7 @@ every example configuration.
 | S, T | A release is started that nobody meant: a person's manual run, or a commit that is not main's head, has no release notes or did not pass CI | Nobody tags by hand: `.github/workflows/auto-release.yml` tags only the head of main, only when its version has no tag yet, its release notes exist at that commit and a CI run on that exact commit, pushed to main, passed (`scripts/auto-release.sh`). The release workflow publishes and signs only for a tag that was pushed or a run on a tag that GitHub Actions dispatched, never for a person's manual run on any ref. `.github/workflows/release.yml` | `packages/scanner/tests/auto-release.test.ts` runs the script against real repositories; `packages/scanner/tests/deploy-templates.test.ts`; never run on GitHub |
 | S, T | A tag is made on a commit that is not on main, or that fails the tests | The release workflow first holds the tagged commit to what a commit on main is held to (the dependency gates, lint, type-check, the tests under the coverage gate, the reproducible build), and refuses a tag whose commit main does not hold. Nothing is built or signed before that passes. `.github/workflows/release.yml` | `packages/scanner/tests/deploy-templates.test.ts`; never run on GitHub |
 | T | A dependency or a base image is replaced | The lockfile's integrity hashes decide what is installed, with no install script; both base images are pinned by digest; every action is pinned by commit. `deploy/Dockerfile` | `packages/scanner/tests/image.test.ts` |
-| T | A vulnerable dependency or base ships | Written as gates: Trivy and Grype on the image for fixed high and critical findings; `npm audit` on production dependencies; a licence allowlist; CodeQL. Each has run in CI on `main`; CodeQL's findings have not been reviewed (see [What has not been done](#what-has-not-been-done)). `.github/workflows/ci.yml`, `scripts/check-licences.js` | The gates themselves, once they run; `packages/scanner/tests/supply-chain.test.ts` holds how they are written |
+| T | A vulnerable dependency or base ships | Written as gates: Trivy and Grype on the image for fixed high and critical findings; `npm audit` on production dependencies; a licence allowlist; CodeQL. Each has run in CI on `main`; CodeQL's findings have been reviewed only where [Assurance status](security-pack/assurance-status.md#static-analysis-findings-dismissed) lists them (see [What has not been done](#what-has-not-been-done)). `.github/workflows/ci.yml`, `scripts/check-licences.js` | The gates themselves, once they run; `packages/scanner/tests/supply-chain.test.ts` holds how they are written |
 | R | Nobody can say what is in the image | A CycloneDX SBOM per image, attached as an attestation, in the release and in the bundle; build provenance for the pushed manifest, for each architecture's image and for the bundle's archive | `packages/scanner/tests/deploy-templates.test.ts` |
 | E | The image gives an attacker tools | No shell, no package manager, uid 1000, and it runs with a read-only root, no capability and no privilege gain. `deploy/Dockerfile`, `deploy/compose.yaml` | `deploy/smoke.sh` (step 1), `packages/scanner/tests/image.test.ts` |
 | T | A version is replaced after release | A version already in the registry is never pushed again; no `latest` tag exists. `.github/workflows/release.yml` | `packages/scanner/tests/deploy-templates.test.ts` |
@@ -250,6 +252,28 @@ Stated plainly. None of these is closed by the code.
     signed report carries the time it describes and a scan id, and nothing
     stops a copy of an old one being presented again: refusing a stale or
     repeated report is the consumer's job, not the scanner's.
+16. **A portable zip runs with the rights of whoever starts it.** The Windows,
+    Linux and macOS zips run the scanner as an ordinary program, with none of
+    the container's confinement: no read-only file system, no dropped
+    capabilities and no network of its own. It can read what that account can
+    read, and reach what that computer can reach. The launchers refuse a
+    folder others can change (`deploy/windows/scanent.ps1`,
+    `deploy/unix/scanent`), and the scanner makes the same requests either
+    way (`scanent hosts` lists them), but neither limits the account. Start
+    it from an ordinary account kept for scanning, never an administrator's
+    or root, and limit its outbound hosts at the firewall.
+17. **The launcher zip's scripts decide the container's line.** `scanent.sh`
+    and `scanent.ps1` run the image by its digest with the hardened line, but
+    on a computer with SELinux enforcing they turn SELinux confinement of that
+    container off (`--security-opt label=disable`) rather than relabel the
+    client's files, and with no `cosign` installed they run the image without
+    checking its signature, saying so. Whoever can change the scripts can
+    change the line: check the zip as
+    [Verify a release](verify-a-release.md#the-launcher-zip) says, keep the
+    unpacked folder to the scanning account, and read the scripts, which are
+    short. The other controls of the line (read-only, no capability, no new
+    privilege, the user, no network where none is needed) stay on
+    (`packages/scanner/tests/launcher.test.ts`).
 
 ## What has not been done
 
@@ -272,8 +296,10 @@ Stated plainly. None of these is closed by the code.
   of history: lint, type-check, build and the tests (on Node 22 and Node 24 until 0.20.0, on Node 24 since), `npm audit`, the licence
   allowlist, the Trivy and Grype scans, the cluster test, the rootless Podman
   job, CodeQL and Scorecard. Under rootless Podman the smoke test runs
-  without its last step, the egress overlay. CodeQL's and Scorecard's
-  findings have not been reviewed.
+  without its last step, the egress overlay. CodeQL's findings have
+  been reviewed only where
+  [Assurance status](security-pack/assurance-status.md#static-analysis-findings-dismissed)
+  lists them, and Scorecard's not at all.
 - The arm64 image has been built and bundled, never started.
 - The repository settings the release checklist requires (private
   vulnerability reporting, secret scanning, branch and tag protection) were

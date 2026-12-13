@@ -115,6 +115,8 @@ export interface AgentRecord {
     readonly id: string;
     /** The operator's name for it, declared in the inventory; null when none. */
     readonly name: string | null;
+    /** The name the estate gives it (#92), read by a source and never a registration; null when none was read. */
+    readonly oname: string | null;
     readonly cls: HarnessMatrixRow['classification'];
     readonly reg: LocalAgentResult['registration']['basis'];
     readonly ref: string | null;
@@ -443,6 +445,7 @@ export function summaryPageDataOf(r: LocalResults, context: SummaryContext, mode
         return {
             id: row.discoveredId,
             name: row.nameHint?.text ?? null,
+            oname: a.observedName ?? null,
             cls: row.classification,
             reg: a.registration.basis,
             ref: a.registration.ref,

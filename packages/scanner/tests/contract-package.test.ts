@@ -561,6 +561,7 @@ describe('the release workflow and the contract package', () => {
             'actions/download-artifact',
             'actions/setup-node',
             'actions/attest-build-provenance',
+            'actions/upload-artifact',
         ]);
         expect(JSON.stringify(publish)).not.toMatch(/npm ci|npm install|npm run|npm pack|node scripts|tsc /);
         const download = steps(publish)[0];
@@ -568,8 +569,8 @@ describe('the release workflow and the contract package', () => {
         const node = steps(publish)[1];
         const scope = manifest.name.slice(0, manifest.name.indexOf('/'));
         expect(node.with).toEqual({ 'node-version': 24, 'registry-url': manifest.publishConfig?.registry, scope });
-        order(publish, ['actions/download-artifact', 'actions/setup-node', 'The package is here', 'Refuse a version', "Attest the package's provenance", 'Publish to GitHub Packages']);
-        expect(steps(publish)).toHaveLength(6);
+        order(publish, ['actions/download-artifact', 'actions/setup-node', 'The package is here', 'Refuse a version', "Attest the package's provenance", 'Keep the provenance attestation', "Upload the package's provenance attestation", 'Publish to GitHub Packages']);
+        expect(steps(publish)).toHaveLength(8);
         for (const step of steps(publish)) expect(step.if).toBeUndefined();
     });
 
@@ -578,6 +579,19 @@ describe('the release workflow and the contract package', () => {
         expect(String(attest.uses)).toBe(String(named(release.jobs.publish as Json, 'Attest the build').uses));
         expect(String(attest.uses)).toMatch(/^actions\/attest-build-provenance@[0-9a-f]{40}$/);
         expect(attest.with).toEqual({ 'subject-path': 'contract-package/rodnapamet-scanent-contract-${{ needs.build.outputs.version }}.tgz' });
+    });
+
+    it('keeps the attestation as a file and attaches it to the release, so it can be checked with no GitHub login', () => {
+        const attest = named(publish, "Attest the package's provenance");
+        const keep = named(publish, 'Keep the provenance attestation');
+        expect(keep.env).toEqual({ BUNDLE: `\${{ steps.${String(attest.id)}.outputs.bundle-path }}` });
+        expect(String(keep.run)).toContain('test -s "$BUNDLE"');
+        expect(String(keep.run)).toContain('cp "$BUNDLE" "provenance/rodnapamet-scanent-contract-${VERSION}.provenance.jsonl"');
+        const upload = named(publish, "Upload the package's provenance attestation");
+        expect(upload.with).toMatchObject({ name: 'provenance-contract', path: 'provenance/', 'if-no-files-found': 'error' });
+        const job = release.jobs.release as Json;
+        expect(String(named(job, 'Every provenance attestation is here').run)).toContain('test -s "provenance/rodnapamet-scanent-contract-${VERSION}.provenance.jsonl"');
+        expect(String(named(job, 'Create the release').run)).toContain('"provenance/rodnapamet-scanent-contract-${VERSION}.provenance.jsonl"');
     });
 
     it('publishes that tarball and no directory, runs no script of it, and gives the token to the two steps that ask the registry', () => {
@@ -633,7 +647,7 @@ describe('the release workflow and the contract package', () => {
         expect(job.needs).toContain('publish');
         expect(job.needs).toContain('publish-contract');
         const create = steps(job).map((s) => String(s.run ?? '')).join('\n');
-        expect(create).toContain(`The report contract is published to GitHub Packages as ${manifest.name}@\${VERSION}, with build provenance, and its tarball and SHA-256 are attached so that it can be installed with no registry token.`);
+        expect(create).toContain(`The report contract is published to GitHub Packages as ${manifest.name}@\${VERSION}, with build provenance, and its tarball, SHA-256 and provenance attestation are attached so that it can be installed and checked with no registry token or GitHub login.`);
     });
 
     it('says, after it logs out, whether the image answers with no login, and fails the release either way round never', () => {
@@ -702,9 +716,18 @@ describe('what the documents say about the package and the image', () => {
         expect(flat(contractDoc)).toContain('has not been tried yet.');
         expect(flat(read('docs/EXTRACTION.md'))).toContain('**Published from 0.13.2** (2026-11-13).');
         expect(flat(read('docs/EXTRACTION.md'))).toContain('`@scanent/contract` could not be published from a repository of `RodnaPamet`');
-        // One release exists, and no page still says there is none.
-        for (const doc of ['docs/verify-a-release.md', 'docs/deployment.md', 'docs/release-checklist.md', 'docs/roadmap.md', 'docs/security-pack/assurance-status.md', 'docs/security-pack/support-and-maintenance.md', 'docs/guide/run-it.md', 'docs/guide/faq.md', 'docs/scanner.md', 'docs/threat-model.md']) {
-            expect([doc, /no release (has been|exists)|No release\.|No release has been|No finished release/i.test(flat(read(doc)))]).toEqual([doc, false]);
+        // Releases exist, and no page a client or an engagement team reads still says there is none,
+        // that one must be built from source for want of one, or that no real estate has been scanned.
+        const pages = [
+            'docs/verify-a-release.md', 'docs/deployment.md', 'docs/release-checklist.md', 'docs/roadmap.md', 'docs/scanner.md', 'docs/threat-model.md', 'docs/quick-start.md',
+            'docs/security-pack/README.md', 'docs/security-pack/assurance-status.md', 'docs/security-pack/support-and-maintenance.md', 'docs/security-pack/sbom-and-licences.md', 'docs/security-pack/controls.md',
+            'docs/guide/README.md', 'docs/guide/run-it.md', 'docs/guide/faq.md',
+            ...fs.readdirSync(path.join(REPO, 'docs/engagement')).filter((f) => f.endsWith('.md')).map((f) => `docs/engagement/${f}`),
+            'README.md', 'SECURITY.md',
+        ];
+        const stale = /no release (has been|exists)|No release\.|No release has been|No finished release|no (published )?signed release|No such archive has been published|not yet been run against (a )?real organisation|One release so far|no version of it has been published|Not published yet/i;
+        for (const doc of pages) {
+            expect([doc, stale.exec(flat(read(doc)))?.[0] ?? null]).toEqual([doc, null]);
         }
         for (const doc of ['docs/deployment.md', 'docs/release-checklist.md', 'docs/security-pack/assurance-status.md']) {
             expect([doc, flat(read(doc)).includes('0.13.2')]).toEqual([doc, true]);

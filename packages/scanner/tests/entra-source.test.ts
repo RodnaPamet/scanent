@@ -28,6 +28,7 @@ import {
     GRAPH,
     graphFixture,
     INGEST,
+    LOCAL_ONLY_NAMES,
     NEVER_REPORTED,
     type Fakes,
 } from './helpers/agent-harness-source-fakes';
@@ -153,10 +154,18 @@ describe('4. read-only, by the request log', () => {
         expect(decodeURIComponent(reads[0].query)).toContain('$expand=owners($select=id)');
     });
 
-    it('a secret\'s hint, display names and notes are dropped with the page', async () => {
+    it('a secret\'s hint, a credential\'s or an application\'s display name and notes are dropped with the page', async () => {
         const result = await read(createSourceFakes(), { thirdParty: true });
         const text = JSON.stringify(result);
-        for (const marker of Object.values(ENTRA_MARKERS)) expect(text).not.toContain(marker);
+        for (const [key, marker] of Object.entries(ENTRA_MARKERS)) {
+            if (key !== 'servicePrincipalName') expect(text).not.toContain(marker);
+        }
+    });
+
+    it('a service principal\'s own display name is its observed name, for the local files only (#92)', async () => {
+        const result = await read(createSourceFakes(), { thirdParty: true });
+        const support = result.observations.find((o) => o.discoveredId === `entra:sp:${ENTRA.spSupport}`);
+        expect(support?.observedName).toBe(ENTRA_MARKERS.servicePrincipalName);
     });
 
     it('the declared surface holds a Graph path to Graph\'s host', () => {
@@ -241,7 +250,7 @@ describe('6. through the runner', () => {
             { ref: appRef('e0000007-0000-4000-8000-000000003686', 'password', ENTRA.keyOrphanPasswordCred), sourceKind: 'entra-sp' },
         ]);
         const logText = lines.join('\n');
-        for (const never of NEVER_REPORTED) {
+        for (const never of [...NEVER_REPORTED, ...LOCAL_ONLY_NAMES]) {
             expect(raw).not.toContain(never);
             expect(logText).not.toContain(never);
         }

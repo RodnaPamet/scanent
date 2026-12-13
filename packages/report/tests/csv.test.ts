@@ -120,7 +120,7 @@ describe('2. structure', () => {
         const agents = renderAgentsCsv(armed);
         const records = body(agents);
         expect(records).toHaveLength(1 + armed.agents.length);
-        expect(records[1][1]).toBe('a "quoted", name second line  third ');
+        expect(records[1][2]).toBe('a "quoted", name second line  third ');
         expect(agents.split('\r\n')).toHaveLength(records.length + 1);
         expect(body(renderFindingsCsv(armed))).toHaveLength(1 + armed.findings.length);
     });

@@ -16,14 +16,19 @@ follow.
 ## 0. Get the image
 
 ```bash
-export IMAGE=ghcr.io/rodnapamet/scanent:0.20.1
+export IMAGE=ghcr.io/rodnapamet/scanent:0.26.0
 docker pull "$IMAGE"
 ```
 
 The image is public: the pull needs no account and no login.
 [Verify a release](verify-a-release.md) checks its signature before you run
 it. A site with no internet loads the image from the air-gapped bundle
-(`./load.sh`, see [below](#a-site-with-no-internet)).
+(`./load.sh`, see [below](#a-site-with-no-internet)). With no container
+runtime at all, use a release's portable zip for Windows, Linux or macOS
+instead ([Run it](guide/run-it.md#on-linux-or-macos-without-docker)).
+From 0.26.0, the launcher zip's `scanent.sh` and `scanent.ps1` type the
+`docker run` (or `podman run`) lines on this page for you
+([With the launcher zip](guide/run-it.md#with-the-launcher-zip)).
 
 To build it from a checkout instead, `docker build -f deploy/Dockerfile -t
 "$IMAGE" .` in a clone of this repository; behind a proxy that inspects TLS
@@ -129,7 +134,7 @@ scanent --env-file scanent/scanent.env \
 Expected last line:
 
 ```
-{"ts":"…","level":"info","msg":"results written","scan":"<estate>-<time>-<id>","dir":"runs/<estate>-<time>-<id>","files":6,"removedRuns":0}
+{"ts":"…","level":"info","msg":"results written","scan":"<estate>-<time>-<id>","dir":"runs/<estate>-<time>-<id>","files":8,"removedRuns":0}
 ```
 
 ## 5. Open the results
@@ -141,7 +146,8 @@ cat scanent-out/latest.json
 names the newest run. Open `scanent-out/runs/<scan id>/summary.html` in a
 browser: it is one file and loads nothing from the network. Beside it are
 `report.pdf`, the same results as a document, `agents.csv` and `findings.csv`
-for a spreadsheet, `results.json`, the signed report and a manifest of
+for a spreadsheet, `inventory-starter.csv` to start your own list of agents
+from, `results.json`, the signed report and a manifest of
 checksums. The files are yours (mode 0640, in a
 directory 0750), because the scanner ran as you.
 
@@ -154,7 +160,7 @@ Copy [deploy/compose.yaml](../deploy/compose.yaml) beside the `scanent`
 directory, then:
 
 ```bash
-export SCANENT_VERSION=0.20.1 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"
+export SCANENT_VERSION=0.26.0 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"
 docker compose up -d
 docker compose logs --tail 20 scanent
 ```
@@ -207,7 +213,7 @@ To make the scanner's only way out a proxy that forwards to an exact list of
 hosts, add the overlay [deploy/compose.egress.yaml](../deploy/compose.egress.yaml):
 
 ```bash
-export SCANENT_VERSION=0.20.1 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"
+export SCANENT_VERSION=0.26.0 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"
 export EGRESS_ALLOW="$(scanent -v "$PWD/scanent:/etc/scanent:ro" "$IMAGE" \
   hosts --config /etc/scanent/config.json --format egress-allow)"
 docker compose -f compose.yaml -f compose.egress.yaml up -d
@@ -270,12 +276,12 @@ On a machine with internet, take `scanent-<version>-airgap.tar` from the
 release and carry it across. Then:
 
 ```bash
-tar -xf scanent-0.20.1-airgap.tar
-cd scanent-0.20.1-airgap
+tar -xf scanent-0.26.0-airgap.tar
+cd scanent-0.26.0-airgap
 ./load.sh
 ```
 
-Expected last lines: `loaded: ghcr.io/rodnapamet/scanent:0.20.1  (linux/amd64)`
+Expected last lines: `loaded: ghcr.io/rodnapamet/scanent:0.26.0  (linux/amd64)`
 and the `init` command of step 1.
 
 `load.sh` first checks every file against `SHA256SUMS`, then loads the image

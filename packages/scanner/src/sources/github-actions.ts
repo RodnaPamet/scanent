@@ -69,7 +69,9 @@ import {
     type SourceContext,
     type WriteObservation,
     type SourceRead,
+    withObservedSummary,
 } from '../source';
+import { workflowFactsOf, workflowSummaryText, type WorkflowFacts } from '../summaries/workflow-summary';
 
 /** The one host this source sends its token to. */
 export const GITHUB_API_ORIGIN = 'https://api.github.com';
@@ -125,6 +127,8 @@ export interface WorkflowAnalysis {
     readonly dynamicSecrets: boolean;
     /** Each job's effective token scope, by job id, in file order. */
     readonly jobs: readonly { readonly id: string; readonly scope: TokenScope }[];
+    /** What the file says about itself, for the local summary only. Absent from an analysis built by hand. */
+    readonly facts?: WorkflowFacts;
 }
 
 export class UnparseableWorkflow extends Error {
@@ -235,7 +239,25 @@ export function analyseWorkflow(text: string): WorkflowAnalysis {
         return { id, scope: own ?? top ?? ({ kind: 'repository-default' } as const) };
     });
 
-    return { secrets: [...secrets].sort(), dynamicSecrets: dynamic, jobs };
+    return { secrets: [...secrets].sort(), dynamicSecrets: dynamic, jobs, facts: workflowFactsOf(doc) };
+}
+
+/**
+ * What the jobs' tokens may write, in reader's words: the scopes a map grants
+ * `write`, sorted; "everything" for `write-all`; and "whatever the repository
+ * default allows" where a job takes the default, which this reader does not read.
+ */
+export function writableScopesOf(analysis: WorkflowAnalysis): string[] {
+    const scopes = new Set<string>();
+    let all = false;
+    let unknownDefault = false;
+    for (const { scope } of analysis.jobs) {
+        if (scope.kind === 'write-all') all = true;
+        else if (scope.kind === 'repository-default') unknownDefault = true;
+        else if (scope.kind === 'map') for (const [k, v] of Object.entries(scope.scopes)) if (v === 'write') scopes.add(k);
+    }
+    if (all) return ['everything'];
+    return [...[...scopes].sort(), ...(unknownDefault ? ['whatever the repository default allows'] : [])];
 }
 
 /** Whether a scope may write anything. The repository default is never assumed read-only. */
@@ -335,7 +357,15 @@ export function workflowObservation(
             : { criterion: 'H2.tools_allowlisted', met: false, evidence: evidence(at, `jobs.${unlisted.id}.permissions`) },
     );
 
-    return { discoveredId: `github:workflow:${repo}/${encodedName(fileName)}`, owner: null, credentials, verdicts };
+    return {
+        discoveredId: `github:workflow:${repo}/${encodedName(fileName)}`,
+        ...(analysis.facts === undefined
+            ? {}
+            : withObservedSummary(workflowSummaryText(analysis.facts, writableScopesOf(analysis), analysis.secrets.length, analysis.dynamicSecrets))),
+        owner: null,
+        credentials,
+        verdicts,
+    };
 }
 
 interface ContentsEntry {

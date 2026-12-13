@@ -238,6 +238,8 @@ describe('1. what the GitHub Actions source finds', () => {
         // A static secret, aged from its last update: not bound to the workflow.
         expect(byId.get('github:workflow:acme/payments-api/release.yml')).toEqual({
             discoveredId: 'github:workflow:acme/payments-api/release.yml',
+            // What it presumably does, from its steps and triggers: for the local files only.
+            observedSummary: 'Presumably acts as a GitHub App. Workflow "Release". Runs on push. Token may write contents and issues. Uses 1 secret.',
             owner: null,
             credentials: [
                 { ref: tokenRef('release.yml'), ageDays: 0, expires: true, boundToAgent: true, grant: 'app-only' },
@@ -367,6 +369,7 @@ jobs:
                 { id: 'a', scope: { kind: 'map', scopes: { contents: 'write' } } },
                 { id: 'b', scope: { kind: 'read-all' } },
             ],
+            facts: { name: null, triggers: ['push'], doings: [], calls: [], otherActions: 0 },
         });
     });
 
