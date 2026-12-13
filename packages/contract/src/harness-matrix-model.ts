@@ -246,6 +246,8 @@ export const CROSS_AGENT_VERDICT_SOURCE: Readonly<Record<HarnessSourceKind, bool
     'inflect-register': true,
     code: false,
     'gcp-sa': false,
+    agent365: false,
+    'entra-agent-id': false,
 });
 
 /** A source as a scan lists it, as far as a judgement needs. */

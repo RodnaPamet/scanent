@@ -25,7 +25,7 @@ import { planInit, type InitDefaults } from './plan';
 /** A version-4 GUID nobody's directory holds, standing in for a client id while it is pending. Never written to a configuration. */
 export const PENDING_CLIENT_ID = '00000000-0000-4000-8000-000000000000';
 
-const PENDABLE = ['entra-sp', 'entra-integrations', 'vault'] as const;
+const PENDABLE = ['entra-sp', 'entra-integrations', 'agent365', 'entra-agent-id', 'vault'] as const;
 type Pendable = (typeof PENDABLE)[number];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);

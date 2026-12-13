@@ -31,13 +31,13 @@ import type {
     HarnessPaymentCapability,
     HarnessReportAgent,
     INCOMPLETE_REASONS_V2,
-    SOURCE_KINDS_V3,
+    SOURCE_KINDS_V6,
 } from '@rodnapamet/scanent-contract/harness-contract';
 
 import type { McpListingWire, OpenShellReadWire, PermissionTestWire, ReadOnlyHttp, RegisterReadWire, TokenExchange } from './http';
 
-/** The scanner speaks `inflect-agent-harness/4`: its kinds are `/3`'s, which `/4` keeps, and its reasons `/2`'s. */
-export type SourceKind = (typeof SOURCE_KINDS_V3)[number];
+/** The scanner speaks `inflect-agent-harness/4`, or `/6` when a report carries an Agent 365 kind: its kinds are `/6`'s, and its reasons `/2`'s. */
+export type SourceKind = (typeof SOURCE_KINDS_V6)[number];
 export type IncompleteReason = (typeof INCOMPLETE_REASONS_V2)[number];
 
 export type ObservedCredential = HarnessReportAgent['credentials'][number];

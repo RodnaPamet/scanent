@@ -11,7 +11,9 @@
  * `validV2ReportBody`, which carries every member `/2` added — and, on request,
  * `validV3ReportBody`, the same estate under `/3` with a `gcp-sa` source read
  * in full — and `validV3ReportBodyWithSdkAgent`, an Agent SDK agent found in
- * code (#4156) — and, on request,
+ * code (#4156) — `validV4ReportBody`, an agent that can pay — and
+ * `validV6ReportBody`, the Agent 365 catalogue and the Entra agent identities
+ * (scanent #128) — and, on request,
  * every malformation the contract tells an ingest to refuse, each paired with
  * the refusal it must get. One of those is `retiredV1ReportBody`, a report as a
  * `/1` scanner sent it, which the verifier refuses since `/1` was retired
@@ -27,12 +29,14 @@ import {
     HARNESS_CONTRACT_V2,
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V6,
     MAX_REPORT_BYTES,
     harnessSignedMessage,
     type HarnessRefusal,
     type HarnessReportBodyV2,
     type HarnessReportBodyV3,
     type HarnessReportBodyV4,
+    type HarnessReportBodyV6,
 } from '../../src/harness-contract';
 
 export interface FakeScanner {
@@ -403,6 +407,49 @@ export function validV4ReportBody(): HarnessReportBodyV4 {
     } as HarnessReportBodyV4;
 }
 
+/** The object id of the `/6` fixture's Entra agent identity, which its Agent 365 package runs as. */
+export const AGENT_IDENTITY_ID = 'entra:sp:6a1f9d3e-2b4c-4d5e-8f7a-9b0c1d2e3f4a';
+
+/** The `/6` fixture's Agent 365 package with no agent identity: reported under its package id. */
+export const AGENT365_PACKAGE_ID = 'm365:package:P_4e2f6a8b-1c3d-4e5f-9a0b-1c2d3e4f5a6b';
+
+/**
+ * A valid `inflect-agent-harness/6` body (scanent #128): the `/4` body with
+ * the two kinds `/6` adds, each read in full. One agent identity that an Agent
+ * 365 package runs as, so the two sources report it once under its
+ * `entra:sp:` id, and one package with no identity, under its package id.
+ * Neither carries a credential, a tool or a verdict: neither source reads one.
+ */
+export function validV6ReportBody(): HarnessReportBodyV6 {
+    const v4 = validV4ReportBody();
+    const listed = (discoveredId: string, discoveredVia: string[]) => ({
+        discoveredId,
+        discoveredVia,
+        registeredAgentId: null,
+        owner: null,
+        credentials: [],
+        tools: [],
+        skills: [],
+        verdicts: [],
+    });
+    return {
+        ...v4,
+        contract: HARNESS_CONTRACT_V6,
+        population: {
+            sources: [
+                ...v4.population.sources,
+                { kind: 'agent365', status: 'COMPLETE', rows: 2 },
+                { kind: 'entra-agent-id', status: 'COMPLETE', rows: 1 },
+            ],
+        },
+        agents: [
+            ...v4.agents,
+            listed(AGENT_IDENTITY_ID, ['agent365', 'entra-agent-id']),
+            listed(AGENT365_PACKAGE_ID, ['agent365']),
+        ],
+    } as HarnessReportBodyV6;
+}
+
 /** A credential-shaped string, built at runtime. Never a real credential. */
 function fakeSecret(): string {
     return ['gh', 'p_', 'Q'.repeat(36)].join('');
@@ -470,6 +517,10 @@ export const MALFORMATIONS = {
     'v2-names-gcp-sa-source': 'SCHEMA',
     'v2-agent-discovered-via-gcp-sa': 'SCHEMA',
     'v2-unbound-from-gcp-sa': 'SCHEMA',
+    // `/6` adds two kinds, and each id is held to its own: a `/4` report that
+    // names either anywhere is refused, as a `/4` verifier would refuse it.
+    'v4-names-agent365-source': 'SCHEMA',
+    'v4-agent-discovered-via-entra-agent-id': 'SCHEMA',
 } as const satisfies Record<string, HarnessRefusal>;
 
 export type Malformation = keyof typeof MALFORMATIONS;
@@ -599,6 +650,21 @@ export function malformedReport(
             if (kind === 'v2-unbound-from-gcp-sa') {
                 (body.agents as unknown[]).pop();
                 body.unboundCredentials = [{ ref: GCP_SA_KEY_REF, sourceKind: 'gcp-sa' }];
+            }
+            return { raw: scanner.serialise(body), trusted, expected };
+        }
+        // `/6`'s own body, its id put back to `/4`: everything else valid.
+        case 'v4-names-agent365-source':
+        case 'v4-agent-discovered-via-entra-agent-id': {
+            const body = { ...validV6ReportBody(), contract: HARNESS_CONTRACT_V4 } as unknown as {
+                population: { sources: { kind: string }[] };
+                agents: { discoveredVia: string[] }[];
+            };
+            if (kind === 'v4-agent-discovered-via-entra-agent-id') {
+                // The source list and every other agent are `/4`'s; one agent still names the kind.
+                body.population.sources = body.population.sources.filter((s) => s.kind !== 'agent365' && s.kind !== 'entra-agent-id');
+                body.agents = body.agents.slice(0, -1);
+                body.agents[body.agents.length - 1].discoveredVia = ['entra-agent-id'];
             }
             return { raw: scanner.serialise(body), trusted, expected };
         }

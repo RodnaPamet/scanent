@@ -52,7 +52,9 @@ const SOURCES_DIR = path.resolve(__dirname, '..', 'src', 'sources');
 
 /** Each reader's file, and the kind it reports under. */
 const SOURCE_FILES: Readonly<Record<string, HarnessSourceKind>> = {
+    'agent365.ts': 'agent365',
     'azure-key-vault.ts': 'vault',
+    'entra-agent-identities.ts': 'entra-agent-id',
     'entra.ts': 'entra-sp',
     'gcp-service-accounts.ts': 'gcp-sa',
     'github-actions.ts': 'cicd',

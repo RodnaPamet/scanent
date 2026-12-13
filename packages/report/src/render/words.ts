@@ -85,6 +85,7 @@ export const MODEL_SIGN_TEXT: Readonly<Record<string, string>> = {
     FOUND_ON_MCP_SERVER: 'found on an MCP server',
     LISTS_A_TOOL: 'lists a tool',
     LISTS_A_MODEL: 'lists a model endpoint',
+    LISTED_AS_AN_AGENT: 'listed as an agent by its directory',
 };
 
 export const BASIS_TEXT: Readonly<Record<string, string>> = {
@@ -203,6 +204,10 @@ export function reasonSentence(code: string): string {
  * read. The source stays complete: it read everything its grant lets it see.
  */
 export const SOURCE_CAVEATS: Readonly<Record<string, string>> = {
+    agent365:
+        'The Agent 365 catalogue names each agent, its publisher and the Entra agent identity it runs as. It says nothing about what an agent can reach: its permissions are not read.',
+    'entra-agent-id':
+        "Entra agent identities are read from Microsoft Graph's beta endpoint, which Microsoft may change. An identity holds no secret of its own, so the results list none for it; its blueprint's credentials are the blueprint's.",
     'okta-app':
         "Okta's Read-only Administrator role sees the API tokens of its own user only: the Okta source lists every service app, but other users' API tokens are not seen, and the results do not say they are absent.",
 };

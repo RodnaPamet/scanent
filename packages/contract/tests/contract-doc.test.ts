@@ -13,15 +13,12 @@ import * as contract from '../src/harness-contract';
 import {
     HARNESS_CONTRACT_IDS,
     HARNESS_CONTRACT_V1,
-    HARNESS_CONTRACT_V2,
-    HARNESS_CONTRACT_V3,
-    HARNESS_CONTRACT_V4,
-    HARNESS_CONTRACT_V5,
     PAYMENT_CLIENT_LIBRARIES,
     PAYMENT_PROTOCOLS,
     SOURCE_KINDS,
     SOURCE_KINDS_V2,
     SOURCE_KINDS_V3,
+    SOURCE_KINDS_V6,
 } from '../src/harness-contract-rules';
 import { HARNESS_FINDING_CODES } from '../src/harness-findings';
 import { ALL_HARNESS_CRITERIA, HARNESS_CRITERIA, HARNESS_LEVEL_NAMES, HARNESS_LEVELS, shortfallBarFor } from '../src/harness-ladder';
@@ -57,7 +54,7 @@ const codesIn = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map
 describe('docs/contract.md', () => {
     it('lists every contract id, and which are accepted', () => {
         const table = rows('ids');
-        expect(table.map((r) => code(r[0]))).toEqual([HARNESS_CONTRACT_V1, HARNESS_CONTRACT_V2, HARNESS_CONTRACT_V3, HARNESS_CONTRACT_V4, HARNESS_CONTRACT_V5]);
+        expect(table.map((r) => code(r[0]))).toEqual([HARNESS_CONTRACT_V1, ...HARNESS_CONTRACT_IDS]);
         const accepted = table.filter((r) => r[1].startsWith('Accepted')).map((r) => code(r[0]));
         expect(accepted).toEqual([...HARNESS_CONTRACT_IDS]);
         expect(table.find((r) => code(r[0]) === HARNESS_CONTRACT_V1)?.[1]).toContain('Retired');
@@ -68,6 +65,7 @@ describe('docs/contract.md', () => {
         expect(table.map((r) => code(r[0]))).toEqual([...SOURCE_KINDS]);
         expect(table.filter((r) => code(r[1]) === '/2').map((r) => code(r[0]))).toEqual([...SOURCE_KINDS_V2]);
         expect(table.filter((r) => code(r[1]) === '/3').map((r) => code(r[0]))).toEqual(SOURCE_KINDS_V3.filter((k) => !(SOURCE_KINDS_V2 as readonly string[]).includes(k)));
+        expect(table.filter((r) => code(r[1]) === '/6').map((r) => code(r[0]))).toEqual(SOURCE_KINDS_V6.filter((k) => !(SOURCE_KINDS_V3 as readonly string[]).includes(k)));
     });
 
     it('lists the payment protocols and client libraries a /4 capability can name, in order', () => {

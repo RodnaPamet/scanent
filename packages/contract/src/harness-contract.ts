@@ -11,6 +11,9 @@
  *
  * ‾‾‾ TWO IDS, AND A RETIRED ONE ‾‾‾
  *
+ * `/6` is `/4` plus the `agent365` and `entra-agent-id` source kinds, and `/7`
+ * is `/6` signed with the hybrid suite, as `/5` is `/4` (harness-contract-rules.ts).
+ *
  * `/3` is `/2` plus the `gcp-sa` source kind, and nothing else: one more
  * member of a closed list, which is why
  * it is a new id. Each report is held to the schema of the id it names, so a
@@ -76,6 +79,8 @@ import {
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
     HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_V6,
+    HARNESS_CONTRACT_V7,
     HARNESS_CONTRACT_SUITE,
     isScanComplete,
     looksLikeSecret,
@@ -84,6 +89,7 @@ import {
     SOURCE_KINDS,
     SOURCE_KINDS_V2,
     SOURCE_KINDS_V3,
+    SOURCE_KINDS_V6,
     type HarnessContractId,
     type SignatureSuite,
 } from './harness-contract-rules';
@@ -171,6 +177,8 @@ export {
     HARNESS_CONTRACT_V3,
     HARNESS_CONTRACT_V4,
     HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_V6,
+    HARNESS_CONTRACT_V7,
     HARNESS_CONTRACT_SUITE,
     isScanComplete,
     looksLikeSecret,
@@ -178,8 +186,10 @@ export {
     PAYMENT_PROTOCOLS,
     SIGNATURE_SUITES,
     SOURCE_KINDS,
+    SOURCE_KINDS_ADDED_IN_V6,
     SOURCE_KINDS_V2,
     SOURCE_KINDS_V3,
+    SOURCE_KINDS_V6,
     type HarnessContractId,
     type SignatureSuite,
     type PaymentClientLibrary,
@@ -430,9 +440,10 @@ const AgentSchemaV3 = z
  * planner closes nothing on it; entries are what it saw. Each (library,
  * locator) once.
  */
-const AgentSchemaV4 = z
+function paymentAgentSchemaOver<K extends readonly [string, ...string[]]>(kinds: K) {
+    return z
     .object({
-        ...agentMembersOver(SOURCE_KINDS_V3, ToolSchemaV2),
+        ...agentMembersOver(kinds, ToolSchemaV2),
         models: z.array(ModelEndpointSchema).max(MAX_MODELS_PER_AGENT).optional(),
         paymentCapabilities: z
             .array(PaymentCapabilitySchema)
@@ -455,6 +466,12 @@ const AgentSchemaV4 = z
             });
         }
     });
+}
+
+const AgentSchemaV4 = paymentAgentSchemaOver(SOURCE_KINDS_V3);
+
+/** `/6`'s agent: `/4`'s, over `/6`'s kinds. */
+const AgentSchemaV6 = paymentAgentSchemaOver(SOURCE_KINDS_V6);
 
 const FindingSchema = z
     .object({
@@ -623,6 +640,33 @@ export const HarnessReportBodyV5Schema = z
     .object({
         ...bodyMembersOver(HARNESS_CONTRACT_V5, SOURCE_KINDS_V3, INCOMPLETE_REASONS_V2, AgentSchemaV4),
         unboundCredentials: z.array(unboundCredentialSchemaOver(SOURCE_KINDS_V3)).max(MAX_UNBOUND_CREDENTIALS),
+    })
+    .strict()
+    .superRefine((r, ctx) => {
+        checkReportInvariants(r, ctx);
+        checkUnboundCredentials(r, ctx);
+    });
+
+/** `inflect-agent-harness/6`: `/4`'s members and rules over `/6`'s kinds. */
+export const HarnessReportBodyV6Schema = z
+    .object({
+        ...bodyMembersOver(HARNESS_CONTRACT_V6, SOURCE_KINDS_V6, INCOMPLETE_REASONS_V2, AgentSchemaV6),
+        unboundCredentials: z.array(unboundCredentialSchemaOver(SOURCE_KINDS_V6)).max(MAX_UNBOUND_CREDENTIALS),
+    })
+    .strict()
+    .superRefine((r, ctx) => {
+        checkReportInvariants(r, ctx);
+        checkUnboundCredentials(r, ctx);
+    });
+
+/**
+ * `inflect-agent-harness/7`: `/6`'s body, member for member, under its own id.
+ * The id is what says the report is signed with the hybrid suite.
+ */
+export const HarnessReportBodyV7Schema = z
+    .object({
+        ...bodyMembersOver(HARNESS_CONTRACT_V7, SOURCE_KINDS_V6, INCOMPLETE_REASONS_V2, AgentSchemaV6),
+        unboundCredentials: z.array(unboundCredentialSchemaOver(SOURCE_KINDS_V6)).max(MAX_UNBOUND_CREDENTIALS),
     })
     .strict()
     .superRefine((r, ctx) => {
@@ -876,13 +920,29 @@ export type HarnessReportBodyV2 = z.infer<typeof HarnessReportBodyV2Schema>;
 export type HarnessReportBodyV3 = z.infer<typeof HarnessReportBodyV3Schema>;
 export type HarnessReportBodyV4 = z.infer<typeof HarnessReportBodyV4Schema>;
 export type HarnessReportBodyV5 = z.infer<typeof HarnessReportBodyV5Schema>;
+export type HarnessReportBodyV6 = z.infer<typeof HarnessReportBodyV6Schema>;
+export type HarnessReportBodyV7 = z.infer<typeof HarnessReportBodyV7Schema>;
 /** A verified report, of any id the verifier accepts. */
-export type HarnessReportBody = HarnessReportBodyV2 | HarnessReportBodyV3 | HarnessReportBodyV4 | HarnessReportBodyV5;
+export type HarnessReportBody =
+    | HarnessReportBodyV2
+    | HarnessReportBodyV3
+    | HarnessReportBodyV4
+    | HarnessReportBodyV5
+    | HarnessReportBodyV6
+    | HarnessReportBodyV7;
 export type HarnessReportAgentV2 = HarnessReportBodyV2['agents'][number];
 export type HarnessReportAgentV3 = HarnessReportBodyV3['agents'][number];
 export type HarnessReportAgentV4 = HarnessReportBodyV4['agents'][number];
 export type HarnessReportAgentV5 = HarnessReportBodyV5['agents'][number];
-export type HarnessReportAgent = HarnessReportAgentV2 | HarnessReportAgentV3 | HarnessReportAgentV4 | HarnessReportAgentV5;
+export type HarnessReportAgentV6 = HarnessReportBodyV6['agents'][number];
+export type HarnessReportAgentV7 = HarnessReportBodyV7['agents'][number];
+export type HarnessReportAgent =
+    | HarnessReportAgentV2
+    | HarnessReportAgentV3
+    | HarnessReportAgentV4
+    | HarnessReportAgentV5
+    | HarnessReportAgentV6
+    | HarnessReportAgentV7;
 /** One `/4` payment capability, as reported. */
 export type HarnessPaymentCapability = NonNullable<HarnessReportAgentV4['paymentCapabilities']>[number];
 export type HarnessUnboundCredential = HarnessReportBody['unboundCredentials'][number];
@@ -898,6 +958,8 @@ const BODY_SCHEMA_BY_ID: ReadonlyMap<HarnessContractId, z.ZodType<HarnessReportB
     [HARNESS_CONTRACT_V3, HarnessReportBodyV3Schema],
     [HARNESS_CONTRACT_V4, HarnessReportBodyV4Schema],
     [HARNESS_CONTRACT_V5, HarnessReportBodyV5Schema],
+    [HARNESS_CONTRACT_V6, HarnessReportBodyV6Schema],
+    [HARNESS_CONTRACT_V7, HarnessReportBodyV7Schema],
 ]);
 
 /** The schema for the id a body names, or null when it names none this verifier accepts. */

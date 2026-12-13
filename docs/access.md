@@ -23,6 +23,8 @@ both; a product read by both (Microsoft Entra ID) is two sources, which may use 
 | agents | `runtime` | A service key holding the workspace Viewer role | `LANGSMITH_API_KEY` | api.smith.langchain.com or eu.api.smith.langchain.com, or the self-hosted host |
 | agents | `mcp` | Per server, a token that can list tools and nothing else; none when the server takes none | `MCP_<LABEL>_TOKEN` | each server's host |
 | agents | `code` | Read access to the listed directories for the user the scanner runs as | `(none)` | none |
+| agents | `agent365` | Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence | `ENTRA_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
+| agents | `entra-agent-id` | Microsoft Graph application permission AgentIdentity.Read.All, with admin consent | `ENTRA_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
 | agents | `inflect-register` | An API key bound to the scanner agent with the admin:harness_ingest scope, plus mcp:read when the register is read | `INFLECT_INGEST_KEY` | the tenant's host |
 | integrations | `entra-integrations` | Microsoft Graph application permissions Application.Read.All and Directory.Read.All, with admin consent; AuditLog.Read.All as well only when readSignInActivity is set | `ENTRA_INTEGRATIONS_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
 | integrations | `okta-integrations` | An SSWS API token created by a user holding the Read-only Administrator role only. It may be the token the okta-app source uses | `OKTA_API_TOKEN` | the Okta org's host |
@@ -217,6 +219,62 @@ Source kind: `code`. Credential: `(none)`. Hosts: none.
 **Not needed, and must not be granted.**
 
 - Write access: mount the roots read-only
+
+### Microsoft Agent 365 (the agents its catalogue lists)
+
+Source kind: `agent365`. Credential: `ENTRA_CLIENT_SECRET`. Hosts: login.microsoftonline.com, graph.microsoft.com.
+
+**Grant.** Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence.
+
+**Where it is created.**
+
+1. Entra admin centre: App registrations: the application `entra-sp` reads with, or a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application permissions, CopilotPackages.Read.All.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none yet.
+
+**Lets the scanner read.**
+
+- The agents the Agent 365 catalogue lists: each one's id, name, type, publisher, whether it is blocked, whom it is deployed to, and the Entra agent identity it runs as
+
+**What this grant does not show.**
+
+- Without a Microsoft Agent 365 licence, Graph refuses the read, and the source is reported incomplete. The `entra-agent-id` source is read on its own, so agent identities are still read in full.
+
+**Not needed, and must not be granted.**
+
+- CopilotPackages.ReadWrite.All
+- Any ReadWrite permission
+- Any delegated permission
+- Any directory role
+
+### Microsoft Entra agent identities
+
+Source kind: `entra-agent-id`. Credential: `ENTRA_CLIENT_SECRET`. Hosts: login.microsoftonline.com, graph.microsoft.com.
+
+**Grant.** Microsoft Graph application permission AgentIdentity.Read.All, with admin consent.
+
+**Where it is created.**
+
+1. Entra admin centre: App registrations: the application `entra-sp` reads with, or a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application permissions, AgentIdentity.Read.All.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none yet.
+
+**Lets the scanner read.**
+
+- The agent identities in the directory: each one's id, name, blueprint and whether it is enabled
+
+**What this grant does not show.**
+
+- Graph serves agent identities on its beta endpoint only, which Microsoft may change. The read is held to the listing's shape, and a changed answer is reported as an incomplete source, never as no agent identities.
+
+**Not needed, and must not be granted.**
+
+- AgentIdentity.ReadWrite.All
+- Any ReadWrite permission
+- Any delegated permission
+- Any directory role
 
 ### An Inflect tenant (posting the agent report, and reading its agent register)
 

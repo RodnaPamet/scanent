@@ -389,6 +389,11 @@ who made it, when and the comment; this list keeps the reasoning with the code.
   that both scripts name the image digest the maker verified with cosign,
   and ran `scanent.sh` from it, with cosign installed, against the published
   image (set-up, `hosts`, `assess` and `verify`), under Docker as root.
+- The Agent 365 sources (`agent365`, `entra-agent-id`) have run only against a
+  fake of Microsoft Graph that answers as Microsoft's documentation says. No
+  tenant with a Microsoft Agent 365 licence, and no live directory holding an
+  agent identity, has been read; the identity listing is on Graph's beta
+  endpoint, which Microsoft may change.
 - CodeQL and Scorecard have each run and finished. CodeQL's findings have
   been reviewed only where
   [Static analysis findings dismissed](#static-analysis-findings-dismissed)

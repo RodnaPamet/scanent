@@ -54,6 +54,8 @@ import { inflectRegisterSource } from '../src/sources/inflect-register';
 import { mcpSource } from '../src/sources/mcp';
 import { oktaSource } from '../src/sources/okta';
 import {
+    AGENT365_CLIENT_ID,
+    AGENT_IDENTITY_CLIENT_ID,
     AZURE_CLIENT_ID,
     AZURE_CLIENT_SECRET_VALUE,
     createSourceFakes,
@@ -98,16 +100,26 @@ function hostsOf(kind: EstateSourceKind): { read: string[]; token: string[] } {
 }
 
 /** Which request of a kind is its read rather than its exchange. The register's two are on one host, told apart by path. */
+/** The three Graph sources read one host; each by its own listings. */
+const AGENT365_LISTING = '/v1.0/copilot/admin/catalog/packages';
+const AGENT_IDENTITY_LISTING = '/beta/servicePrincipals/microsoft.graph.agentIdentity';
 function isReadOf(kind: EstateSourceKind, req: WorldRequest): boolean {
     if (!hostsOf(kind).read.includes(req.host)) return false;
     if (kind === 'inflect-register') return req.path === '/api/mcp';
+    if (kind === 'agent365') return req.path === AGENT365_LISTING;
+    if (kind === 'entra-agent-id') return req.path === AGENT_IDENTITY_LISTING;
+    if (kind === 'entra-sp') return req.path !== AGENT365_LISTING && req.path !== AGENT_IDENTITY_LISTING;
     return true;
 }
 function isExchangeOf(kind: EstateSourceKind, req: WorldRequest): boolean {
     if (kind === 'inflect-register') return req.host === 'inflect.example.com' && req.path === '/api/mcp/token';
     if (!hostsOf(kind).token.includes(req.host)) return false;
-    // Entra and Key Vault exchange at the same host, each under its own directory.
-    if (kind === 'entra-sp') return req.path.startsWith('/0d1e2c3b-');
+    // Entra and Key Vault exchange at the same host, each under its own directory; the three
+    // Graph sources under the same directory, each as its own application.
+    const clientId = new URLSearchParams(req.body ?? '').get('client_id');
+    if (kind === 'entra-sp') return req.path.startsWith('/0d1e2c3b-') && clientId === AZURE_CLIENT_ID;
+    if (kind === 'agent365') return clientId === AGENT365_CLIENT_ID;
+    if (kind === 'entra-agent-id') return clientId === AGENT_IDENTITY_CLIENT_ID;
     if (kind === 'vault') return req.path.startsWith('/contoso.onmicrosoft.com/');
     return true;
 }
@@ -138,11 +150,13 @@ const NOT_THE_API: Readonly<Record<EstateSourceKind, IncompleteReason>> = {
     mcp: 'PAGINATION_TORN',
     code: 'UNPARSEABLE',
     'inflect-register': 'PAGINATION_TORN',
+    agent365: 'PAGINATION_TORN',
+    'entra-agent-id': 'PAGINATION_TORN',
 };
 const notTheApi = (kind: EstateSourceKind): IncompleteReason => NOT_THE_API[kind];
 
 const status = (code: number, headers: Record<string, string> = {}): WorldAnswer => ({ status: code, body: { error: 'refused' }, headers });
-const HAS_EXCHANGE: readonly EstateSourceKind[] = ['entra-sp', 'vault', 'gcp-sa', 'inflect-register'];
+const HAS_EXCHANGE: readonly EstateSourceKind[] = ['entra-sp', 'vault', 'gcp-sa', 'inflect-register', 'agent365', 'entra-agent-id'];
 
 const FAILURES: readonly Failure[] = [
     { name: 'a refused connection', answer: () => 'throw', reason: 'UNREACHABLE' },
@@ -252,7 +266,7 @@ describe.each(NETWORK_KINDS)('%s', (kind) => {
 
         // 5. The page says so first, and uses none of its words for a clean result.
         const page = renderSummaryHtml(results);
-        expect(page).toContain('<strong>Incomplete:</strong> 1 of 9 sources were not read in full.');
+        expect(page).toContain(`<strong>Incomplete:</strong> 1 of ${SOURCES.length} sources were not read in full.`);
         const firstSection = page.slice(page.indexOf('<section'), page.indexOf('</section>'));
         expect(firstSection).toContain('id="completeness"');
         expect(firstSection).toMatch(new RegExp(`<th scope="row"><code>${kind}</code></th>\\s*<td><span class="tag bad">Incomplete</span></td>\\s*<td><code>${expected}</code></td>`));

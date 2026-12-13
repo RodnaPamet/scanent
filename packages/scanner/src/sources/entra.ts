@@ -225,19 +225,35 @@ export function entraTokenRoles(token: string): string[] | null {
 
 /** What a Graph token's roles say about write access. */
 export function entraWriteObservation(token: string): WriteObservation {
+    return graphWriteObservation(token, [ENTRA_REQUIRED_ROLE]);
+}
+
+/**
+ * What a Graph token's roles say about write access, for a source that needs
+ * the application permissions `needed` and nothing more. Any role whose name
+ * says it can change something is named in the fix.
+ */
+export function graphWriteObservation(token: string, needed: readonly string[]): WriteObservation {
+    const wanted = needed.join(', ');
     const roles = entraTokenRoles(token);
     if (roles === null) {
         return {
             state: 'NOT_OBSERVABLE',
-            verify: `the access token did not list its permissions; confirm in the app registration's API permissions that it holds ${ENTRA_REQUIRED_ROLE} only`,
+            verify: `the access token did not list its permissions; confirm in the app registration's API permissions that it holds ${wanted} only`,
         };
     }
     const writing = roles.filter((r) => WRITING_ROLE.test(r));
     if (writing.length > 0) {
-        return { state: 'WRITE', names: writing, fix: `Remove ${writing.join(', ')}; the scanner needs ${ENTRA_REQUIRED_ROLE} only.` };
+        return { state: 'WRITE', names: writing, fix: `Remove ${writing.join(', ')}; the scanner needs ${wanted} only.` };
     }
     return { state: 'READ_ONLY', detail: `the token holds ${roles.join(', ')}` };
 }
+
+/** One Graph listing page, exported for the readers that share Graph's shape. */
+export const parseGraphPage = (body: unknown) => graphPage(body);
+
+/** A lower-cased GUID, or null. */
+export const graphGuid = (v: unknown): string | null => guid(v);
 
 export function entraSource(opts: EntraSourceOptions): HarnessSource {
     const directoryId = opts.directoryId.toLowerCase();

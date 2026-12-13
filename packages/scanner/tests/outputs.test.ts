@@ -370,8 +370,9 @@ describe('5. the declared surface', () => {
         // (its reads, its token exchange, and the scanners in place of the one contract id). Put those
         // back, and 0.16.0's second post (the integrations report's ingest, each send naming its report),
         // and the doctor's write checks (#19: the reads marked `preflightOnly`, and the permission
-        // test), and the surface is, to the byte, the one from before outputs existed: nothing else
-        // was added to it, by outputs or by anything since.
+        // test), and the two Agent 365 sources' reads and token exchanges (#128), and the surface is,
+        // to the byte, the one from before outputs existed: nothing else was added to it, by outputs
+        // or by anything since.
         expect(SCANNER_SURFACE.version).toBe('0.28.0');
         expect(SCANNER_SURFACE.scanners.map((s) => [s.id, s.contract])).toEqual([
             ['agents', 'inflect-agent-harness/4'],
@@ -383,11 +384,16 @@ describe('5. the declared surface', () => {
             version: '0.12.0',
             contract: 'inflect-agent-harness/3',
             reads: SCANNER_SURFACE.reads.filter(
-                (r) => r.source !== 'entra-integrations' && r.source !== 'okta-integrations' && r.source !== 'github-integrations' && !('preflightOnly' in r),
+                (r) =>
+                    r.source !== 'entra-integrations' &&
+                    r.source !== 'okta-integrations' &&
+                    r.source !== 'github-integrations' &&
+                    !AGENT_365_SOURCES.includes(r.source) &&
+                    !('preflightOnly' in r),
             ),
             sends: SCANNER_SURFACE.sends.filter((send) => send.report === 'agents').map(({ method, path }) => ({ method, path })),
             authenticates: SCANNER_SURFACE.authenticates
-                .filter((entry) => entry.product !== 'entra-integrations')
+                .filter((entry) => entry.product !== 'entra-integrations' && !AGENT_365_SOURCES.includes(entry.product))
                 .map((entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'grant'))),
         };
         expect(`sha256:${createHash('sha256').update(canonicalJson(withoutGrants), 'utf8').digest('hex')}`).toBe(MANIFEST_BEFORE_OUTPUTS);
@@ -399,6 +405,8 @@ describe('5. the declared surface', () => {
             ['entra', 'client_credentials'],
             ['gcp-iam', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
             ['entra-integrations', 'client_credentials'],
+            ['agent365', 'client_credentials'],
+            ['entra-agent-id', 'client_credentials'],
         ]);
         expect(JSON.stringify(SCANNER_SURFACE)).not.toMatch(/scanent-results|results\.json|latest\.json|summary\.html/);
     });
@@ -409,6 +417,9 @@ describe('5. the declared surface', () => {
         expect(isDeclaredRequest('PUT', 'https://inflect.example.com/api/t/example/admin/agents/harness-scans')).toBe(false);
     });
 });
+
+/** The two Agent 365 sources (#128): each adds one Graph read and one token exchange. */
+const AGENT_365_SOURCES: readonly string[] = ['agent365', 'entra-agent-id'];
 
 /** `scannerManifestHash()` at commit b40808c, before outputs existed. */
 const MANIFEST_BEFORE_OUTPUTS = 'sha256:a24a44586e1207d9490552806bf182e7074bd6e519054db7e143ed7f73a3bcea';

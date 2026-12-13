@@ -62,6 +62,8 @@ const SOURCE_WORDS: Readonly<Record<string, string>> = {
     vault: 'a key vault',
     cicd: 'GitHub Actions',
     'gcp-sa': 'Google Cloud',
+    agent365: 'the Agent 365 catalogue',
+    'entra-agent-id': 'Entra agent identities',
     openshell: 'OpenShell',
     'inflect-register': 'the register',
 };

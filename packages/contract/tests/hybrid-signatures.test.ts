@@ -19,6 +19,8 @@ import {
     HARNESS_CONTRACT_SUITE,
     HARNESS_CONTRACT_V4,
     HARNESS_CONTRACT_V5,
+    HARNESS_CONTRACT_V6,
+    HARNESS_CONTRACT_V7,
     HYBRID_SIGNATURE_BYTES,
     ML_DSA_65_PUBLIC_KEY_BYTES,
     SigningKeyFileError,
@@ -61,7 +63,7 @@ import {
     VULNERABILITIES_CONTRACT_V2,
     verifyAndParseVulnerabilitiesReport,
 } from '../src/vulnerabilities-contract';
-import { validV4ReportBody } from './helpers/agent-harness-fake-scanner';
+import { validV4ReportBody, validV6ReportBody } from './helpers/agent-harness-fake-scanner';
 import { body as agentRulesBody } from './helpers/agent-rules-bodies';
 import { body as integrationsBody } from './helpers/integrations-bodies';
 import { body as probesBody, bodyV2 as probesBodyV2 } from './helpers/probes-bodies';
@@ -106,7 +108,10 @@ const KINDS: readonly Kind[] = [
     {
         name: 'harness',
         verify: verifyAndParseHarnessReport,
-        pairs: [{ hybridId: HARNESS_CONTRACT_V5, edId: HARNESS_CONTRACT_V4, body: (id) => ({ ...validV4ReportBody(), contract: id }) }],
+        pairs: [
+            { hybridId: HARNESS_CONTRACT_V5, edId: HARNESS_CONTRACT_V4, body: (id) => ({ ...validV4ReportBody(), contract: id }) },
+            { hybridId: HARNESS_CONTRACT_V7, edId: HARNESS_CONTRACT_V6, body: (id) => ({ ...validV6ReportBody(), contract: id }) },
+        ],
     },
     {
         name: 'integrations',
@@ -140,6 +145,8 @@ describe('each id names its suite', () => {
             'inflect-agent-harness/3': 'ed25519',
             'inflect-agent-harness/4': 'ed25519',
             'inflect-agent-harness/5': 'ed25519+ml-dsa-65',
+            'inflect-agent-harness/6': 'ed25519',
+            'inflect-agent-harness/7': 'ed25519+ml-dsa-65',
         });
         expect(INTEGRATIONS_CONTRACT_SUITE).toEqual({ 'scanent-integrations/1': 'ed25519', 'scanent-integrations/2': 'ed25519+ml-dsa-65' });
         expect(AGENT_RULES_CONTRACT_SUITE).toEqual({ 'scanent-agent-rules/1': 'ed25519', 'scanent-agent-rules/2': 'ed25519+ml-dsa-65' });

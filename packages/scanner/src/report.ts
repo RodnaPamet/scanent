@@ -62,7 +62,9 @@ import { type KeyObject } from 'crypto';
 
 import {
     HARNESS_CONTRACT_V4,
+    HARNESS_CONTRACT_V6,
     HarnessReportBodyV4Schema,
+    HarnessReportBodyV6Schema,
     MAX_AGENTS,
     MAX_CREDENTIALS_PER_AGENT,
     MAX_MODELS_PER_AGENT,
@@ -70,11 +72,13 @@ import {
     MAX_REPORT_BYTES,
     MAX_TOOLS_PER_AGENT,
     MAX_UNBOUND_CREDENTIALS,
-    SOURCE_KINDS_V3,
+    SOURCE_KINDS_ADDED_IN_V6,
+    SOURCE_KINDS_V6,
     harnessKeyFingerprint,
     signReportEnvelope,
     type HarnessReportAgent,
     type HarnessReportBodyV4,
+    type HarnessReportBodyV6,
     type HarnessUnboundCredential,
 } from '@rodnapamet/scanent-contract/harness-contract';
 import { firstSecretShapedMember } from '@rodnapamet/scanent-contract/harness-findings';
@@ -101,7 +105,20 @@ export interface ScanIdentity {
     readonly scannerAgentId: string;
 }
 
-const kindOrder = (k: SourceKind) => SOURCE_KINDS_V3.indexOf(k);
+const kindOrder = (k: SourceKind) => SOURCE_KINDS_V6.indexOf(k);
+
+/**
+ * A body this scanner signs with one key: `/4`, or `/6` when the report
+ * carries a kind only `/6` can (`agent365`, `entra-agent-id`, scanent #128).
+ * A report without one stays `/4`, so a reader on `/4` keeps reading every
+ * scan that has no Agent 365 source.
+ */
+export type ScannerReportBody = HarnessReportBodyV4 | HarnessReportBodyV6;
+
+/** The id a body built from these source kinds is written under, before the keys choose its hybrid twin. */
+export function contractForKinds(kinds: readonly SourceKind[]): typeof HARNESS_CONTRACT_V4 | typeof HARNESS_CONTRACT_V6 {
+    return kinds.some((k) => (SOURCE_KINDS_ADDED_IN_V6 as readonly string[]).includes(k)) ? HARNESS_CONTRACT_V6 : HARNESS_CONTRACT_V4;
+}
 const byString = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 interface MergedAgent {
@@ -132,7 +149,7 @@ const modelKey = (m: ObservedModel) => `${m.endpoint}\u0000${m.model ?? ''}`;
 const paymentKey = (p: ObservedPaymentCapability) => `${p.library}\u0000${p.at}`;
 
 /** Build the report body. Pure: no clock, no I/O. */
-export function buildReportBody(identity: ScanIdentity, reads: readonly SourceRead[]): HarnessReportBodyV4 {
+export function buildReportBody(identity: ScanIdentity, reads: readonly SourceRead[]): ScannerReportBody {
     const ordered = [...reads].sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind));
     const status = new Map<SourceKind, { status: 'COMPLETE' | 'INCOMPLETE'; reason?: IncompleteReason; rows: number }>(
         ordered.map((r) => [r.kind, { status: r.status, reason: r.reason, rows: r.rows }]),
@@ -242,7 +259,7 @@ export function buildReportBody(identity: ScanIdentity, reads: readonly SourceRe
     });
 
     return {
-        contract: HARNESS_CONTRACT_V4,
+        contract: contractForKinds(ordered.map((r) => r.kind)),
         scan: {
             id: identity.scanId,
             asOf: identity.asOf.toISOString(),
@@ -259,7 +276,7 @@ export function buildReportBody(identity: ScanIdentity, reads: readonly SourceRe
                 evidence: `source:${s.kind}#${'reason' in s ? s.reason : ''}`,
             })),
         unboundCredentials: unbound.slice(0, MAX_UNBOUND_CREDENTIALS),
-    };
+    } as ScannerReportBody;
 }
 
 /** The scanner refused to sign its own output. Carries issue PATHS, never values. */
@@ -299,8 +316,8 @@ export function publicKeyFingerprint(publicKeyHex: string): string {
  * never signed. A refusal names paths only: a message that quoted a value
  * could quote a secret.
  */
-export function signReport(body: HarnessReportBodyV4, keys: ScannerSigningKeys): string {
-    const parsed = HarnessReportBodyV4Schema.safeParse(body);
+export function signReport(body: ScannerReportBody, keys: ScannerSigningKeys): string {
+    const parsed = (body.contract === HARNESS_CONTRACT_V6 ? HarnessReportBodyV6Schema : HarnessReportBodyV4Schema).safeParse(body);
     if (!parsed.success) {
         throw new ReportRefusedLocally(parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.code}`));
     }
@@ -324,6 +341,7 @@ export interface ScannerSigningKeys {
  */
 const HYBRID_ID_OF: ReadonlyMap<string, string> = new Map([
     ['inflect-agent-harness/4', 'inflect-agent-harness/5'],
+    ['inflect-agent-harness/6', 'inflect-agent-harness/7'],
     ['scanent-integrations/1', 'scanent-integrations/2'],
     ['scanent-agent-rules/1', 'scanent-agent-rules/2'],
 ]);

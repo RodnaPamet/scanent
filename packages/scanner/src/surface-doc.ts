@@ -65,6 +65,10 @@ export const WHAT_IS_READ: Readonly<Record<string, string>> = {
     'okta-integrations /api/v1/api-tokens/current': "The user the scanner's own token acts as, for the write check. `doctor` reads it, a scan never does",
     'okta-integrations /api/v1/users/{user}/roles':
         "That user's administrator roles, to tell whether the token can write. Role types only; `doctor` reads it, a scan never does",
+    'agent365 /v1.0/copilot/admin/catalog/packages':
+        "The agents the Agent 365 catalogue lists: id, name, type, publisher, whether blocked, whom it is deployed to, and the id of the Entra agent identity it runs as. The name and the words built from the rest stay in the local files; the signed report carries the id only. The catalogue's owners are never read",
+    'entra-agent-id /beta/servicePrincipals/microsoft.graph.agentIdentity':
+        'Entra agent identities: id, name, whether enabled, and whether a blueprint is named. The name stays in the local files; the signed report carries the id only. A beta listing of Microsoft Graph',
     'github-integrations /orgs/{org}/installations':
         "The organisation's GitHub App installations: installation and app ids, the app's slug, its permissions and their levels, its repository selection, its events and whether it is suspended",
     'github-integrations /orgs/{org}/hooks':
@@ -105,6 +109,16 @@ export const NEVER_REQUESTED: Readonly<Record<ScannerSourceKind, readonly { read
     ],
     mcp: [],
     code: [],
+    agent365: [
+        { method: 'POST', path: '/v1.0/copilot/admin/catalog/packages/{id}/block', why: 'blocks an agent' },
+        { method: 'PATCH', path: '/v1.0/copilot/admin/catalog/packages/{id}', why: 'changes an agent' },
+        { method: 'GET', path: '/v1.0/copilot/admin/catalog/packages/{id}', why: "one package's details, owners included, are not read; the listing is" },
+    ],
+    'entra-agent-id': [
+        { method: 'PATCH', path: '/beta/servicePrincipals/{id}', why: 'changes or disables an agent identity' },
+        { method: 'DELETE', path: '/beta/servicePrincipals/{id}', why: 'deletes an agent identity' },
+        { method: 'GET', path: '/beta/servicePrincipals/{id}/sponsors', why: 'the people sponsoring an agent identity are not read' },
+    ],
     'inflect-register': [],
     'entra-integrations': [
         { method: 'DELETE', path: '/v1.0/oauth2PermissionGrants/{id}', why: 'revokes a delegated grant' },
@@ -218,7 +232,7 @@ export function renderNetworkAndPermissionsMarkdown(): string {
     lines.push('');
 
     for (const scanner of SCANNERS) {
-        lines.push(`## ${SCANNER_TITLE[scanner]}`, '', `Report contract \`${SCANNER_CONTRACT[scanner]}\`. The requests of its sources:`, '');
+        lines.push(`## ${SCANNER_TITLE[scanner]}`, '', `Report contract \`${SCANNER_CONTRACT[scanner]}\`${scanner === 'agents' ? ', or `inflect-agent-harness/6` when an Agent 365 source (`agent365`, `entra-agent-id`) is configured' : ''}. The requests of its sources:`, '');
         for (const kind of GUIDE_ORDER.filter((k) => SCANNER_OF_SOURCE[k] === scanner)) sourceSection(kind);
     }
 

@@ -393,10 +393,13 @@ describe('the credentials the scanner is given', () => {
         ],
     ];
 
-    describe.each(ESTATE_SOURCE_KINDS.filter((k) => k !== 'code'))('with %s failing', (kind) => {
-        const hostsOfKind = hostsFor(parseScannerConfig(estateConfig([ESTATE_SOURCES[kind]])))
-            .filter((h) => h.source === kind)
+    const hostsOf = (k: (typeof ESTATE_SOURCE_KINDS)[number]): string[] =>
+        hostsFor(parseScannerConfig(estateConfig([ESTATE_SOURCES[k]])))
+            .filter((h) => h.source === k)
             .map((h) => h.host);
+
+    describe.each(ESTATE_SOURCE_KINDS.filter((k) => k !== 'code'))('with %s failing', (kind) => {
+        const hostsOfKind = hostsOf(kind);
 
         it.each(FAILURES)('%s: no credential is in any output of the scan, and the other sources are still read', async (_label, fail) => {
             const world = worldFor();
@@ -411,7 +414,10 @@ describe('the credentials the scanner is given', () => {
             expect(outcome.refused).toBeNull();
             const results = JSON.parse(outcome.files[Object.keys(outcome.files).find((f) => f.endsWith('results.json')) as string]) as { sources: { kind: string; status: string }[] };
             expect(results.sources.find((s) => s.kind === kind)?.status).toBe('INCOMPLETE');
-            expect(results.sources.filter((s) => s.status === 'COMPLETE').length).toBeGreaterThanOrEqual(ESTATE_SOURCE_KINDS.length - 3);
+            // Every other source that shares no host with it is read in full (the Azure sources share Microsoft's sign-in host).
+            const untouched = ESTATE_SOURCE_KINDS.filter((other) => other !== kind && !hostsOf(other).some((h) => hostsOfKind.includes(h)));
+            expect(untouched.length).toBeGreaterThanOrEqual(5);
+            for (const other of untouched) expect([other, results.sources.find((s) => s.kind === other)?.status]).toEqual([other, 'COMPLETE']);
         });
 
         it.each(FAILURES)('%s: no credential is in the preflight, as a table or as JSON', async (_label, fail) => {

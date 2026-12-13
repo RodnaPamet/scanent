@@ -7,22 +7,22 @@
     "first/agents.csv": "26bb0916b2058aa7cfde9c4e6a774a6c4dde8444916d6e1bfed2010c0e7a9281",
     "first/findings.csv": "67866e142f94632667c39c888ea5b54da44660d1696ef82f857e73764c7fd310",
     "first/inventory-starter.csv": "b5887590c6ee5c788630a4528a3b7b8eac28e0977945045bd238baa754e23de3",
-    "first/summary.html": "d7d860b484f26a31abb179791ec47094d2ab9e96b0eec66323fc47585fe17c84",
+    "first/summary.html": "14458c0d331aa7f37ed6b9c778caa8d07d4194fc467d13ec13c14e6bedbfe8b3",
     "first/report.pdf": "b5aed8b53fbfcc7223e2c5d8b96779e7dd49ea6ad4ea9abba4a243af9b9ad6d5",
     "second/report.signed.json": "25ad6cc754efd511fe20b42d50b412d99ebe05f27785c6bf1a79e028e4d73e0d",
     "second/results.json": "f097c73973cc4499dd8759f7b851f52e81a21cca1e26a049393bd16e3382edae",
     "second/agents.csv": "26bb0916b2058aa7cfde9c4e6a774a6c4dde8444916d6e1bfed2010c0e7a9281",
     "second/findings.csv": "aead298068da6d310116a6712777ba79da985ee3581aaa8324f74aa2163c27e6",
     "second/inventory-starter.csv": "b5887590c6ee5c788630a4528a3b7b8eac28e0977945045bd238baa754e23de3",
-    "second/summary.html": "365ac49346f10e1714ce1d01436c41b0adcad08136b6de90e8ddc043467e7ddf",
+    "second/summary.html": "1dbfbd5a7d4e1c70c298e8d3088683b51e77e468eaa4fb91558cfb1e165d870a",
     "second/report.pdf": "399a2ef70e10a1584bae8cca69595bc2dceec0e8484d73cabb00187cb76d526b",
     "written/agents.csv": "26bb0916b2058aa7cfde9c4e6a774a6c4dde8444916d6e1bfed2010c0e7a9281",
     "written/findings.csv": "67866e142f94632667c39c888ea5b54da44660d1696ef82f857e73764c7fd310",
     "written/inventory-starter.csv": "b5887590c6ee5c788630a4528a3b7b8eac28e0977945045bd238baa754e23de3",
-    "written/manifest.json": "6ff82a8d8377833dda55fb9d88b31263197fd9afdb60a79c7dbb857b83460b89",
+    "written/manifest.json": "b30145065e1aeed92c571c8027f4553a1c9489099c2ebc2fe4476d17b27ba78e",
     "written/report.pdf": "b5aed8b53fbfcc7223e2c5d8b96779e7dd49ea6ad4ea9abba4a243af9b9ad6d5",
     "written/report.signed.json": "561e540bf2aa12398f23ebc1ef9c0a0713b61dda20bf025abf30fd35c67c293d",
     "written/results.json": "b1091b7c56d6388c023c64d31f7e690ce53d965e5c6f7d1c70944b7182378cb9",
-    "written/summary.html": "d7d860b484f26a31abb179791ec47094d2ab9e96b0eec66323fc47585fe17c84"
+    "written/summary.html": "14458c0d331aa7f37ed6b9c778caa8d07d4194fc467d13ec13c14e6bedbfe8b3"
   }
 }

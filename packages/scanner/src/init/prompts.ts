@@ -42,7 +42,7 @@ export const SECRET_REFUSAL =
     'That looks like a credential. It was not stored. scanent never asks for a secret value; if it was real, rotate it.';
 export const MAX_REFUSALS = 3;
 
-const KIND_QUESTION: Readonly<Record<AnswerableKind, string>> = {
+export const KIND_QUESTION: Readonly<Record<AnswerableKind, string>> = {
     'entra-sp': 'Do you have Microsoft Entra ID (service principals and app registrations)?',
     vault: 'Do you have Azure Key Vault?',
     'okta-app': 'Do you have Okta?',
@@ -51,6 +51,9 @@ const KIND_QUESTION: Readonly<Record<AnswerableKind, string>> = {
     runtime: 'Do you have LangSmith?',
     mcp: 'Do you have MCP servers to list?',
     code: 'Do you have agent code in local directories to read?',
+    agent365:
+        'Also read the agents the Agent 365 catalogue lists? The app registration then also needs CopilotPackages.Read.All, and the tenant a Microsoft Agent 365 licence',
+    'entra-agent-id': "Also read the directory's Entra agent identities? The app registration then also needs AgentIdentity.Read.All",
     'entra-integrations': 'Also scan what this directory has granted to applications, and who owns them (the integrations scanner)?',
     'okta-integrations': 'Also scan what this Okta org has granted to applications (the integrations scanner)?',
     'github-integrations': "Also scan a GitHub organisation's app installations and webhooks (the integrations scanner)?",
@@ -66,6 +69,13 @@ const ALONE_QUESTION: Readonly<Record<'entra-integrations' | 'okta-integrations'
 /** The kinds of the integrations scanner: offered beside the agent source that reads the same product, or on their own. */
 const INTEGRATION_KINDS: readonly AnswerableKind[] = ['entra-integrations', 'okta-integrations', 'github-integrations'];
 
+/**
+ * The agent scanner's kinds that read the Entra directory `entra-sp` names:
+ * offered with it, read with the same app registration. An answers file may
+ * name either on its own.
+ */
+const ALONG_ENTRA_KINDS: readonly AnswerableKind[] = ['entra-agent-id', 'agent365'];
+
 /** The placeholder each kind's product and credential name take while one field is being checked. */
 const SHELL: Readonly<Record<AnswerableKind, Record<string, unknown>>> = {
     'entra-sp': { clientSecretEnv: 'X' },
@@ -76,6 +86,8 @@ const SHELL: Readonly<Record<AnswerableKind, Record<string, unknown>>> = {
     runtime: { product: 'langsmith', apiKeyEnv: 'X' },
     mcp: {},
     code: { product: 'langchain' },
+    agent365: { clientSecretEnv: 'X' },
+    'entra-agent-id': { clientSecretEnv: 'X' },
     'entra-integrations': { clientSecretEnv: 'X' },
     'okta-integrations': { apiTokenEnv: 'X' },
     'github-integrations': { tokenEnv: 'X' },
@@ -144,9 +156,10 @@ export async function collectAnswers(io: PromptIo, opts: { readonly draft?: bool
     };
     for (const kind of ANSWERABLE_KINDS) {
         // The integrations scanner's sources are offered with the agent scanner's that read the same product, below.
-        if (INTEGRATION_KINDS.includes(kind)) continue;
+        if (INTEGRATION_KINDS.includes(kind) || ALONG_ENTRA_KINDS.includes(kind)) continue;
         if (!(await yes(KIND_QUESTION[kind]))) continue;
         const s: Record<string, unknown> = {};
+        const alongEntra: SourceAnswer[] = [];
         if (kind === 'entra-sp') {
             s.directoryId = await field(kind, s, 'directoryId', 'Directory (tenant) ID:', guid);
             s.clientId = await clientIdOf(kind, s, 'Application (client) ID of the app registration the scanner reads with:');
@@ -158,6 +171,14 @@ export async function collectAnswers(io: PromptIo, opts: { readonly draft?: bool
                 else i.clientId = await clientIdOf('entra-integrations', i, 'Application (client) ID of the app registration the integrations scanner reads with:');
                 if (await yes("Also read each application's last sign-in? It needs AuditLog.Read.All and a licence that records sign-ins")) i.readSignInActivity = true;
                 integrations.push({ kind: 'entra-integrations', ...i });
+            }
+            // The same directory, read with the same application and secret.
+            for (const along of ALONG_ENTRA_KINDS) {
+                if (await yes(KIND_QUESTION[along])) {
+                    const a: Record<string, unknown> = { directoryId: s.directoryId, clientSecretEnv: DEFAULT_ENTRA_SECRET_ENV };
+                    if (s.clientId !== undefined) a.clientId = s.clientId;
+                    alongEntra.push({ kind: along, ...a });
+                }
             }
         } else if (kind === 'vault') {
             s.vaultUrls = list(await field(kind, s, 'vaultUrls', 'Vault URLs, comma-separated (https://<name>.vault.azure.net):', 'One to twenty https URLs on vault.azure.net.', list));
@@ -220,7 +241,7 @@ export async function collectAnswers(io: PromptIo, opts: { readonly draft?: bool
         if (kind !== 'mcp' && kind !== 'code') {
             io.say(`The credential is not asked for here: it goes in ${credentialVariable(ACCESS_GUIDE[kind])}.`);
         }
-        sources.push({ kind, ...s });
+        sources.push({ kind, ...s }, ...alongEntra);
     }
     // No agent source: the integrations scanner can still run on its own, so each of its products is offered here.
     if (sources.length === 0) {

@@ -437,7 +437,7 @@ function unregisteredIdentities(r: LocalResults): SafeHtml {
     const all = r.estate.unregisteredIdentities ?? [];
     const byId = new Map(r.agents.map((a) => [a.discoveredId, a]));
     const listed = capped(all, SECTION_MAX_ROWS, 'unregistered identities', 'in the order the results list them', RUN_FILE_NAMES.agents);
-    const meaning = html`<p>An unregistered automated identity is a principal that no register or inventory names, and that shows no sign of a model: it was not ${MODEL_SIGN_TEXT.FOUND_IN_CODE.slice('found '.length)}, ${MODEL_SIGN_TEXT.FOUND_IN_RUNTIME.slice('found '.length)} or ${MODEL_SIGN_TEXT.FOUND_ON_MCP_SERVER.slice('found '.length)}, and its report lists no tool and no model endpoint. A build workflow that holds a key, or a service account, looks like this.</p>
+    const meaning = html`<p>An unregistered automated identity is a principal that no register or inventory names, and that shows no sign of a model: it was not ${MODEL_SIGN_TEXT.FOUND_IN_CODE.slice('found '.length)}, ${MODEL_SIGN_TEXT.FOUND_IN_RUNTIME.slice('found '.length)} or ${MODEL_SIGN_TEXT.FOUND_ON_MCP_SERVER.slice('found '.length)}, no directory lists it as an agent, and its report lists no tool and no model endpoint. A build workflow that holds a key, or a service account, looks like this.</p>
 <p><strong>The scan cannot show that one of these runs no model.</strong> Each is a finding of medium severity, and none is held to the agent bar. If one is an agent, register it or add it to the inventory, and it is then scored as one. If it is not, it still needs an owner on record.</p>`;
     return html`<section id="identities" class="dup" aria-labelledby="identities-h">
 <h2 id="identities-h">Unregistered identities</h2>

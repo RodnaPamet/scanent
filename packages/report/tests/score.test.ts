@@ -373,7 +373,7 @@ describe('2. an agent that cannot be judged', () => {
 
     it('classifies every source kind, and only the register as reporting on other sources\' agents', () => {
         expect(Object.entries(CROSS_AGENT_VERDICT_SOURCE).filter(([, cross]) => cross).map(([kind]) => kind)).toEqual(['inflect-register']);
-        expect(Object.keys(CROSS_AGENT_VERDICT_SOURCE)).toHaveLength(9);
+        expect(Object.keys(CROSS_AGENT_VERDICT_SOURCE)).toHaveLength(11);
     });
 
     it('judges on listed sources alone: a kind it does not know is a caveat, and a source with no reason still counts', () => {

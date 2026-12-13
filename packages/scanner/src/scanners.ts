@@ -12,7 +12,7 @@
  * the same key and the same scan id. The agent scanner's report keeps its
  * contract and its file name, so nothing that reads it today changes.
  */
-import { HARNESS_CONTRACT_V4, SOURCE_KINDS_V3 } from '@rodnapamet/scanent-contract/harness-contract-rules';
+import { HARNESS_CONTRACT_V4, SOURCE_KINDS_V6 } from '@rodnapamet/scanent-contract/harness-contract-rules';
 import { INTEGRATIONS_CONTRACT_V1, INTEGRATIONS_SOURCE_KINDS, type IntegrationsSourceKind } from '@rodnapamet/scanent-contract/integrations-contract-rules';
 import { INTEGRATION_RUN_FILE_NAMES, RUN_FILE_NAMES } from '@scanent/report/render/files';
 
@@ -22,7 +22,7 @@ export const SCANNERS = ['agents', 'integrations'] as const;
 export type ScannerId = (typeof SCANNERS)[number];
 
 /** Every source kind a configuration may name, the agent scanner's first. */
-export const ALL_SOURCE_KINDS = [...SOURCE_KINDS_V3, ...INTEGRATIONS_SOURCE_KINDS] as const;
+export const ALL_SOURCE_KINDS = [...SOURCE_KINDS_V6, ...INTEGRATIONS_SOURCE_KINDS] as const;
 export type ScannerSourceKind = SourceKind | IntegrationsSourceKind;
 
 /** The scanner each source kind belongs to. A `Record`, so a kind added without one does not compile. */
@@ -36,6 +36,8 @@ export const SCANNER_OF_SOURCE: Readonly<Record<ScannerSourceKind, ScannerId>> =
     'inflect-register': 'agents',
     code: 'agents',
     'gcp-sa': 'agents',
+    agent365: 'agents',
+    'entra-agent-id': 'agents',
     'entra-integrations': 'integrations',
     'okta-integrations': 'integrations',
     'github-integrations': 'integrations',
@@ -60,7 +62,7 @@ export const SCANNER_TITLE: Readonly<Record<ScannerId, string>> = Object.freeze(
 });
 
 export function isAgentSourceKind(kind: string): kind is SourceKind {
-    return (SOURCE_KINDS_V3 as readonly string[]).includes(kind);
+    return (SOURCE_KINDS_V6 as readonly string[]).includes(kind);
 }
 
 export function isIntegrationsSourceKind(kind: string): kind is IntegrationsSourceKind {

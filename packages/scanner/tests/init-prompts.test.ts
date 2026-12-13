@@ -11,7 +11,7 @@ import { looksLikeSecret } from '@rodnapamet/scanent-contract/harness-contract';
 import { main, terminalPrompt } from '../src/cli';
 import { InitError, parseInitAnswers, type InitAnswers } from '../src/init/answers';
 import { planInit } from '../src/init/plan';
-import { collectAnswers, InitAborted, MAX_REFUSALS, SECRET_REFUSAL, type PromptIo } from '../src/init/prompts';
+import { collectAnswers, InitAborted, KIND_QUESTION, MAX_REFUSALS, SECRET_REFUSAL, type PromptIo } from '../src/init/prompts';
 import { looksLikeBareToken, looksLikeCredential } from '../src/init/secret-shapes';
 
 const GUID = '0d1e2c3b-0000-4000-8000-000000003686';
@@ -48,7 +48,7 @@ const KINDS = ['entra-sp', 'vault', 'okta-app', 'cicd', 'gcp-sa', 'runtime', 'mc
 const only = (kind: (typeof KINDS)[number], fields: string[]): string[] => ['acme-prod', ...KINDS.flatMap((k) => (k === kind ? ['y', ...fields] : ['n'])), '', '', '', 'n'];
 
 const CASES: [(typeof KINDS)[number], string[], InitAnswers['sources'][number]][] = [
-    ['entra-sp', [GUID, GUID, 'n'], { kind: 'entra-sp', directoryId: GUID, clientId: GUID }],
+    ['entra-sp', [GUID, GUID, 'n', 'n', 'n'], { kind: 'entra-sp', directoryId: GUID, clientId: GUID }],
     ['vault', ['https://acme-agents.vault.azure.net, https://acme-two.vault.azure.net', 'contoso.onmicrosoft.com', GUID], { kind: 'vault', vaultUrls: ['https://acme-agents.vault.azure.net', 'https://acme-two.vault.azure.net'], directoryTenantId: 'contoso.onmicrosoft.com', clientId: GUID }],
     ['okta-app', ['https://acme.okta.com', 'n'], { kind: 'okta-app', orgUrl: 'https://acme.okta.com' }],
     ['cicd', ['acme/payments-api,acme/web', 'n'], { kind: 'cicd', repositories: ['acme/payments-api', 'acme/web'] }],
@@ -111,7 +111,7 @@ describe('the prompts give the answers a file would', () => {
     });
 
     it('the integrations scanner is offered with Entra, and reads with the same application when asked to', async () => {
-        const same = await collectAnswers(script(only('entra-sp', [GUID, GUID, 'y', 'y', 'y'])).io);
+        const same = await collectAnswers(script(only('entra-sp', [GUID, GUID, 'y', 'y', 'y', 'n', 'n'])).io);
         expect(same.sources).toEqual([
             { kind: 'entra-sp', directoryId: GUID, clientId: GUID },
             { kind: 'entra-integrations', directoryId: GUID, clientId: GUID, clientSecretEnv: 'ENTRA_CLIENT_SECRET', readSignInActivity: true },
@@ -119,7 +119,7 @@ describe('the prompts give the answers a file would', () => {
         // One application, one secret: the template names the variable once.
         expect(planInit(same).credentialNames.filter((c) => c.name === 'ENTRA_CLIENT_SECRET')).toHaveLength(1);
         const other = '6a5b4c3d-0000-4000-8000-000000000001';
-        const apart = script(only('entra-sp', [GUID, GUID, 'y', 'n', other, 'n']));
+        const apart = script(only('entra-sp', [GUID, GUID, 'y', 'n', other, 'n', 'n', 'n']));
         const answers = await collectAnswers(apart.io);
         expect(answers.sources).toEqual([
             { kind: 'entra-sp', directoryId: GUID, clientId: GUID },
@@ -127,6 +127,25 @@ describe('the prompts give the answers a file would', () => {
         ]);
         expect(apart.said).toContain('The credential is not asked for here: it goes in ENTRA_INTEGRATIONS_CLIENT_SECRET.');
         expect(planInit(answers).config.sources.map((x) => x.kind)).toEqual(['entra-sp', 'entra-integrations']);
+    });
+
+    it('the two Agent 365 sources are offered with Entra, on the same directory, application and secret', async () => {
+        const s = script(only('entra-sp', [GUID, GUID, 'n', 'y', 'y']));
+        const answers = await collectAnswers(s.io);
+        expect(s.asked).toContain(`${KIND_QUESTION['entra-agent-id']} [y/N] `);
+        expect(s.asked).toContain(`${KIND_QUESTION.agent365} [y/N] `);
+        expect(answers.sources).toEqual([
+            { kind: 'entra-sp', directoryId: GUID, clientId: GUID },
+            { kind: 'entra-agent-id', directoryId: GUID, clientSecretEnv: 'ENTRA_CLIENT_SECRET', clientId: GUID },
+            { kind: 'agent365', directoryId: GUID, clientSecretEnv: 'ENTRA_CLIENT_SECRET', clientId: GUID },
+        ]);
+        const plan = planInit(answers);
+        expect(plan.config.sources.map((x) => x.kind)).toEqual(['entra-sp', 'entra-agent-id', 'agent365']);
+        // One application, one secret: named once in the template.
+        expect(plan.credentialNames.filter((c) => c.name === 'ENTRA_CLIENT_SECRET')).toHaveLength(1);
+        // Declined, neither is added.
+        const declined = await collectAnswers(script(only('entra-sp', [GUID, GUID, 'n', 'n', 'n'])).io);
+        expect(declined.sources.map((x) => x.kind)).toEqual(['entra-sp']);
     });
 
     it('the integrations scanner is offered with Okta, on the same org and token, and with GitHub Actions, for an organisation', async () => {
@@ -167,8 +186,8 @@ describe('a secret-shaped answer', () => {
     const UP_TO: [string, string[], string[]][] = [
         ['the estate name', [], ['acme-prod', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'y', 'app', '/estate/app', '', '', '', '', 'n']],
         ['a yes/no question', ['acme-prod'], ['n', 'n', 'n', 'n', 'n', 'n', 'n', 'y', 'app', '/estate/app', '', '', '', '', 'n']],
-        ['the Entra directory id', ['acme-prod', 'y'], [GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
-        ['the Entra client id', ['acme-prod', 'y', GUID], [GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
+        ['the Entra directory id', ['acme-prod', 'y'], [GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
+        ['the Entra client id', ['acme-prod', 'y', GUID], [GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['the vault URLs', ['acme-prod', 'n', 'y'], ['https://acme-agents.vault.azure.net', 'contoso.onmicrosoft.com', GUID, 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['the Okta org URL', ['acme-prod', 'n', 'n', 'y'], ['https://acme.okta.com', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['the repositories', ['acme-prod', 'n', 'n', 'n', 'y'], ['acme/web', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
@@ -259,7 +278,7 @@ describe('a secret-shaped answer', () => {
         it('a name that reads as one is not refused for being long, and neither is a GUID where a GUID is asked for', async () => {
             const long = 'acme-production-eu-west-1-cluster-22';
             expect(long.length).toBeGreaterThanOrEqual(32);
-            const s = script([long, 'y', GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'y', 'https://tenant.example.com', 'acme', 'agt_scanner_acme_production_eu_west_1', 'n']);
+            const s = script([long, 'y', GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'y', 'https://tenant.example.com', 'acme', 'agt_scanner_acme_production_eu_west_1', 'n']);
             const answers = await collectAnswers(s.io);
             expect(s.said).not.toContain(SECRET_REFUSAL);
             expect(answers.estate).toBe(long);
@@ -332,7 +351,7 @@ describe('an answer that breaks its field\'s rule', () => {
     it.each([
         ['an estate that is not a slug', [], 'Not A Slug', ['acme-prod', 'n', 'n', 'y', 'https://acme.okta.com', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['an Okta URL on another domain', ['acme-prod', 'n', 'n', 'y'], 'https://okta.evil.example', ['https://acme.okta.com', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
-        ['a directory id that is not a GUID', ['acme-prod', 'y'], 'contoso', [GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
+        ['a directory id that is not a GUID', ['acme-prod', 'y'], 'contoso', [GUID, GUID, 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['a vault URL off Azure', ['acme-prod', 'n', 'y'], 'https://vault.evil.example', ['https://a.vault.azure.net', 'contoso.onmicrosoft.com', GUID, 'n', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['a repository without an owner', ['acme-prod', 'n', 'n', 'n', 'y'], 'just-a-name', ['acme/web', 'n', 'n', 'n', 'n', 'n', '', '', '', 'n']],
         ['a LangSmith host on a private address', ['acme-prod', 'n', 'n', 'n', 'n', 'n', 'y'], 'https://10.0.0.5', ['eu', '', 'n', 'n', '', '', '', 'n']],

@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { HARNESS_CONTRACT_IDS, HARNESS_CONTRACT_V4 } from '@rodnapamet/scanent-contract/harness-contract-rules';
+import { HARNESS_CONTRACT_IDS, HARNESS_CONTRACT_V6 } from '@rodnapamet/scanent-contract/harness-contract-rules';
 import { RESULTS_SCHEMA } from '@scanent/report/results/types';
 
 import { HELP, main } from '../src/cli';
@@ -140,7 +140,7 @@ describe('the document', () => {
             doctor: async () => DOCTOR,
         });
         expect(config).not.toBeNull();
-        expect(config?.sources.map((s) => s.kind)).toEqual(['entra-sp', 'okta-app', 'vault', 'cicd', 'gcp-sa', 'runtime', 'mcp', 'code', 'inflect-register']);
+        expect(config?.sources.map((s) => s.kind)).toEqual(['entra-sp', 'okta-app', 'vault', 'cicd', 'gcp-sa', 'runtime', 'mcp', 'code', 'agent365', 'entra-agent-id', 'inflect-register']);
         const counts = Object.fromEntries((config?.sources ?? []).map((s) => [s.kind, s.counts]));
         expect(counts.mcp).toEqual({ servers: 2 });
         expect(counts.code).toEqual({ roots: 1 });
@@ -180,7 +180,7 @@ describe('the document', () => {
         expect(chosen.config?.credentials.map((c) => c.variable)).toContain('OUR_OWN_NAME');
         const included = await build({ includeIdentifiers: true });
         expect(included.config?.credentials.map((c) => c.variable)).toContain('MCP_TICKETS_TOKEN');
-        expect((config?.credentials ?? []).map((c) => c.usedBy)).toEqual(['signing-key', 'tenant', 'entra-sp', 'okta-app', 'vault', 'cicd', 'gcp-sa', 'runtime', 'mcp']);
+        expect((config?.credentials ?? []).map((c) => c.usedBy)).toEqual(['signing-key', 'tenant', 'entra-sp', 'okta-app', 'vault', 'cicd', 'gcp-sa', 'runtime', 'mcp', 'agent365', 'entra-agent-id']);
         // A host fixed by the product is named; one the estate names is a token.
         const hosts = (config?.sources ?? []).flatMap((s) => s.hosts);
         expect(hosts.filter((h) => h.named === 'fixed').map((h) => h.host)).toEqual(expect.arrayContaining(['graph.microsoft.com', 'api.github.com']));
@@ -231,9 +231,10 @@ describe('the last run', () => {
         expect(lastRun?.scan).toMatch(/^scan-[0-9a-f]{8}-20261112T090000Z$/);
         expect(lastRun?.asOf).toBe(new Date(NOW).toISOString());
         expect(lastRun?.scanner).toEqual({ version: SCANNER_VERSION, manifestHash: scannerManifestHash() });
-        // A scanner with one signing key writes `/4`; `/5` is the same body signed with both.
-        expect(lastRun?.contract).toBe(HARNESS_CONTRACT_V4);
-        expect(lastRun?.sources.map((s) => s.kind).sort()).toEqual(['cicd', 'code', 'entra-sp', 'gcp-sa', 'inflect-register', 'mcp', 'okta-app', 'runtime', 'vault']);
+        // A scanner with one signing key writes `/4`, or `/6` when an Agent 365 source is configured, as
+        // the estate's two are; `/5` and `/7` are the same bodies signed with both keys.
+        expect(lastRun?.contract).toBe(HARNESS_CONTRACT_V6);
+        expect(lastRun?.sources.map((s) => s.kind).sort()).toEqual(['agent365', 'cicd', 'code', 'entra-agent-id', 'entra-sp', 'gcp-sa', 'inflect-register', 'mcp', 'okta-app', 'runtime', 'vault']);
         for (const s of lastRun?.sources ?? []) {
             expect(['COMPLETE', 'INCOMPLETE']).toContain(s.status);
             expect(s.status === 'COMPLETE' ? s.reason : typeof s.reason).toBe(s.status === 'COMPLETE' ? null : 'string');

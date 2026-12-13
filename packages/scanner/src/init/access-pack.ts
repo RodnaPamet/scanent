@@ -60,14 +60,14 @@ export interface PackFile {
 export interface PendingValue {
     /** The index of the source in the answers. */
     readonly source: number;
-    readonly kind: 'entra-sp' | 'entra-integrations' | 'vault';
+    readonly kind: 'entra-sp' | 'entra-integrations' | 'agent365' | 'entra-agent-id' | 'vault';
     readonly field: 'clientId';
     /** The pack group whose grant creates it, and whose returned-values file carries it. */
     readonly group: string;
 }
 
 type AzureKind = PendingValue['kind'];
-const AZURE_KINDS: readonly AzureKind[] = ['entra-sp', 'entra-integrations', 'vault'];
+const AZURE_KINDS: readonly AzureKind[] = ['entra-sp', 'entra-agent-id', 'agent365', 'entra-integrations', 'vault'];
 
 /** One source as the grouping reads it: from the answers (draft) or the configuration. */
 export interface AzureSourceView {
@@ -199,7 +199,13 @@ function groupsOf(config: ScannerConfig, pending: readonly PendingValue[]): Grou
         const sources = az.sources.map((i) => config.sources[i]);
         const has = (kind: string) => sources.some((s) => s.kind === kind);
         const signIn = sources.some((s) => s.kind === 'entra-integrations' && s.readSignInActivity);
-        const roles = graphRolesFor({ entraSp: has('entra-sp'), entraIntegrations: has('entra-integrations'), signInActivity: signIn });
+        const roles = graphRolesFor({
+            entraSp: has('entra-sp'),
+            entraIntegrations: has('entra-integrations'),
+            signInActivity: signIn,
+            agent365: has('agent365'),
+            entraAgentIdentities: has('entra-agent-id'),
+        });
         const vaults = sources.flatMap((s) => (s.kind === 'vault' ? s.vaultUrls.map(vaultName) : []));
         const directoryId = GUID.test(az.directory) ? az.directory : null;
         const input = { estate, prefix: az.prefix, directoryId, graphRoles: roles, vaults };
