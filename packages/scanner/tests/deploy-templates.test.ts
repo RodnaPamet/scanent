@@ -119,7 +119,7 @@ describe('deploy/examples', () => {
 
     it('covers every source a person can choose in the everything example, and no tenant in any', () => {
         const kinds = (name: string) => parseScannerConfig(JSON.parse(read(`${dir}/${name}.json`))).sources.map((s) => s.kind);
-        expect(kinds('everything').sort()).toEqual(['cicd', 'code', 'entra-integrations', 'entra-sp', 'gcp-sa', 'github-integrations', 'mcp', 'okta-app', 'okta-integrations', 'runtime', 'vault']);
+        expect(kinds('everything').sort()).toEqual(['agent365', 'cicd', 'code', 'entra-agent-id', 'entra-integrations', 'entra-sp', 'gcp-sa', 'github-integrations', 'mcp', 'okta-app', 'okta-integrations', 'runtime', 'vault']);
         expect(kinds('code-only')).toEqual(['code']);
         // Both scanners on one directory with one application: one secret, named once in the template.
         // All three integrations readers, each beside the agent source of the same product; Entra and Okta share a credential with it.
@@ -395,7 +395,7 @@ describe('the chart, without rendering it', () => {
         const readme = read(`${CHART}/README.md`);
         const block = readme.slice(readme.indexOf('<!-- hosts:begin -->') + '<!-- hosts:begin -->'.length, readme.indexOf('<!-- hosts:end -->'));
         expect(block.trim().split('\n')).toEqual(expected);
-        expect(expected.length).toBe(2 + 11);
+        expect(expected.length).toBe(2 + 13);
     });
 
     it('says, in the README and the notes, what a NetworkPolicy does not give', () => {
@@ -1515,7 +1515,7 @@ done
         const quick = read('docs/quick-start.md');
         // A variable given as a prefix of one command is gone for the next: `docker compose logs` then cannot read the file.
         expect(quick).not.toMatch(/^SCANENT_VERSION=\S+ .*docker compose/m);
-        expect(quick).toContain('export SCANENT_VERSION=0.28.0 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"\ndocker compose up -d\ndocker compose logs');
+        expect(quick).toContain('export SCANENT_VERSION=0.29.0 SCANENT_UID="$(id -u)" SCANENT_GID="$(id -g)"\ndocker compose up -d\ndocker compose logs');
         expect(read('docs/deployment.md')).not.toMatch(/^SCANENT_VERSION=\S+ docker compose/m);
         // Step 6 says a code source needs its roots mounted, and what a read estate looks like in the log.
         expect(quick).toMatch(/add each\s+root under the service's `volumes:`/);

@@ -303,7 +303,7 @@ describe('docs/security-pack/assurance-status.md', () => {
             .readdirSync(path.join(REPO, 'packages/scanner/tests/fixtures/compat'), { withFileTypes: true })
             .filter((e) => e.isDirectory())
             .map((e) => e.name);
-        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1', '0.21.0', '0.22.0', '0.23.0', '0.24.0', '0.24.1', '0.25.0', '0.26.0', '0.27.0', '0.28.0']);
+        expect(compat.sort()).toEqual(['0.12.0', '0.13.0', '0.15.0', '0.17.0', '0.18.0', '0.18.1', '0.19.0', '0.20.0', '0.20.1', '0.21.0', '0.22.0', '0.23.0', '0.24.0', '0.24.1', '0.25.0', '0.26.0', '0.27.0', '0.28.0', '0.29.0']);
         // The first is named for a version that was never released: the page says which commit made it. The second is the first release's.
         expect(text).toContain('Files written by an earlier commit of the code');
         expect(text).toContain('the earlier unreleased version 0.12.0');
@@ -328,7 +328,7 @@ describe('docs/security-pack/assurance-status.md', () => {
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.25.0` was made from the commit that raises the version to 0.25.0');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.26.0` was made from the commit that raises the version to 0.26.0');
         expect(read('packages/scanner/tests/fixtures/compat/README.md')).toContain('`0.28.0` was made from the commit that raises the version to 0.28.0');
-        expect(text).toContain('a seventeenth, `0.27.0`,\n  the same for 0.27.0, and an eighteenth, `0.28.0`, the same for 0.28.0');
+        expect(text).toContain('an eighteenth, `0.28.0`, the same for 0.28.0,\n  and a nineteenth, `0.29.0`, the same for 0.29.0');
     });
 
     it('names the CI jobs as the workflow names them', () => {

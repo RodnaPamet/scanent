@@ -15,7 +15,7 @@ For the estate **acme-prod**. scanent reads, and never changes anything. This as
 
 ### What to create
 
-- On a new app registration, scanent-acme-prod: the Microsoft Graph application permissions Application.Read.All, Directory.Read.All, AuditLog.Read.All, with admin consent; Key Vault Reader on acme-agents (on an access-policy vault: List on secrets and on certificates only).
+- On a new app registration, scanent-acme-prod: the Microsoft Graph application permissions Application.Read.All, Directory.Read.All, AuditLog.Read.All, AgentIdentity.Read.All, CopilotPackages.Read.All, with admin consent; Key Vault Reader on acme-agents (on an access-policy vault: List on secrets and on certificates only).
 - One client secret for it.
 - The same secret serves `ENTRA_CLIENT_SECRET`, `ENTRA_INTEGRATIONS_CLIENT_SECRET`, `AZURE_CLIENT_SECRET`: put it in each.
 
@@ -50,6 +50,54 @@ In PowerShell: `pwsh ./azure-grant.ps1`, then `-Apply -SecretOut ./scanent-secre
 
 - Any ReadWrite permission
 - Directory.* permissions, unless the same application also reads for `entra-integrations`, which needs Directory.Read.All
+- Any delegated permission
+- Any directory role
+
+**The credential goes in:** `ENTRA_CLIENT_SECRET` in the scanner's `scanent.env`. Hand it to whoever holds the scanner's credentials; do not send it by e-mail.
+
+### Microsoft Entra agent identities
+
+**Grant.** Microsoft Graph application permission AgentIdentity.Read.All, with admin consent.
+
+**By hand.**
+
+1. Entra admin centre: App registrations: the application `entra-sp` reads with, or a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application permissions, AgentIdentity.Read.All.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none yet.
+
+**What this does not show.**
+
+- Graph serves agent identities on its beta endpoint only, which Microsoft may change. The read is held to the listing's shape, and a changed answer is reported as an incomplete source, never as no agent identities.
+
+**Do not grant.**
+
+- AgentIdentity.ReadWrite.All
+- Any ReadWrite permission
+- Any delegated permission
+- Any directory role
+
+**The credential goes in:** `ENTRA_CLIENT_SECRET` in the scanner's `scanent.env`. Hand it to whoever holds the scanner's credentials; do not send it by e-mail.
+
+### Microsoft Agent 365 (the agents its catalogue lists)
+
+**Grant.** Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence.
+
+**By hand.**
+
+1. Entra admin centre: App registrations: the application `entra-sp` reads with, or a new registration.
+2. API permissions: Add a permission, Microsoft Graph, Application permissions, CopilotPackages.Read.All.
+3. Grant admin consent.
+4. Certificates and secrets: New client secret, if the application has none yet.
+
+**What this does not show.**
+
+- Without a Microsoft Agent 365 licence, Graph refuses the read, and the source is reported incomplete. The `entra-agent-id` source is read on its own, so agent identities are still read in full.
+
+**Do not grant.**
+
+- CopilotPackages.ReadWrite.All
+- Any ReadWrite permission
 - Any delegated permission
 - Any directory role
 
