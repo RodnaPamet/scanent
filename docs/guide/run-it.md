@@ -412,6 +412,8 @@ From 0.25.0 each release carries `scanent-<version>-windows-x64.zip`: Node.js
 for Windows, the scanner, and a launcher, `scanent.cmd`. Nothing is installed
 and no administrator is needed. It runs on 64-bit Windows 10 or later, or
 Windows Server 2016 or later, in Windows PowerShell, which every Windows has.
+From 0.30.0 the zip also holds this guide, in its `guide` folder, so it is the
+one file to send to a Windows server.
 
 1. **Download and check it.** Download the zip and its `.sha256`,
    `.sigstore.json` and `.provenance.jsonl` from the release, and check them
