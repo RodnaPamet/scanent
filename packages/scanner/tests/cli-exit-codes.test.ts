@@ -31,12 +31,26 @@ const ENV = { SCANNER_SIGNING_KEY: PEM, INFLECT_INGEST_KEY: 'ingest-key-for-test
 let dir: string;
 let out: string[];
 let err: string[];
+/**
+ * A stand-in for a stream's write that keeps the text and, as a real stream
+ * does, calls the write's callback: the command line exits only once its
+ * streams have called back (`src/exit.ts`).
+ */
+function capture(sink: string[]) {
+    return ((chunk: unknown, encodingOrCb?: unknown, cb?: unknown) => {
+        sink.push(String(chunk));
+        const done = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+        if (typeof done === 'function') (done as () => void)();
+        return true;
+    }) as typeof process.stdout.write;
+}
+
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'scanent-exit-'));
     out = [];
     err = [];
-    jest.spyOn(process.stdout, 'write').mockImplementation((chunk) => (out.push(String(chunk)), true));
-    jest.spyOn(process.stderr, 'write').mockImplementation((chunk) => (err.push(String(chunk)), true));
+    jest.spyOn(process.stdout, 'write').mockImplementation(capture(out));
+    jest.spyOn(process.stderr, 'write').mockImplementation(capture(err));
 });
 afterEach(() => {
     jest.restoreAllMocks();
