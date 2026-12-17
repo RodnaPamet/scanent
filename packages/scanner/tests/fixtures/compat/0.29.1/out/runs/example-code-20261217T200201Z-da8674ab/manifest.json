@@ -1,0 +1,51 @@
+{
+  "files": [
+    {
+      "bytes": 1138,
+      "name": "report.signed.json",
+      "sha256": "06a81c2ee4be73eda6212747649dc5290cf4f385b182a7b986f4f23d6b846146"
+    },
+    {
+      "bytes": 14764,
+      "name": "results.json",
+      "sha256": "b362c4b2b673deba27df2f51eafd21ff056dd8bc079b3981a3326caad15a49bc"
+    },
+    {
+      "bytes": 1659,
+      "name": "agents.csv",
+      "sha256": "f8649aa12343cbde769b072efd3ba92b2ac3bd8badb7048e10cf40023d187300"
+    },
+    {
+      "bytes": 1556,
+      "name": "findings.csv",
+      "sha256": "cff48b0bb098e36152e16cbf2bddeec422d0c933ccc8d7bd0d41a7b2729ad607"
+    },
+    {
+      "bytes": 54,
+      "name": "inventory-starter.csv",
+      "sha256": "b0420e6b64225767012a340c68a70428217dc73334a4b269d0418624ed300b39"
+    },
+    {
+      "bytes": 106019,
+      "name": "summary.html",
+      "sha256": "96e64340b7d5762f725eacf38b8427003fd0717fb8b3bac136cd2f7619b5b2fb"
+    },
+    {
+      "bytes": 18668,
+      "name": "report.pdf",
+      "sha256": "66ad91e0e349d684b8017d5a1faacc91ef243f3aa5918b0b779ae6bdd892eb4c"
+    },
+    {
+      "bytes": 753,
+      "name": "report.agent-rules.signed.json",
+      "sha256": "3f228e4aacb85829cb0ca72434a5cf63dac78aa5d9d77d4fffd80d88f6a1ce7f"
+    },
+    {
+      "bytes": 92,
+      "name": "agent-rule-findings.csv",
+      "sha256": "15fca80a19b3a4a93594b5399dd84a20c815a69d71d094163f1733b3297ef22c"
+    }
+  ],
+  "manifest": "scanent-run/1",
+  "scanId": "example-code-20261217T200201Z-da8674ab"
+}
