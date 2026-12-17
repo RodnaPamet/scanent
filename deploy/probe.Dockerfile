@@ -21,7 +21,7 @@
 # packages/scanner/tests/image.test.ts holds the two to each other.
 
 # ─── Stage 1: compile, then assemble the runtime tree in /out ───
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /src
 
 # The root lockfile names four workspaces, so `npm ci` needs each manifest. Only
@@ -62,7 +62,7 @@ RUN mkdir -p /out/node_modules/@rodnapamet/scanent-contract /out/packages/probe 
 # ─── Stage 2: the runtime ───
 # The read-only image's distroless base: the Node binary, its C library, the CA
 # bundle and a time-zone database. No shell and no package manager.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 
 ENV PATH=/nodejs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

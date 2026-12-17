@@ -25,7 +25,7 @@
 # the bytes CI scanned. Dependabot proposes the digest's updates.
 
 # ─── Stage 1: compile, then cut node_modules down to production ───
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /src
 
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -81,7 +81,7 @@ RUN --mount=type=secret,id=ca,required=false \
 # nothing to remove and nothing to start besides `node`. The same Node major as
 # the build stage; only compiled JavaScript crosses between the two, so the
 # C library of each stage is its own affair.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:205ca5a5517c7c6177471aa27774daa918e87e291796688877eded3b01e3f8b6 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 
 # The base keeps `node` at /nodejs/bin, off the default path. The Compose
 # overlay and the chart start the egress proxy as `node <file>`, and so does
