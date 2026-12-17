@@ -66,6 +66,7 @@ import { runOnSchedule } from './schedule';
 import { resolveSecretEnv, SecretFileError } from './secrets';
 import type { ScannerSourceKind } from './scanners';
 import { buildSupportBundle, renderSupportBundle } from './support-bundle';
+import { exitAfterFlush } from './exit';
 
 /** The value of `--name <value>` or `--name=<value>`; null when the flag is absent or has no value. */
 /**
@@ -1008,11 +1009,12 @@ export function run(): void {
     for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130]] as const) {
         process.once(signal, () => process.exit(code));
     }
+    const io = { stdout: process.stdout, stderr: process.stderr, exit: (code: number) => process.exit(code) };
     main(process.argv.slice(2), process.env).then(
-        (code) => process.exit(code),
+        (code) => exitAfterFlush(code, io),
         (err: unknown) => {
             jsonLineLog().error('scanner stopped', { error: err instanceof Error ? err.message : 'unknown' });
-            process.exit(exitCodeForError(err));
+            exitAfterFlush(exitCodeForError(err), io);
         },
     );
 }
