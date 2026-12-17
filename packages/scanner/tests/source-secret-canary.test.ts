@@ -256,7 +256,9 @@ describe('a canary in every string of every response, one at a time', () => {
         expect(dropped).toBeGreaterThan(100);
         expect(refused).toBeGreaterThan(0);
         for (const message of refusedMembers) expect(message).toMatch(/^the scanner refused to sign its report: /);
-    }, 600_000);
+        // Under SCANENT_LONG=1 every leaf runs with every shape: the long budget, not ten minutes. #139's two sources
+        // took that run to 532 s on 2026-12-13 and past 600 s on a slower runner on 2026-12-17.
+    }, LONG ? TEST_TIMEOUT_MS : 600_000);
 });
 
 describe('a canary in what a response is wrapped in', () => {
