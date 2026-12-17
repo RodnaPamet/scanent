@@ -8,7 +8,7 @@
  * few files.
  */
 import { spawnSync } from 'child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { gunzipSync, gzipSync } from 'zlib';
 import path from 'path';
@@ -37,6 +37,7 @@ interface Entry {
     readonly executable?: boolean;
 }
 interface Build {
+    guidePages(): string[];
     readNodePin(file?: string): Pin;
     readZipEntry(zip: Buffer, name: string): Buffer;
     readTarGzEntries(tgz: Buffer, names: readonly string[]): Map<string, Buffer>;
@@ -198,6 +199,7 @@ describe('the zip\'s tree', () => {
             'app/packages/scanner/dist/index.js',
             'app/packages/scanner/node_modules/js-yaml/index.js',
             'app/packages/scanner/package.json',
+            ...build.guidePages().map((f) => `guide/${f}`),
             'node/LICENSE',
             'node/node.exe',
             'scanent.cmd',
@@ -219,6 +221,25 @@ describe('the zip\'s tree', () => {
         expect(readme).toContain('scanent 9.8.7 for Windows');
         expect(readme).toContain('Node.js 24.9.9');
         expect(readme).not.toMatch(/@[A-Z_]+@/);
+    });
+
+    it('carries the client guide, every page of docs/guide/, with CRLF and otherwise as written', () => {
+        const { prefix, entries } = win({ version: '9.8.7', stage, nodeZipBuf, pin });
+        const pages = readdirSync(path.join(REPO, 'docs', 'guide')).filter((f) => f.endsWith('.md')).sort();
+        expect(pages).toEqual(expect.arrayContaining(['README.md', 'run-it.md', 'what-it-reads.md']));
+        expect(build.guidePages()).toEqual(pages);
+        for (const f of pages) {
+            const text = entries.find((e) => e.name === `${prefix}/guide/${f}`)?.content.toString('utf8');
+            expect(text).toBe(read(`docs/guide/${f}`).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'));
+        }
+        const readme = entries.find((e) => e.name === `${prefix}/README.txt`)?.content.toString('utf8') ?? '';
+        for (const f of ['README.md', 'run-it.md', 'what-it-reads.md']) expect(readme).toContain(`guide\\${f}`);
+        expect(readme).toContain('init --draft');
+    });
+
+    it('carries no guide in the Linux and macOS zips', () => {
+        const { entries } = build.zipEntries({ platform: 'linux-x64', version: '9.8.7', stage, nodeArchiveBuf: nodeTarBuf('node-v24.9.9-linux-x64'), pin });
+        expect(entries.some((e) => e.name.includes('/guide/'))).toBe(false);
     });
 
     it('gives the same bytes twice', () => {

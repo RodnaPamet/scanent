@@ -14,6 +14,9 @@
 // WHAT GOES IN, under scanent-<version>-<p>/:
 //   Windows: scanent.cmd, scanent.ps1, README.txt   deploy/windows/, with CRLF line ends
 //            node/node.exe, node/LICENSE            from Node's official win-x64 zip
+//            guide/*.md                             docs/guide/, the client guide, with CRLF
+//                                                   line ends: the zip is the one thing sent to a
+//                                                   Windows server, so its instructions travel in it
 //   Linux, macOS: scanent (mode 0755), README.txt   deploy/unix/, with LF line ends
 //            node/bin/node (0755), node/LICENSE     from Node's official tarball
 //   every platform:
@@ -62,13 +65,19 @@ const MANIFESTS = ['package.json', 'package-lock.json', ...['contract', 'report'
  * launcher and Node marked executable.
  */
 const PLATFORMS = {
-    'windows-x64': { archive: 'zip', node: 'win-x64', binary: 'node.exe', into: 'node/node.exe', launchers: 'windows', files: ['scanent.cmd', 'scanent.ps1', 'README.txt'], crlf: true, executable: [] },
+    'windows-x64': { archive: 'zip', node: 'win-x64', binary: 'node.exe', into: 'node/node.exe', launchers: 'windows', files: ['scanent.cmd', 'scanent.ps1', 'README.txt'], crlf: true, executable: [], guide: true },
     'linux-x64': { archive: 'tar.gz', node: 'linux-x64', binary: 'bin/node', into: 'node/bin/node', launchers: 'unix', files: ['scanent', 'README.txt'], crlf: false, executable: ['scanent'] },
     'linux-arm64': { archive: 'tar.gz', node: 'linux-arm64', binary: 'bin/node', into: 'node/bin/node', launchers: 'unix', files: ['scanent', 'README.txt'], crlf: false, executable: ['scanent'] },
     'darwin-arm64': { archive: 'tar.gz', node: 'darwin-arm64', binary: 'bin/node', into: 'node/bin/node', launchers: 'unix', files: ['scanent', 'README.txt'], crlf: false, executable: ['scanent'] },
 };
 /** The platforms' names as the zips, CI and the release spell them. */
 const PLATFORM_NAMES = Object.keys(PLATFORMS);
+/** The client guide's pages, read from docs/guide/ so a new page travels without an edit here. */
+function guidePages(dir = path.join(ROOT, 'docs', 'guide')) {
+    const pages = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
+    if (!pages.includes('README.md') || !pages.includes('run-it.md')) throw new BuildError('docs/guide/ has no README.md or run-it.md');
+    return pages;
+}
 /** The readme's platform words. */
 const PLATFORM_LABEL = { 'windows-x64': 'Windows (x64)', 'linux-x64': 'Linux (x64)', 'linux-arm64': 'Linux (arm64)', 'darwin-arm64': 'macOS (Apple silicon)' };
 /** The modules the Dockerfile requires from each package before it ships the tree. */
@@ -341,6 +350,9 @@ function zipEntries({ platform, version, stage, nodeArchiveBuf, pin }) {
         const content = spec.crlf ? crlf(Buffer.from(text, 'utf8')) : lf(Buffer.from(text, 'utf8'));
         entries.push({ name: `${prefix}/${f}`, content, ...(spec.executable.includes(f) ? { executable: true } : {}) });
     }
+    if (spec.guide === true) {
+        for (const f of guidePages()) entries.push({ name: `${prefix}/guide/${f}`, content: crlf(fs.readFileSync(path.join(ROOT, 'docs', 'guide', f))) });
+    }
     const node = nodeFiles(platform, nodeArchiveBuf, pin.version);
     entries.push({ name: `${prefix}/${spec.into}`, content: node.binary, ...(spec.crlf ? {} : { executable: true }) });
     entries.push({ name: `${prefix}/node/LICENSE`, content: node.license });
@@ -395,4 +407,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { notAscii, readNodePin, readZipEntry, readTarGzEntries, zipEntries, appEntries, filesUnder, nodeArchiveName, PLATFORMS, PLATFORM_NAMES, BuildError };
+module.exports = { guidePages, notAscii, readNodePin, readZipEntry, readTarGzEntries, zipEntries, appEntries, filesUnder, nodeArchiveName, PLATFORMS, PLATFORM_NAMES, BuildError };
