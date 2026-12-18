@@ -1,0 +1,145 @@
+{
+  "doctor": "scanent-doctor/1",
+  "estate": "example-code",
+  "at": "2026-12-17T23:28:32.452Z",
+  "scanner": {
+    "version": "0.29.2",
+    "manifestHash": "sha256:d2d7845bca890e36b92b0b8611cac9dc37532db32c96fe8b52baa51d2076d864"
+  },
+  "ready": false,
+  "counts": {
+    "PASS": 8,
+    "WARN": 1,
+    "FAIL": 0,
+    "SKIPPED": 9
+  },
+  "exitCode": 3,
+  "scanners": [
+    {
+      "scanner": "agents",
+      "scopes": [
+        "code"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "scope": "local",
+      "id": "config.valid",
+      "status": "PASS",
+      "detail": "1 source"
+    },
+    {
+      "scope": "local",
+      "id": "config.mode",
+      "status": "PASS",
+      "detail": "not writable by group or others"
+    },
+    {
+      "scope": "local",
+      "id": "signing-key",
+      "status": "PASS",
+      "detail": "ed25519 385dcb58fc7ffc6926c184231cb61b1e554ce7808458d9576dbf4482d65b7958, fingerprint b2a9fb63484e0169b58255f5888743a57e264321b95317c991f63b4570c57ffc"
+    },
+    {
+      "scope": "local",
+      "id": "secret-files",
+      "status": "PASS",
+      "detail": "1 credential read from a file"
+    },
+    {
+      "scope": "local",
+      "id": "output.dir",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "no file output is in effect"
+    },
+    {
+      "scope": "local",
+      "id": "inventory",
+      "status": "PASS",
+      "detail": "2 rows"
+    },
+    {
+      "scope": "local",
+      "id": "tls.verification",
+      "status": "PASS",
+      "detail": "certificate verification is on"
+    },
+    {
+      "scope": "local",
+      "id": "tls.extra-ca",
+      "status": "PASS",
+      "detail": "121 certificates added to the trusted authorities"
+    },
+    {
+      "scope": "local",
+      "id": "proxy",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the configuration reaches no host, so no request would use a proxy"
+    },
+    {
+      "scope": "local",
+      "id": "proxy.customer-hosts",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "no proxy is in effect"
+    },
+    {
+      "scope": "local",
+      "id": "clock",
+      "status": "SKIPPED",
+      "cause": "NOT_OBSERVABLE",
+      "detail": "no response carried a Date header to compare with; check this machine is time-synchronised"
+    },
+    {
+      "scope": "local",
+      "id": "egress",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the configuration has no egress block"
+    },
+    {
+      "scope": "code",
+      "id": "credential.present",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the code source reads local files"
+    },
+    {
+      "scope": "code",
+      "id": "host.resolves",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the code source reads local files"
+    },
+    {
+      "scope": "code",
+      "id": "reachable",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the code source reads local files"
+    },
+    {
+      "scope": "code",
+      "id": "authenticated",
+      "status": "SKIPPED",
+      "cause": "NOT_APPLICABLE",
+      "detail": "the code source reads local files"
+    },
+    {
+      "scope": "code",
+      "id": "read.permitted",
+      "status": "PASS",
+      "detail": "1 root listed"
+    },
+    {
+      "scope": "code",
+      "id": "write.absent",
+      "status": "WARN",
+      "detail": "writable by the scanner: example",
+      "fix": "Mount each root read-only."
+    }
+  ]
+}

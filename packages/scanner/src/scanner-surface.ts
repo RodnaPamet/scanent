@@ -125,6 +125,9 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * 0.29.1: the Windows zip carries the client guide, and the image runs
  * Node 24.24.0. No request was added and no report changed; the version
  * names the image, so the hash moved.
+ * 0.29.2: a report printed to a pipe is no longer cut at 64 KiB (the
+ * command line exits once stdout and stderr have flushed). No request was
+ * added and no report changed; the version names the image, so the hash moved.
  * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
  * from what each source already read saying what the agent presumably does,
  * and the inventory reads that column and ignores it. No request was added,
@@ -135,7 +138,7 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * grant and removal scripts for an administrator to run. No request was
  * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.29.1';
+export const SCANNER_VERSION = '0.29.2';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';

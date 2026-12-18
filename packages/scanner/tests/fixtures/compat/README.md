@@ -164,5 +164,13 @@ the manifest hash in them moved. The release puts the client guide in the
 Windows zip and moves the image to Node 24.24.0. Its doctor report is
 0.29.0's, with the version, the manifest hash and the key moved.
 
+`0.29.2` was made from the commit that raises the version to 0.29.2, with an
+Ed25519 key alone, as 0.29.1's was. Nothing the scanner reads or writes
+changed from 0.29.1: its run has the same ten files, and only the version and
+the manifest hash in them moved. The release makes the command line exit only
+once stdout and stderr have flushed, so a report printed to a pipe is no longer
+cut at 64 KiB. Its doctor report is 0.29.1's, with the version, the manifest
+hash and the key moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).
