@@ -18,7 +18,7 @@
  */
 import { accessSync, lstatSync, readFileSync, statSync } from 'fs';
 
-import { ConfigError, inflectPosts, parseScannerConfig, sourceCredentialEnv, type ScannerConfig, type SourceConfig } from '../config';
+import { ConfigError, inflectPosts, isOpenShellSource, parseScannerConfig, sourceCredentialEnv, type ScannerConfig, type SourceConfig } from '../config';
 import { addressCheckedByProxy, assertResolvesReachable, customerHostCheckFor, parsePrivateCidrAllowlist, resolveWithDns, type PrivateCidrAllowlist, type ResolveHost } from '../customer-host';
 import type { EgressProbe } from '../egress-proof';
 import { hostsFor } from '../hosts';
@@ -121,6 +121,15 @@ function targetsOf(config: ScannerConfig, sources: readonly SourceConfig[]): Tar
                 kind: s.kind,
                 credential: config.inflect?.apiKeyEnv ?? null,
                 hosts: all.filter((e) => e.source === s.kind).map((e) => ({ host: e.host, guard: null })),
+            });
+        } else if (isOpenShellSource(s)) {
+            // Its credential is three files, which the source's own read checks.
+            const guard = parsePrivateCidrAllowlist(s.egressPrivateCidrAllowlist) ?? [];
+            out.push({
+                scope: s.kind,
+                kind: s.kind,
+                credential: null,
+                hosts: all.filter((e) => e.source === s.kind).map((e) => ({ host: e.host, guard })),
             });
         } else {
             const guard =

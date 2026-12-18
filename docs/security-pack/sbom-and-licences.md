@@ -25,8 +25,10 @@ table is updated in the same change as any dependency.
 | `fflate` | 0.8.4 | MIT | Part of `pdfkit`'s tree (`report.pdf`): compresses the PDF's streams |
 | `fontkit` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): font handling; scanent uses only the standard fonts, which embed nothing |
 | `linebreak` | 2.2.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): where a line of text may break |
+| `long` | 5.3.2 | Apache-2.0 | Part of `protobufjs`'s tree: 64-bit integers in the OpenShell gateway's messages |
 | `pdfkit` | 0.21.0 | MIT | Writes `report.pdf`, in the scanner's own process. See "The PDF library" below |
 | `png-js` | 3.0.0 | MIT | Part of `pdfkit`'s tree (`report.pdf`): reads PNG images, which scanent does not embed |
+| `protobufjs` | 8.8.1 | BSD-3-Clause | Encodes and decodes the OpenShell gateway's gRPC messages, from the gateway's own `.proto` files kept in `packages/scanner/proto/`. The transport is Node's own `http2`. See "The gRPC library" below |
 | `restructure` | 3.0.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
 | `typescript` | 5.9.3 | Apache-2.0 | Its parser reads JavaScript and TypeScript source as text, for the `code` source. Nothing is compiled or run at run time |
 | `unicode-properties` | 2.0.2 | MIT | Part of `pdfkit`'s tree (`report.pdf`): a dependency of `fontkit` |
@@ -39,11 +41,23 @@ table is updated in the same change as any dependency.
 | `js-yaml` | 5.5.1 | MIT | Reads GitHub Actions workflow files, which are YAML |
 <!-- /deps:production -->
 
-Sixteen third-party packages: the four the scanner has always carried, and
-`pdfkit` with the eleven it brings, which write `report.pdf`. Each is
+Eighteen third-party packages: the four the scanner has always carried,
+`pdfkit` with the eleven it brings, which write `report.pdf`, and
+`protobufjs` with the one it brings, which read the OpenShell gateway. Each is
 pinned to an exact version with an integrity hash in the lockfile.
 Development dependencies (the test runner, the linter, type definitions) are
 not in the image and are not listed here.
+
+### The gRPC library
+
+The OpenShell gateway speaks gRPC. scanent sends its five read calls over
+Node's own `http2` module, with TLS and the client certificate from files,
+and uses **protobufjs** 8.8.1 only to encode the requests and decode the
+answers. It was chosen over `@grpc/grpc-js` (owner decision, 2026-12-18) for
+what it brings: one package (`long`) where `@grpc/grpc-js` brings its own
+loader and a dozen more, and no transport of its own, so the connection, the
+proxy, the deadline and the byte cap are scanent's code, as they are for
+every other source. Neither is a native module.
 
 ### The PDF library
 

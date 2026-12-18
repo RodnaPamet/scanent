@@ -357,6 +357,33 @@ export const INFLECT_AGENT_RULES_ACCESS: AccessEntry = Object.freeze({
     hostsNote: "the tenant's host",
 });
 
+/**
+ * The `runtime` source when its product is OpenShell. One kind, two products:
+ * the configuration names one of them, and its table is this one or
+ * `ACCESS_GUIDE.runtime` accordingly.
+ */
+export const OPENSHELL_ACCESS: AccessEntry = Object.freeze({
+    kind: 'runtime',
+    title: 'NVIDIA OpenShell (the gateway\'s sandboxes)',
+    grant: 'A client certificate the gateway\'s CA signs, with OU=openshell-user',
+    where: [
+        'On the machine the scanner runs on, make the key and a signing request; the key never leaves that machine: openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout openshell-client.key -out openshell-client.csr -subj "/CN=<a name for the scanner>/OU=openshell-user"',
+        'Keep the key readable by the scanner\'s user alone: chmod 0400 openshell-client.key.',
+        'Send only the signing request to the gateway\'s administrator, who signs it with the gateway\'s client CA and returns the certificate, with the CA certificate.',
+        'Name the three files in the configuration: keyFile, certFile, caFile.',
+    ],
+    reads: [
+        'The sandboxes in the workspaces the certificate may read: each one\'s policy reduced to a digest and the facts a verdict needs, and whether the runtime has loaded it',
+        'Each sandbox\'s attached providers, by name only, when readProviders is set',
+    ],
+    notNeeded: ['OU=operator, which can read credential values', 'Any change at the gateway: the scanner creates, runs and changes nothing'],
+    limits: [
+        'An openshell-user certificate carries no scopes, and its role may also write. The scanner\'s own request list (five read calls) is the only limit on what it sends.',
+    ],
+    credential: '(three files: keyFile, certFile, caFile)',
+    hostsNote: 'the gateway you configure, on its own port',
+});
+
 /** The variable an operator sets for an entry's credential: its name, or the `_FILE` form for a credential that is a file. */
 export function credentialVariable(entry: AccessEntry): string {
     return entry.asFile === true ? `${entry.credential}_FILE` : entry.credential;
@@ -370,8 +397,9 @@ export function accessTablesFor(config: ScannerConfig): AccessTable[] {
     const kinds = new Set<ScannerSourceKind>(config.sources.map((s) => s.kind));
     // The agent report's ingest uses the same key as the register read.
     if (config.inflect?.apiKeyEnv !== undefined) kinds.add('inflect-register');
+    const openShell = config.sources.some((x) => x.kind === 'runtime' && x.product === 'openshell');
     const tables: AccessTable[] = GUIDE_ORDER.filter((k) => kinds.has(k)).map((kind) => ({
-        ...ACCESS_GUIDE[kind],
+        ...(kind === 'runtime' && openShell ? OPENSHELL_ACCESS : ACCESS_GUIDE[kind]),
         hosts: egressAllowEntries(entries.filter((e) => e.source === kind || (kind === 'inflect-register' && e.source === 'inflect' && e.scanner === 'agents'))),
     }));
     // The agent-rules report's own key, after the agent scanner's sources, when this configuration posts that report.
@@ -420,17 +448,19 @@ export function renderAccessMarkdown(): string {
         'The sources are grouped by the scanner that reads them. One configuration may hold sources of',
         'both; a product read by both (Microsoft Entra ID) is two sources, which may use one application.',
         '',
-        '| Scanner | Source | Grant | Credential | Hosts (port 443) |',
+        '| Scanner | Source | Grant | Credential | Hosts (port 443 unless named) |',
         '|---|---|---|---|---|',
-        ...GUIDE_ORDER.map((k) => {
-            const e = ACCESS_GUIDE[k];
+        ...GUIDE_ORDER.flatMap((k): (readonly [ScannerSourceKind, AccessEntry])[] => (k === 'runtime' ? [[k, ACCESS_GUIDE[k]], [k, OPENSHELL_ACCESS]] : [[k, ACCESS_GUIDE[k]]])).map(([k, e]) => {
             return `| ${SCANNER_OF_SOURCE[k]} | \`${e.kind}\` | ${cell(e.grant)} | \`${e.credential}\`${e.asFile === true ? ` (${FILE_NOTE(e)})` : ''} | ${cell(e.hostsNote)} |`;
         }),
         '',
     ];
     for (const scanner of SCANNERS) {
         lines.push(`## ${SCANNER_TITLE[scanner]}`, '');
-        for (const k of GUIDE_ORDER.filter((kind) => SCANNER_OF_SOURCE[kind] === scanner)) pushEntry(ACCESS_GUIDE[k]);
+        for (const k of GUIDE_ORDER.filter((kind) => SCANNER_OF_SOURCE[kind] === scanner)) {
+            pushEntry(ACCESS_GUIDE[k]);
+            if (k === 'runtime') pushEntry(OPENSHELL_ACCESS);
+        }
         // The integrations report's ingest key is no source's: it follows that scanner's sources.
         if (scanner === 'agents') pushEntry(INFLECT_AGENT_RULES_ACCESS);
         if (scanner === 'integrations') pushEntry(INFLECT_INTEGRATIONS_ACCESS);

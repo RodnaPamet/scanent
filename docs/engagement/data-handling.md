@@ -45,6 +45,14 @@ reported:
 - **only if you switch the option on:** the secrets attached to LangSmith
   deployments. The option is off unless you set it. Leave it off unless you
   need deployments in the report.
+- from an NVIDIA OpenShell gateway, each sandbox's network policy (its hosts,
+  rules and allowed programs). The scanner keeps a fingerprint of the policy
+  and the verdicts it supports, never the policy itself;
+- **only if you switch the option on:** an OpenShell gateway's listing of
+  the providers attached to each sandbox, a message whose credentials member
+  the gateway's own protocol marks secret. The scanner keeps each provider's
+  name and type, and never reads that member. The option is off unless you
+  set it.
 
 **Personal data.** The scanner's subject is software, not people. A person
 appears in one way: as the owner of an account or agent, usually as an
@@ -153,6 +161,9 @@ it).
 - [ ] GitHub: delete the token or remove the app installation.
 - [ ] Google Cloud: delete the key and the service account.
 - [ ] LangSmith: delete the service key.
+- [ ] NVIDIA OpenShell: ask the gateway's administrator to revoke the
+      scanner's client certificate, and delete its key file. That
+      certificate could also make changes at the gateway.
 - [ ] MCP servers: revoke each token.
 - [ ] Inflect tenant, if used: revoke the API key and remove the scanner's
       public key.

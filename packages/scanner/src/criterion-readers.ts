@@ -22,8 +22,10 @@
  * `tests/criterion-readers.test.ts`, which reads each source's code for the
  * criteria it names and runs each source for the verdicts it reports.
  *
- * The OpenShell reader is not listed: no configuration selects it, so no run
- * can have it as a reader.
+ * The table is keyed by source KIND. `runtime` has two products, LangSmith
+ * and OpenShell; a configuration names one. LangSmith reports no criterion,
+ * so every `runtime` entry below is OpenShell's: the gateway's policy in force
+ * and, when providers are read, whether each credential is scoped.
  */
 import type { HarnessSourceKind } from '@rodnapamet/scanent-contract/harness-findings';
 import type { CriterionReaders, ReaderKind } from '@scanent/report/results/types';
@@ -40,21 +42,21 @@ export const CRITERION_READERS: CriterionReaders = Object.freeze({
     'H1.tier_scored_fresh': both('inflect-register', 'inventory'),
 
     'H2.credential_bound': {
-        reportedBy: ['entra-sp', 'okta-app', 'gcp-sa', 'cicd', 'inflect-register'],
-        metBy: ['entra-sp', 'gcp-sa', 'cicd', 'inflect-register'],
+        reportedBy: ['entra-sp', 'okta-app', 'gcp-sa', 'cicd', 'inflect-register', 'runtime'],
+        metBy: ['entra-sp', 'gcp-sa', 'cicd', 'inflect-register', 'runtime'],
     },
     'H2.grant_kind_declared': both('okta-app', 'gcp-sa', 'cicd', 'inflect-register'),
-    'H2.tools_allowlisted': { reportedBy: ['cicd', 'inflect-register', 'code'], metBy: ['cicd', 'inflect-register'] },
+    'H2.tools_allowlisted': { reportedBy: ['cicd', 'inflect-register', 'code', 'runtime'], metBy: ['cicd', 'inflect-register', 'runtime'] },
     'H2.audience_tokens': both('inflect-register'),
     'H2.policy_card': both('inflect-register'),
 
     'H3.manifests_pinned': both('inflect-register'),
-    'H3.payloads_guarded': { reportedBy: ['inflect-register', 'code'], metBy: ['inflect-register'] },
+    'H3.payloads_guarded': { reportedBy: ['inflect-register', 'code', 'runtime'], metBy: ['inflect-register', 'runtime'] },
     'H3.propose_not_commit': { reportedBy: ['inflect-register', 'code'], metBy: ['inflect-register'] },
     'H3.prior_state_reads': both('inflect-register'),
     'H3.skills_declared': { reportedBy: ['inflect-register', 'code'], metBy: ['inflect-register'] },
     'H3.delegation_narrows': both('inflect-register'),
-    'H3.egress_enforced': both('inflect-register'),
+    'H3.egress_enforced': both('inflect-register', 'runtime'),
 
     'H4.ledger_baseline': both('inflect-register'),
     'H4.receipts': both('inflect-register'),
@@ -73,5 +75,11 @@ export const CRITERION_READERS: CriterionReaders = Object.freeze({
  * lists them. Another scanner's kinds read nothing that answers a criterion.
  */
 export function configuredSourceKinds(config: Pick<ScannerConfig, 'sources'>): HarnessSourceKind[] {
-    return config.sources.map((s) => s.kind).filter(isAgentSourceKind);
+    // Every `runtime` entry in the table is OpenShell's, so a LangSmith source
+    // configures no reader: counting it would say a LangSmith-only run could
+    // have shown egress enforced, which nothing it reads can.
+    return config.sources
+        .filter((s) => !(s.kind === 'runtime' && s.product !== 'openshell'))
+        .map((s) => s.kind)
+        .filter(isAgentSourceKind);
 }

@@ -108,11 +108,14 @@ describe('docs/guide/read-the-report.md: the ladder', () => {
         expect(HARNESS_CRITERIA.H2.length).toBe(5);
         expect(HARNESS_CRITERIA.H2.filter((c) => metBy(c).length === 1 && metBy(c)[0] === 'inflect-register')).toEqual(['H2.audience_tokens', 'H2.policy_card']);
         expect(text).toContain('Two of its five checks can be confirmed only through an Inflect tenant');
-        // "The other three ... from Microsoft Entra ID, Google Cloud, Okta and GitHub Actions."
+        // "The other three ... from Microsoft Entra ID, Google Cloud, Okta, GitHub Actions and an NVIDIA OpenShell gateway."
         const others = HARNESS_CRITERIA.H2.filter((c) => !['H2.audience_tokens', 'H2.policy_card'].includes(c));
-        expect([...new Set(others.flatMap((c) => metBy(c)))].filter((r) => r !== 'inflect-register').sort()).toEqual(['cicd', 'entra-sp', 'gcp-sa', 'okta-app']);
-        // "Every check on it can be confirmed only through an Inflect tenant."
-        for (const c of HARNESS_CRITERIA.H3) expect(metBy(c)).toEqual(['inflect-register']);
+        expect([...new Set(others.flatMap((c) => metBy(c)))].filter((r) => r !== 'inflect-register').sort()).toEqual(['cicd', 'entra-sp', 'gcp-sa', 'okta-app', 'runtime']);
+        // "Five of its seven checks can be confirmed only through an Inflect tenant. The other two ... an NVIDIA OpenShell gateway can also confirm."
+        expect(HARNESS_CRITERIA.H3.length).toBe(7);
+        expect(text).toContain('Five of its seven checks can be confirmed only through an Inflect tenant');
+        expect(HARNESS_CRITERIA.H3.filter((c) => metBy(c).includes('runtime')).sort()).toEqual(['H3.egress_enforced', 'H3.payloads_guarded']);
+        for (const c of HARNESS_CRITERIA.H3) expect(metBy(c).filter((r) => r !== 'runtime')).toEqual(['inflect-register']);
         // "From agent code the scan can show three of them as failed, never as met."
         expect(HARNESS_CRITERIA.H3.filter((c) => CRITERION_READERS[c].reportedBy.includes('code')).length).toBe(3);
         expect(text).toContain('show three of them as **failed**');

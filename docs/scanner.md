@@ -31,6 +31,7 @@ be read is reported `INCOMPLETE` with the contract's reason, never left out.
 | `okta-app` | Okta | Service apps (OAuth clients with `application_type: service`) and API tokens, with their owners: an app's `profile.owner`, a token's `userId`. Every token is reported except the scanner's own, identified by id from `/api-tokens/current` | `GET /api/v1/apps`, `GET /api/v1/api-tokens/current`, `GET /api/v1/api-tokens` |
 | `vault` | Azure Key Vault | Secrets and certificates tagged with the principal they belong to (`inflect-principal`), with an `owner` tag | `POST` the client-credentials token exchange to `login.microsoftonline.com`, then `GET /secrets`, `GET /certificates` |
 | `runtime` | LangSmith | Tracing projects that called a tool in a bounded window, and deployments when the estate opts in, with each one's tools and their call counts. Aggregates only: no run is ever fetched | `GET /api/v1/sessions`; with `readDeployments`, `GET /v2/deployments` (`/api-host/v2/deployments` self-hosted) |
+| `runtime` | NVIDIA OpenShell gateway | Each sandbox the gateway runs, by its id, with the verdicts its network policy IN FORCE supports; its attached providers by reference when the estate opts in. No policy content: a digest of the policy is the pointer | gRPC over mutual TLS to the configured endpoint, service `openshell.v1.OpenShell`: `ListSandboxes`, `GetSandbox`, `GetSandboxPolicyStatus`; with `readProviders`, `ListSandboxProviders` and `GetProviderProfile`. Nothing else on the service, which can also create, change and delete |
 | `cicd` | GitHub Actions | Each workflow file on each configured repository's default branch that holds a secret, whose run token may write, or that reaches secrets dynamically; its secrets and run token by reference. The repository's Actions secrets by name, and each one no workflow references, as unbound | `GET /repos/{owner}/{repo}`, `GET /repos/{owner}/{repo}/contents/.github/workflows`, `GET …/contents/.github/workflows/{file}`, `GET /repos/{owner}/{repo}/actions/secrets` on `api.github.com` |
 | `gcp-sa` | Google Cloud IAM | Each enabled service account in each configured project, by its numeric id, with its enabled user-managed keys by reference. Never in the report its e-mail address, display name or description; the e-mail address is kept in the local files only, as the account's name in the estate. Never the scanner's own account | `POST` the JWT-bearer token exchange to `oauth2.googleapis.com`, then `GET /v1/projects/{project}/serviceAccounts` and `GET /v1/projects/{project}/serviceAccounts/{account}/keys?keyTypes=USER_MANAGED` on `iam.googleapis.com` |
 | `entra-agent-id` | Entra agent identities | Each enabled agent identity in the directory, by its object id, under the same `entra:sp:` id the `entra-sp` source and the register use. No credential (an agent identity holds none of its own), no owner, no verdict. Its name stays in the local files | `POST` the client-credentials token exchange to `login.microsoftonline.com` for the Graph audience, then `GET /beta/servicePrincipals/microsoft.graph.agentIdentity` on `graph.microsoft.com` |
@@ -216,9 +217,8 @@ it reports (owner decision 4):
 It is the only source whose `registeredAgentId` reaches the report. A register
 larger than one read returns is read as far as it goes and reported `BYTE_CAP`.
 
-Azure Key Vault is the only vault adapter and LangSmith the only runtime
-adapter. The `vault` and `runtime` kinds and the `product` field keep the
-interface generic for the next one.
+Azure Key Vault is the only vault adapter. LangSmith and the NVIDIA OpenShell
+gateway are the two runtime adapters, told apart by `product`.
 
 ### LangSmith
 
@@ -272,6 +272,67 @@ published OpenAPI documents. The members of one run facet (`key`, `value`, `n`)
 are not documented there, and a facet that does not read as a count stops the
 read rather than being skipped. Before the first estate scans a real workspace,
 one dry run confirms the outcome.
+
+### The NVIDIA OpenShell gateway
+
+One agent per sandbox, `openshell:sandbox:<id>`, the id the gateway gives it.
+The gateway is read with the five calls in the table above and no other: the
+wire (`packages/scanner/src/openshell-grpc.ts`) has one method per call and
+refuses any other method of the service before it opens a connection. That
+matters more here than for any other source, because **the certificate the
+gateway accepts for this can also write.** A gateway admits a client
+certificate whose organisational unit is `openshell-user`; such a certificate
+carries no scopes, and the gateway lets it create, change and delete
+sandboxes. The scanner's declared list is what keeps a scan to reads, and
+`doctor` reports the write check as not observable for that reason.
+
+**What a sandbox's verdicts come from.** `GetSandboxPolicyStatus` names the
+latest policy revision, its load status and the revision the runtime has
+loaded. The policy is IN FORCE only when that revision reports
+`POLICY_STATUS_LOADED` and the loaded revision is it; a pending, failed or
+superseded revision, or a status that could not be read, is a policy in a
+drawer, and no policy-derived verdict is met. The revision's number is
+compared, not the policy document's own `version`, which is 1 for every
+policy: a real v0.1.10 gateway answers revision 2 loaded for a policy that says
+version 1.
+
+| Criterion | Met when the policy in force |
+|---|---|
+| `H3.egress_enforced` | has at least one network endpoint, and every endpoint's enforcement is `ENFORCE`. An audit endpoint, an unspecified one (the protocol's zero value, which logs and allows), an absent one and an unrecognised one all fail it |
+| `H2.tools_allowlisted` | meets the above, and every endpoint names a host |
+| `H3.payloads_guarded` | has a network middleware stage that names the endpoints it inspects and fails closed |
+| `H2.credential_bound` | with `readProviders`: every attached provider's profile names at least one endpoint with a host. Without it, not met: there is no profile to read |
+
+The filesystem confinement mode (`landlock`) raises no criterion either way:
+`best_effort` may be dropped whole, and `hard_requirement` shows the policy
+asked for confinement, not that the kernel granted it.
+
+**What is never kept.** The policy's hosts, rules, binaries, paths and
+middleware are read to decide the verdicts and dropped; the report carries a
+SHA-256 of the policy as the verdict's evidence. **Providers are opt-in**
+(`"readProviders": true`): `ListSandboxProviders` answers a message whose
+credentials map the protocol marks secret, so by default the scanner does not
+ask for it. With the opt-in it keeps each provider's name, as a reference
+(`openshell://sandbox/<id>/provider/<name>`), and its type, to read the
+profile, and never the credentials member.
+
+**Completeness.** Every page of the listing is followed with the token the
+gateway hands back; a token handed back twice, or a sandbox listed twice, is
+`PAGINATION_TORN`. A gateway that refuses the certificate (`UNAUTHENTICATED`,
+`PERMISSION_DENIED`) is `AUTH_FAILED`; one that cannot be reached, answers
+`UNAVAILABLE` or runs past the deadline is `UNREACHABLE` or `TIME_BOX`; an
+answer larger than the source's cap is `BYTE_CAP`, and one that does not
+decode is `UNPARSEABLE`. A row without a plain id, name and workspace is
+counted and reported as nothing.
+
+**The protocol.** The gateway's own `.proto` files, from its release v0.1.10,
+are kept unchanged in `packages/scanner/proto/openshell/v0.1.10/`, with where
+they came from in `PROVENANCE.md` and a test that holds each file to its git
+blob hash. Messages are encoded and decoded with `protobufjs`; the connection
+is Node's own `http2`, with TLS and the client certificate, so the proxy, the
+deadline and the byte cap are the scanner's, as for every other source. It
+has been run against a v0.1.10 gateway its maker runs, and not yet against a
+client's.
 
 ### GitHub Actions
 
@@ -1019,6 +1080,40 @@ A self-hosted LangSmith names its own host instead:
 the estate's own network (below). Add `"readDeployments": true` to list
 deployments as well; leave it out for a LangSmith that runs no deployment
 control plane.
+
+An OpenShell gateway is a `runtime` source with `"product": "openshell"`:
+
+```json
+{
+  "kind": "runtime", "product": "openshell",
+  "endpoint": "https://openshell-gateway.corp.internal:17670",
+  "egressPrivateCidrAllowlist": ["10.132.0.0/24"],
+  "caFile": "/etc/scanent/openshell/ca.crt",
+  "certFile": "/etc/scanent/openshell/client.crt",
+  "keyFile": "/etc/scanent/openshell/client.key"
+}
+```
+
+Its credential is a client certificate, and no part of it is a value in the
+configuration or the environment: the gateway's CA, the client certificate
+and its private key are files named by absolute path. Make the key on the
+machine the scanner runs on and send only a signing request to the gateway's
+administrator, who signs it with organisational unit `openshell-user`:
+
+```sh
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -keyout client.key -out client.csr -subj "/CN=scanent-scanner/OU=openshell-user"
+chmod 0400 client.key
+```
+
+The key file must be readable by its owner alone, and not a symbolic link: the
+scanner checks both before it opens it, and refuses otherwise (`AUTH_FAILED`).
+`servername` names the host or address the gateway's certificate is checked
+against when it is not the endpoint's host; `workspace` reads one workspace
+instead of every one the certificate may read; `readProviders` is described
+above. The endpoint is checked as a self-hosted LangSmith's is (below), port
+included, so a gateway on the estate's own network names its range in
+`egressPrivateCidrAllowlist`.
 
 - `SCANNER_SIGNING_KEY`: the Ed25519 private key, PKCS#8 PEM. Register its
   public half in the tenant (`public-key` prints it).

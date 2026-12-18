@@ -38,7 +38,7 @@ import { stableJson } from '@scanent/report/render/results-json';
 import { INVENTORY_SCHEMA_ID } from '@scanent/report/results/inventory';
 import { INTEGRATIONS_ONLY_RESULTS_SCHEMA, RESULTS_SCHEMA } from '@scanent/report/results/types';
 
-import { ConfigError, parseScannerConfig, sourceCredentialEnv, type ScannerConfig } from './config';
+import { ConfigError, isOpenShellSource, parseScannerConfig, sourceCredentialEnv, type ScannerConfig } from './config';
 import { PROXY_CHECKS_ADDRESSES_ENV } from './customer-host';
 import { outputDirOf } from './doctor/local';
 import { DOCTOR_SCHEMA, type Check, type DoctorReport } from './doctor/types';
@@ -256,7 +256,7 @@ function credentialsOf(config: ScannerConfig, env: Env, ids: Identifiers): Suppo
     if (inflect?.integrationsApiKeyEnv !== undefined) named.push({ variable: inflect.integrationsApiKeyEnv, shown: inflect.integrationsApiKeyEnv, usedBy: 'tenant-integrations' });
     if (inflect?.agentRulesApiKeyEnv !== undefined) named.push({ variable: inflect.agentRulesApiKeyEnv, shown: inflect.agentRulesApiKeyEnv, usedBy: 'tenant-agent-rules' });
     for (const s of config.sources) {
-        if (s.kind === 'code' || s.kind === 'inflect-register') continue;
+        if (s.kind === 'code' || s.kind === 'inflect-register' || isOpenShellSource(s)) continue;
         if (s.kind !== 'mcp') {
             const variable = sourceCredentialEnv(s);
             named.push({ variable, shown: variable, usedBy: s.kind });

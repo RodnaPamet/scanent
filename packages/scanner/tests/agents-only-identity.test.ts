@@ -58,6 +58,15 @@
  * as an agent), and the page's sentence on what an unregistered identity is
  * names it, so every scenario's `summary.html` and `manifest.json` carry new
  * hashes. Those sixteen entries were replaced and nothing else.
+ *
+ * A SEVENTH. #8 makes the NVIDIA OpenShell gateway a reader (a `runtime`
+ * source) of `H2.credential_bound`, `H2.tools_allowlisted`,
+ * `H3.payloads_guarded` and `H3.egress_enforced`, so a run's coverage names it
+ * among the readers not configured. The two code-only scenarios' `results.json`,
+ * `summary.html`, `report.pdf` and `manifest.json` carry new hashes; the estate
+ * scenarios' LangSmith source is not counted as that reader
+ * (`configuredSourceKinds`), so theirs are unchanged. Those twenty entries were
+ * replaced and nothing else: the signed reports are unchanged.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';

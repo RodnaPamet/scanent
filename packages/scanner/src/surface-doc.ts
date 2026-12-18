@@ -155,7 +155,7 @@ function readHostsOf(kind: ScannerSourceKind): string {
         case 'vault':
             return `each vault you configure, which must be on \`*${AZURE_KEY_VAULT_HOST_SUFFIX}\``;
         case 'runtime':
-            return `${LANGSMITH_HOSTS.map((h) => `\`${h}\``).join(' or ')} (fixed, by the region you configure), or the self-hosted host you configure`;
+            return `LangSmith: ${LANGSMITH_HOSTS.map((h) => `\`${h}\``).join(' or ')} (fixed, by the region you configure), or the self-hosted host you configure. OpenShell: the gateway you configure, on its own port`;
         case 'mcp':
             return 'each MCP server you configure';
         case 'inflect-register':
@@ -392,13 +392,15 @@ export function renderNetworkAndPermissionsMarkdown(): string {
         '',
     );
 
-    // ── Declared and not reachable ──
-    lines.push('## Declared, and not reachable from a configuration', '');
+    // ── The gRPC gateway ──
+    lines.push('## The OpenShell gateway (gRPC)', '');
     for (const gateway of s.readsGateway) {
         lines.push(
-            `The surface also declares ${gateway.rpcs.length} read calls on one gRPC service, \`${gateway.service}\` (${gateway.rpcs.map((r) => `\`${r}\``).join(', ')}), under the scopes ${gateway.scopes.map((x) => `\`${x}\``).join(' and ')}.`,
-            'This version carries no gRPC transport and no configuration can select that source: a scan makes no such call.',
-            'It is listed because it is part of the manifest hash.',
+            `For the \`${gateway.source}\` source with \`product: "${gateway.product}"\`, the scanner makes unary gRPC calls to the gateway the configuration names, on the port its endpoint names, and only these ${gateway.rpcs.length} methods of \`${gateway.service}\`: ${gateway.rpcs.map((r) => `\`${r}\``).join(', ')}.`,
+            'The last two are made only when the configuration opts in to reading providers.',
+            'The client refuses any other method before it sends a byte.',
+            '',
+            'It authenticates by mutual TLS with a client certificate and key read from files. A certificate the gateway accepts for this carries no scopes, and its role may also write: this list, and the client that holds to it, is the only limit on what a scan sends.',
             '',
         );
     }

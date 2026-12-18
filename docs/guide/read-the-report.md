@@ -122,8 +122,8 @@ Level by level:
 |---|---|
 | H0 | Yes. It is where every agent starts |
 | H1 | Yes, with your inventory. Everything it rests on is then "declared by the operator" |
-| H2 | No. Two of its five checks can be confirmed only through an Inflect tenant. The scan can still show the other three one by one, from Microsoft Entra ID, Google Cloud, Okta and GitHub Actions |
-| H3 | No. Every check on it can be confirmed only through an Inflect tenant. From agent code the scan can show three of them as **failed**, never as met: code can show that a control is missing, not that one works |
+| H2 | No. Two of its five checks can be confirmed only through an Inflect tenant. The scan can still show the other three one by one, from Microsoft Entra ID, Google Cloud, Okta, GitHub Actions and an NVIDIA OpenShell gateway |
+| H3 | No. Five of its seven checks can be confirmed only through an Inflect tenant. The other two, that outgoing connections are held to a list and that something inspects a call before it runs, an NVIDIA OpenShell gateway can also confirm, for an agent in one of its sandboxes. From agent code the scan can show three of them as **failed**, never as met: code can show that a control is missing, not that one works |
 | H4 | No. Every check on it can be confirmed only through an Inflect tenant, from the records it keeps of the agent's work |
 | H5 | No. The same |
 

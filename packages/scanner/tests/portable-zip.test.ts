@@ -168,6 +168,7 @@ describe('the zip\'s tree', () => {
             put(`packages/${p}/dist/index.d.ts`, 'export {};');
         }
         put('packages/scanner/dist/cli.js', '// cli');
+        put('packages/scanner/proto/openshell/v0.1.10/openshell.proto', 'syntax = "proto3";');
         put('packages/scanner/node_modules/js-yaml/index.js', '// nested');
         put('packages/report/node_modules/dep/index.js', '// report nested');
         put('node_modules/zod/index.js', '// zod');
@@ -199,6 +200,7 @@ describe('the zip\'s tree', () => {
             'app/packages/scanner/dist/index.js',
             'app/packages/scanner/node_modules/js-yaml/index.js',
             'app/packages/scanner/package.json',
+            'app/packages/scanner/proto/openshell/v0.1.10/openshell.proto',
             ...build.guidePages().map((f) => `guide/${f}`),
             'node/LICENSE',
             'node/node.exe',

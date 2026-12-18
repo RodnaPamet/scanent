@@ -397,10 +397,11 @@ describe('docs/security-pack/support-and-maintenance.md', () => {
 describe('docs/roadmap.md', () => {
     const text = read('docs/roadmap.md');
 
-    it('says the OpenShell source cannot be used, as the code has it', () => {
-        expect(text).toContain('**It cannot be used.**');
-        expect(read('packages/scanner/src/http.ts')).toContain('the OpenShell gRPC transport is not built into this scanner');
-        expect(read('packages/scanner/src/config.ts')).not.toMatch(/openshell/i);
+    it('names the OpenShell gateway as a runtime product, as the configuration has it (#8)', () => {
+        expect(text).toContain('the NVIDIA OpenShell gateway (gRPC over mutual TLS, gateway release v0.1.10');
+        expect(text).not.toContain('**It cannot be used.**');
+        expect(read('packages/scanner/src/config.ts')).toContain("product: z.literal('openshell')");
+        expect(read('packages/scanner/src/http.ts')).toContain("OPENSHELL_PROTO_RELEASE = 'v0.1.10'");
     });
 
     it('says only the register reports an H4 or H5 criterion, as the reader table has it (#86)', () => {

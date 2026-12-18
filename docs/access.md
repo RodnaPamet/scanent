@@ -13,7 +13,7 @@ itself a file with line breaks is given only in the `_FILE` form.
 The sources are grouped by the scanner that reads them. One configuration may hold sources of
 both; a product read by both (Microsoft Entra ID) is two sources, which may use one application.
 
-| Scanner | Source | Grant | Credential | Hosts (port 443) |
+| Scanner | Source | Grant | Credential | Hosts (port 443 unless named) |
 |---|---|---|---|---|
 | agents | `entra-sp` | Microsoft Graph application permission Application.Read.All, with admin consent | `ENTRA_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
 | agents | `vault` | Key Vault Reader on each listed vault (RBAC vaults). For a vault on access policies: List on secrets and List on certificates, and nothing else | `AZURE_CLIENT_SECRET` | login.microsoftonline.com, and each vault's host; management.azure.com for doctor, when vaultResourceIds is set |
@@ -21,6 +21,7 @@ both; a product read by both (Microsoft Entra ID) is two sources, which may use 
 | agents | `cicd` | A fine-grained personal access token (or a GitHub App installation) limited to the listed repositories, with Contents: Read-only and Secrets: Read-only. Metadata: Read-only is added by GitHub | `GITHUB_READ_TOKEN` | api.github.com |
 | agents | `gcp-sa` | roles/iam.serviceAccountViewer on each listed project, held by a dedicated service account; one JSON key for that account | `GCP_SCANNER_KEY` (a key file: set GCP_SCANNER_KEY_FILE to its path) | oauth2.googleapis.com, iam.googleapis.com; cloudresourcemanager.googleapis.com for doctor |
 | agents | `runtime` | A service key holding the workspace Viewer role | `LANGSMITH_API_KEY` | api.smith.langchain.com or eu.api.smith.langchain.com, or the self-hosted host |
+| agents | `runtime` | A client certificate the gateway's CA signs, with OU=openshell-user | `(three files: keyFile, certFile, caFile)` | the gateway you configure, on its own port |
 | agents | `mcp` | Per server, a token that can list tools and nothing else; none when the server takes none | `MCP_<LABEL>_TOKEN` | each server's host |
 | agents | `code` | Read access to the listed directories for the user the scanner runs as | `(none)` | none |
 | agents | `agent365` | Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence | `ENTRA_CLIENT_SECRET` | login.microsoftonline.com, graph.microsoft.com |
@@ -182,6 +183,33 @@ Source kind: `runtime`. Credential: `LANGSMITH_API_KEY`. Hosts: api.smith.langch
 
 - The Editor or Admin role
 - A personal access token of an administrator
+
+### NVIDIA OpenShell (the gateway's sandboxes)
+
+Source kind: `runtime`. Credential: `(three files: keyFile, certFile, caFile)`. Hosts: the gateway you configure, on its own port.
+
+**Grant.** A client certificate the gateway's CA signs, with OU=openshell-user.
+
+**Where it is created.**
+
+1. On the machine the scanner runs on, make the key and a signing request; the key never leaves that machine: openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout openshell-client.key -out openshell-client.csr -subj "/CN=<a name for the scanner>/OU=openshell-user"
+2. Keep the key readable by the scanner's user alone: chmod 0400 openshell-client.key.
+3. Send only the signing request to the gateway's administrator, who signs it with the gateway's client CA and returns the certificate, with the CA certificate.
+4. Name the three files in the configuration: keyFile, certFile, caFile.
+
+**Lets the scanner read.**
+
+- The sandboxes in the workspaces the certificate may read: each one's policy reduced to a digest and the facts a verdict needs, and whether the runtime has loaded it
+- Each sandbox's attached providers, by name only, when readProviders is set
+
+**What this grant does not show.**
+
+- An openshell-user certificate carries no scopes, and its role may also write. The scanner's own request list (five read calls) is the only limit on what it sends.
+
+**Not needed, and must not be granted.**
+
+- OU=operator, which can read credential values
+- Any change at the gateway: the scanner creates, runs and changes nothing
 
 ### MCP servers (tool listings)
 

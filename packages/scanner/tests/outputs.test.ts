@@ -395,6 +395,9 @@ describe('5. the declared surface', () => {
             authenticates: SCANNER_SURFACE.authenticates
                 .filter((entry) => entry.product !== 'entra-integrations' && !AGENT_365_SOURCES.includes(entry.product))
                 .map((entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'grant'))),
+            // 0.30.0: the gateway read is authenticated by mutual TLS, which carries no scopes, in place
+            // of the two scopes declared before any transport existed. The calls are unchanged.
+            readsGateway: SCANNER_SURFACE.readsGateway.map(({ auth: _auth, ...gateway }) => ({ ...gateway, scopes: ['sandbox:read', 'provider:read'] })),
         };
         expect(`sha256:${createHash('sha256').update(canonicalJson(withoutGrants), 'utf8').digest('hex')}`).toBe(MANIFEST_BEFORE_OUTPUTS);
         expect(scannerManifestHash()).not.toBe(MANIFEST_BEFORE_OUTPUTS);

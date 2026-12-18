@@ -45,8 +45,13 @@ export function mountsFor(
 ): Mount[] {
     const found: Mount[] = [{ path: dirname(resolve(opts.configPath)), access: 'ro', why: 'the configuration' }];
     for (const source of config.sources) {
-        if (source.kind !== 'code') continue;
-        for (const root of source.roots) found.push({ path: root.path, access: 'ro', why: `code root ${root.label}` });
+        if (source.kind === 'code') {
+            for (const root of source.roots) found.push({ path: root.path, access: 'ro', why: `code root ${root.label}` });
+        } else if (source.kind === 'runtime' && source.product === 'openshell') {
+            found.push({ path: source.caFile, access: 'ro', why: 'the OpenShell gateway CA' });
+            found.push({ path: source.certFile, access: 'ro', why: 'the OpenShell client certificate' });
+            found.push({ path: source.keyFile, access: 'ro', why: 'the OpenShell client key' });
+        }
     }
     if (config.inventory !== undefined) found.push({ path: config.inventory.path, access: 'ro', why: 'the inventory' });
     for (const output of config.outputs ?? []) if (output.kind === 'file') found.push({ path: output.dir, access: 'rw', why: 'the output folder' });

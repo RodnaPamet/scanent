@@ -30,7 +30,7 @@ import { GITHUB_INTEGRATIONS_READ_PATHS } from './sources/github-integrations';
 import { OKTA_INTEGRATIONS_READ_PATHS } from './sources/okta-integrations';
 import { GCP_IAM_ORIGIN, GCP_READ_PATHS, GOOGLE_OAUTH_ORIGIN, GOOGLE_TOKEN_PATH } from './sources/gcp-service-accounts';
 import { GITHUB_API_ORIGIN, GITHUB_READ_PATHS } from './sources/github-actions';
-import { CLIENT_CREDENTIALS_GRANT, GCP_PERMISSION_TEST_PATH, GCP_RESOURCE_MANAGER_ORIGIN, GCP_WRITE_PERMISSIONS, HARNESS_REGISTER_TOOL, JWT_BEARER_GRANT, MCP_MESSAGES, TOKEN_EXCHANGE_GRANT, OPENSHELL_METHODS, OPENSHELL_PROFILE_SCOPE, OPENSHELL_READ_SCOPE, OPENSHELL_SERVICE } from './http';
+import { CLIENT_CREDENTIALS_GRANT, GCP_PERMISSION_TEST_PATH, GCP_RESOURCE_MANAGER_ORIGIN, GCP_WRITE_PERMISSIONS, HARNESS_REGISTER_TOOL, JWT_BEARER_GRANT, MCP_MESSAGES, TOKEN_EXCHANGE_GRANT, OPENSHELL_METHODS, OPENSHELL_SERVICE } from './http';
 import { INFLECT_MCP_PATH, INFLECT_TOKEN_PATH } from './sources/inflect-register';
 import { SKIPPED_DIRECTORIES, SOURCE_EXTENSIONS } from './sources/code/files';
 import { LANGSMITH_READ_PATHS } from './sources/langsmith';
@@ -280,16 +280,19 @@ export const SCANNER_SURFACE = {
     // The client's own OpenShell gateway, named in its configuration. The
     // gateway speaks gRPC and publishes no REST transcoding, so this is neither
     // a `reads` (GET) nor a `lists` (JSON-RPC) entry: it names the ONE service
-    // and the FIVE read RPCs the scanner may call on it, out of the 84 that
-    // service declares. The siblings it must never call — `ExecSandbox`,
-    // `DeleteSandbox`, `AttachSandboxProvider` — sit on the same service, which
-    // is why the list is declared rather than assumed.
+    // and the FIVE read RPCs the scanner may call on it, out of the many that
+    // service declares. The siblings it must never call — `CreateSandbox`,
+    // `ExecSandbox`, `DeleteSandbox`, `AttachSandboxProvider` — sit on the same
+    // service, which is why the list is declared rather than assumed, and why
+    // the client refuses any other method before it sends.
     //
-    // Two scopes, kept apart: `sandbox:read` for the four sandbox reads, and
-    // `provider:read` ONLY for `GetProviderProfile`, which an estate reaches
-    // only by opting in to reading providers. The opt-in exists because
-    // `ListSandboxProviders` returns a message whose `credentials` map is
-    // marked secret in the proto.
+    // Authenticated by mutual TLS, which carries no scopes: the certificate's
+    // OU names a role (`openshell-user`) that may also write. This list, and
+    // the client that holds to it, is the only limit, which is why the entry
+    // names the authentication rather than a scope. `GetProviderProfile` and
+    // `ListSandboxProviders` are reached only when an estate opts in to
+    // reading providers, because the listing returns a message whose
+    // `credentials` map is marked secret in the proto.
     readsGateway: [
         {
             source: 'runtime',
@@ -298,7 +301,7 @@ export const SCANNER_SURFACE = {
             host: 'configured',
             service: OPENSHELL_SERVICE,
             rpcs: [...OPENSHELL_METHODS],
-            scopes: [OPENSHELL_READ_SCOPE, OPENSHELL_PROFILE_SCOPE],
+            auth: 'mtls',
         },
     ],
     // Google's permission test, for the `gcp-sa` source's write check, by

@@ -363,6 +363,68 @@ const LangSmithSourceConfigSchema = z
     })
     .strict();
 
+/**
+ * The OpenShell gateway, read over gRPC with mutual TLS (`openshell-grpc.ts`).
+ *
+ * No credential is a value here or in the environment: the client
+ * certificate, its key and the gateway's CA are FILES, named by absolute
+ * path. The key file must be readable by its owner alone; the reader checks
+ * that before it opens it, and `doctor` reports it. The certificate a gateway
+ * accepts for this carries no scopes and its role may also write, so the
+ * scanner's declared request list is the only limit on what a scan sends.
+ */
+const OpenShellSourceConfigSchema = z
+    .object({
+        kind: z.literal('runtime'),
+        product: z.literal('openshell'),
+        /**
+         * The gateway's endpoint: a bare https origin, port included
+         * (`https://gateway.example.internal:17670`). Refused unless it is not
+         * a private, loopback, link-local or internal address; a gateway on
+         * the estate's own network names the private ranges it may resolve
+         * into in `egressPrivateCidrAllowlist`.
+         */
+        endpoint: z.string(),
+        egressPrivateCidrAllowlist: z
+            .array(z.string().max(64))
+            .max(32)
+            .refine((v) => parsePrivateCidrAllowlist(v) !== null, 'each entry must be a CIDR, e.g. 10.20.0.0/16 or fd00::/8')
+            .default([]),
+        /** The CA that signed the gateway's certificate. */
+        caFile: absolutePath,
+        /** The client certificate the gateway's CA signed. */
+        certFile: absolutePath,
+        /** The client's private key: a file readable by its owner alone. */
+        keyFile: absolutePath,
+        /**
+         * The name, or IP address, the gateway's certificate is checked
+         * against, when it is not the endpoint's host: a gateway whose
+         * certificate names only its address, say.
+         */
+        servername: z.string().min(1).max(253).regex(/^[A-Za-z0-9.:-]+$/, 'a host name or an IP address').optional(),
+        /** One workspace to read. Absent, every workspace the certificate may read. */
+        workspace: z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'a workspace name').optional(),
+        /**
+         * Whether to read each sandbox's attached providers too, by reference
+         * only. OFF unless the estate opts in: the listing returns a message
+         * whose credentials map is marked secret in the protocol.
+         */
+        readProviders: z.boolean().default(false),
+    })
+    .strict()
+    .superRefine((c, ctx) => {
+        const allowlist = parsePrivateCidrAllowlist(c.egressPrivateCidrAllowlist);
+        if (allowlist !== null && customerOriginProblem(c.endpoint, allowlist) !== null) {
+            ctx.addIssue({ code: 'custom', message: 'endpoint must be an https origin the scanner may reach', path: ['endpoint'] });
+        }
+    });
+
+/**
+ * The `runtime` kind: one product per configuration, because the report
+ * carries each source kind once.
+ */
+const RuntimeSourceConfigSchema = z.discriminatedUnion('product', [LangSmithSourceConfigSchema, OpenShellSourceConfigSchema]);
+
 /** A principal as another source names it: `<source>:<id…>`, no whitespace. The vault's tag takes the same shape. */
 const discoveredIdRef = z.string().regex(/^[a-z][a-z0-9-]{0,31}:\S{1,220}$/, 'a discoveredId, e.g. entra:sp:<objectId>');
 
@@ -443,7 +505,7 @@ export const SourceConfigSchema = z.discriminatedUnion('kind', [
     OktaSourceConfigSchema,
     AzureKeyVaultSourceConfigSchema,
     CodeSourceConfigSchema,
-    LangSmithSourceConfigSchema,
+    RuntimeSourceConfigSchema,
     McpSourceConfigSchema,
     InflectRegisterSourceConfigSchema,
     GitHubActionsSourceConfigSchema,
@@ -700,7 +762,18 @@ function parseScannerConfigValue(json: unknown): ScannerConfig {
  * source holds none, and the `mcp` source one per server at most
  * (`mcpTokenEnvNames`).
  */
-export function sourceCredentialEnv(source: Exclude<SourceConfig, { kind: 'code' | 'mcp' | 'inflect-register' }>): string {
+/** The OpenShell source: its credential is three files, not an environment variable. */
+export type OpenShellSourceConfig = Extract<SourceConfig, { product: 'openshell' }>;
+
+/** Whether a source is the OpenShell source, which names files rather than an environment variable. */
+export function isOpenShellSource(s: SourceConfig): s is OpenShellSourceConfig {
+    return s.kind === 'runtime' && s.product === 'openshell';
+}
+
+/** A source whose one credential is an environment variable. */
+export type EnvCredentialSource = Exclude<SourceConfig, { kind: 'code' | 'mcp' | 'inflect-register' } | { product: 'openshell' }>;
+
+export function sourceCredentialEnv(source: EnvCredentialSource): string {
     switch (source.kind) {
         case 'entra-sp':
             return source.clientSecretEnv;
@@ -776,7 +849,7 @@ export function inflectPosts(config: ScannerConfig): {
  */
 export function credentialEnvNames(config: ScannerConfig): string[] {
     const fromSources = config.sources.flatMap((s) =>
-        s.kind === 'code' || s.kind === 'inflect-register'
+        s.kind === 'code' || s.kind === 'inflect-register' || isOpenShellSource(s)
             ? []
             : s.kind === 'mcp'
                 ? mcpTokenEnvNames(s)

@@ -90,7 +90,7 @@ export function configuredHostsOf(config: ScannerConfig): ConfiguredHosts {
         if (s.kind === 'okta-app') productOrigins.okta = [new URL(s.orgUrl).origin];
         if (s.kind === 'okta-integrations') productOrigins['okta-integrations'] = [new URL(s.orgUrl).origin];
         if (s.kind === 'vault') productOrigins['azure-key-vault'] = s.vaultUrls.map((v) => new URL(v).origin);
-        if (s.kind === 'runtime') {
+        if (s.kind === 'runtime' && s.product === 'langsmith') {
             productOrigins.langsmith = ['cloud' in s.endpoint ? LANGSMITH_CLOUD_ORIGINS[s.endpoint.cloud] : new URL(s.endpoint.selfHosted).origin];
         }
         if (s.kind === 'mcp') for (const server of s.servers) mcpEndpoints.push(`${new URL(server.url).origin}${new URL(server.url).pathname}`);
@@ -210,8 +210,8 @@ export function readOnlyProblems(requests: readonly RecordedRequest[], hosts: Co
         if (cls !== 'UNDECLARED' && cls !== 'MCP_MESSAGE' && !isDeclaredRequest(req.method, req.url)) {
             problems.push(`${where} is refused by isDeclaredRequest`);
         }
-        // The gateway surface is declared and no configuration reaches it.
-        if (isDeclaredGatewayCall(req.pathname)) problems.push(`${where} is a gateway call, which no configured source makes`);
+        // Gateway calls go over the gRPC wire (`openshell-grpc.ts`), never this one.
+        if (isDeclaredGatewayCall(req.pathname)) problems.push(`${where} is a gateway call on the HTTP wire; it belongs on the gRPC wire`);
     }
     return problems;
 }

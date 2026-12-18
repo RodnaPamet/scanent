@@ -20,7 +20,7 @@ import type { IntegrationsReportBody } from '@rodnapamet/scanent-contract/integr
 
 import { DEFAULT_UNUSED_DAYS } from '@rodnapamet/scanent-contract/integrations-findings';
 
-import { inflectPosts, runsAgentRules, sourceCredentialEnv, type InflectConfig, type ScannerConfig } from './config';
+import { inflectPosts, isOpenShellSource, runsAgentRules, sourceCredentialEnv, type InflectConfig, type ScannerConfig } from './config';
 import { customerHostCheckFor, type CustomerHostCheck, type ResolveHost } from './customer-host';
 import { createSourceWire, NO_PERMISSION_TEST, type FetchLike } from './http';
 import { buildAgentRulesReportBody, signAgentRulesReport } from './agent-rules-report';
@@ -55,6 +55,7 @@ import { proveEgress, type EgressProbe, type EgressProof } from './egress-proof'
 import { inflectRegisterSource } from './sources/inflect-register';
 import { langchainCodeSource } from './sources/langchain';
 import { langSmithSource } from './sources/langsmith';
+import { openShellSource } from './sources/openshell';
 import { mcpSource } from './sources/mcp';
 import { oktaSource } from './sources/okta';
 
@@ -182,6 +183,28 @@ export function buildSources(
                     }),
                 );
             }
+            continue;
+        }
+        if (isOpenShellSource(s)) {
+            // Mutual TLS from files: nothing is read from the environment. A
+            // file that cannot be read, or a key others can read, stops the
+            // source's read with AUTH_FAILED (`openshell-grpc.ts`).
+            sources.push(
+                openShellSource({
+                    target: {
+                        endpoint: s.endpoint,
+                        caFile: s.caFile,
+                        certFile: s.certFile,
+                        keyFile: s.keyFile,
+                        ...(s.servername === undefined ? {} : { servername: s.servername }),
+                        ...(s.workspace === undefined ? {} : { workspace: s.workspace }),
+                    },
+                    readProviders: s.readProviders,
+                    egressPrivateCidrAllowlist: s.egressPrivateCidrAllowlist,
+                    resolveHost: seams.resolveHost,
+                    checkHost: seams.checkHost,
+                }),
+            );
             continue;
         }
         if (s.kind === 'mcp') {

@@ -63,9 +63,10 @@ const SOURCE_FILES: Readonly<Record<string, HarnessSourceKind>> = {
     'langsmith.ts': 'runtime',
     'mcp.ts': 'mcp',
     'okta.ts': 'okta-app',
+    'openshell.ts': 'runtime',
 };
 /** Readers no configuration selects: no run can have one, so the table does not list them. */
-const NOT_CONFIGURABLE = ['openshell.ts'];
+const NOT_CONFIGURABLE: readonly string[] = [];
 /** Not readers: a helper both Okta readers share for the doctor's write check. It reports no verdict. */
 const NOT_READERS = ['okta-roles.ts'];
 /** Readers of another scanner: they report applications, never an agent's verdict, so the table does not list them. */
@@ -121,8 +122,8 @@ describe('1. and 2. the table is what each source\'s code can report', () => {
     it('covers every reader file there is', () => {
         const files = fs.readdirSync(SOURCES_DIR).filter((name) => name.endsWith('.ts')).sort();
         expect(files).toEqual([...Object.keys(SOURCE_FILES), ...NOT_CONFIGURABLE, ...NOT_READERS, ...Object.keys(OTHER_SCANNERS)].sort());
-        // And every kind the contract has, once.
-        expect(sorted(Object.values(SOURCE_FILES))).toEqual(sorted(SOURCE_KINDS));
+        // And every kind the contract has; `runtime` has a reader per product.
+        expect(sorted(new Set(Object.values(SOURCE_FILES)))).toEqual(sorted(SOURCE_KINDS));
     });
 
     it('a reader of another scanner names no criterion at all', () => {
@@ -138,14 +139,25 @@ describe('1. and 2. the table is what each source\'s code can report', () => {
         for (const file of [...Object.keys(SOURCE_FILES), ...Object.keys(OTHER_SCANNERS)]) expect(scan).toContain(`./sources/${file.replace(/\.ts$/, '')}`);
     });
 
-    it.each(Object.entries(SOURCE_FILES).filter(([, kind]) => kind !== 'code'))('%s reports exactly the criteria the table gives %s', (file, kind) => {
-        const { named } = staticVerdictsOf(path.join(SOURCES_DIR, file));
+    // A kind with two readers (`runtime`: LangSmith and OpenShell) is given what either can report.
+    const READER_FILES_OF_KIND = Object.entries(SOURCE_FILES).reduce<Record<string, string[]>>((acc, [file, kind]) => {
+        (acc[kind] ??= []).push(file);
+        return acc;
+    }, {});
+
+    it.each(Object.entries(READER_FILES_OF_KIND).filter(([kind]) => kind !== 'code'))('%s: the table gives exactly the criteria its readers report (%s)', (kind, files) => {
+        const named = new Set(files.flatMap((file) => [...staticVerdictsOf(path.join(SOURCES_DIR, file)).named]));
         expect(kindsWith('reportedBy', kind)).toEqual(sorted(named));
     });
 
-    it.each(Object.entries(SOURCE_FILES).filter(([, kind]) => kind !== 'code'))('%s can report met exactly the criteria the table gives %s', (file, kind) => {
-        const { named, canBeMet, meetsByVariable } = staticVerdictsOf(path.join(SOURCES_DIR, file));
-        expect(kindsWith('metBy', kind)).toEqual(sorted(meetsByVariable ? named : canBeMet));
+    it.each(Object.entries(READER_FILES_OF_KIND).filter(([kind]) => kind !== 'code'))('%s: the table gives exactly the criteria its readers can report met (%s)', (kind, files) => {
+        const met = new Set(
+            files.flatMap((file) => {
+                const { named, canBeMet, meetsByVariable } = staticVerdictsOf(path.join(SOURCES_DIR, file));
+                return [...(meetsByVariable ? named : canBeMet)];
+            }),
+        );
+        expect(kindsWith('metBy', kind)).toEqual(sorted(met));
     });
 
     it('the code source names no criterion itself: its verdicts are the contract\'s option mapping, NOT MET only', () => {
@@ -332,5 +344,24 @@ describe('4. what follows for a standalone result', () => {
             ],
         });
         expect(configuredSourceKinds(config)).toEqual(['code', 'inflect-register', 'okta-app']);
+    });
+
+    it('counts a runtime source as a reader only when it is the OpenShell gateway, whose criteria the table names', () => {
+        const base = {
+            estate: 'acme',
+            scanner: { agentId: 'agt_scanner', signingKeyEnv: 'SCANNER_SIGNING_KEY' },
+            outputs: [{ kind: 'file', dir: '/out' }],
+            schedule: { everyHours: 24 },
+        };
+        const langsmith = parseScannerConfig({ ...base, sources: [{ kind: 'runtime', product: 'langsmith', endpoint: { cloud: 'us' }, apiKeyEnv: 'LANGSMITH_API_KEY' }] });
+        const openshell = parseScannerConfig({
+            ...base,
+            sources: [{ kind: 'runtime', product: 'openshell', endpoint: 'https://gateway.acme.example:17670', caFile: '/c/ca.crt', certFile: '/c/client.crt', keyFile: '/c/client.key' }],
+        });
+        // LangSmith reports no criterion: counted, it would make OpenShell's reachable in a run that cannot show them.
+        expect(configuredSourceKinds(langsmith)).toEqual([]);
+        expect(harnessCoverageOf(CRITERION_READERS, configuredSourceKinds(langsmith)).readable.has('H3.egress_enforced')).toBe(false);
+        expect(configuredSourceKinds(openshell)).toEqual(['runtime']);
+        expect(harnessCoverageOf(CRITERION_READERS, configuredSourceKinds(openshell)).readable.has('H3.egress_enforced')).toBe(true);
     });
 });

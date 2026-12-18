@@ -267,6 +267,10 @@ function appEntries(stage) {
     add('LICENSE', path.join(ROOT, 'LICENSE'));
     add('NOTICE', path.join(ROOT, 'NOTICE'));
     packageEntries(stage, 'scanner', 'packages/scanner', add);
+    for (const f of filesUnder(path.join(stage, 'packages', 'scanner', 'proto'))) {
+        if (f.link !== undefined) throw new BuildError(`packages/scanner/proto/${f.link} is a link`);
+        add(`packages/scanner/proto/${f.file}`, path.join(stage, 'packages', 'scanner', 'proto', f.file));
+    }
     for (const f of filesUnder(path.join(stage, 'node_modules'))) {
         if (f.file !== undefined) {
             add(`node_modules/${f.file}`, path.join(stage, 'node_modules', f.file));
@@ -293,6 +297,8 @@ function stageProduction(stage) {
         if (!fs.existsSync(dist)) throw new BuildError(`packages/${p}/dist is missing: run \`npm run build\` first`);
         fs.cpSync(dist, path.join(stage, 'packages', p, 'dist'), { recursive: true });
     }
+    // The OpenShell gateway's protocol, read at run time beside dist.
+    fs.cpSync(path.join(ROOT, 'packages', 'scanner', 'proto'), path.join(stage, 'packages', 'scanner', 'proto'), { recursive: true });
 }
 
 /** The zip's tree written out as plain files, then the Dockerfile's require checks and `help` run against it: links gone, does it still resolve? */
@@ -311,6 +317,9 @@ function checkUnpacked(entries, prefix) {
         }
         const help = spawnSync(process.execPath, [path.join(dir, 'app', 'packages', 'scanner', 'dist', 'cli.js'), 'help'], { encoding: 'utf8' });
         if (help.status !== 0) throw new BuildError(`scanent help, run from the unpacked tree, exited ${help.status}:\n${help.stderr}`);
+        // The OpenShell protocol loads from where the unpacked tree keeps it.
+        const proto = spawnSync(process.execPath, ['-e', "require('./dist/openshell-grpc.js').openShellRoot()"], { cwd: path.join(dir, 'app', 'packages', 'scanner'), encoding: 'utf8' });
+        if (proto.status !== 0) throw new BuildError(`the OpenShell protocol did not load from the unpacked tree:\n${proto.stderr}`);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -93,7 +93,7 @@ describe('deploy/Dockerfile', () => {
         for (const line of copies) expect(line).toMatch(/^COPY --from=build \/src\/\S+ \.\/\S+$/);
     });
 
-    it('copies compiled output and manifests into the runtime stage, and no source', () => {
+    it('copies compiled output, manifests and the OpenShell protocol into the runtime stage, and no source', () => {
         const sources = runtime.lines.filter((line) => line.startsWith('COPY ')).map((line) => line.split(' ')[2]);
         expect([...sources].sort()).toEqual([
             '/src/LICENSE',
@@ -108,6 +108,8 @@ describe('deploy/Dockerfile', () => {
             '/src/packages/scanner/dist',
             '/src/packages/scanner/node_modules',
             '/src/packages/scanner/package.json',
+            // The gateway's .proto files, read at run time: data, not source code.
+            '/src/packages/scanner/proto',
         ]);
     });
 

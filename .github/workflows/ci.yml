@@ -644,3 +644,29 @@ jobs:
           set -euo pipefail
           unzip -q zip/scanent-*-linux-x64.zip -d "$RUNNER_TEMP/zip"
           node scripts/compare-app-trees.js "$RUNNER_TEMP/image-app" "$(echo "$RUNNER_TEMP"/zip/scanent-*-linux-x64)/app"
+
+  # The OpenShell source against upstream's own gateway binary, release
+  # v0.1.10, held to its checksum: the transport, mutual TLS, the request log
+  # and a refused certificate, on a real gateway (#8). Not a required check:
+  # it pulls the gateway and a sandbox image from outside GitHub.
+  openshell-gateway:
+    name: OpenShell gateway, real
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install and build
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+
+      - name: Read a real gateway
+        run: deploy/openshell-gateway-test.sh
