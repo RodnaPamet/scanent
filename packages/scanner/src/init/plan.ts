@@ -12,7 +12,7 @@
  */
 import { posix, win32 } from 'path';
 
-import { ConfigError, credentialEnvNames, parseScannerConfig, type ScannerConfig } from '../config';
+import { ConfigError, credentialEnvNames, isOpenShellSource, parseScannerConfig, type ScannerConfig } from '../config';
 import type { PathPlatform } from '../paths';
 import { isAgentSourceKind } from '../scanners';
 import { accessTablesFor, type AccessTable } from './access-guide';
@@ -150,7 +150,7 @@ function credentialNamesOf(config: ScannerConfig): CredentialName[] {
         add(config.inflect.agentRulesApiKeyEnv, false, 'Inflect: a third API key, with admin:agent_rules_ingest and no other scope. It posts the agent-rules report.');
     }
     for (const s of config.sources) {
-        if (s.kind === 'code' || s.kind === 'inflect-register') continue;
+        if (s.kind === 'code' || s.kind === 'inflect-register' || isOpenShellSource(s)) continue;
         if (s.kind === 'mcp') {
             for (const server of s.servers) {
                 if (server.readTokenEnv !== undefined) add(server.readTokenEnv, false, `MCP server ${server.label}: a token that can list tools and nothing else.`);

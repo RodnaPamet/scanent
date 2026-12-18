@@ -339,7 +339,7 @@ function groupsOf(config: ScannerConfig, pending: readonly PendingValue[]): Grou
         });
     }
 
-    const runtime = config.sources.find((s) => s.kind === 'runtime');
+    const runtime = config.sources.find((s) => s.kind === 'runtime' && s.product === 'langsmith');
     if (runtime !== undefined) {
         groups.push({
             prefix: 'langsmith',

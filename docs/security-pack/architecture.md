@@ -54,7 +54,7 @@ flowchart LR
 
     subgraph EXT["Outside the process (not trusted for content)"]
         API["provider APIs<br/>Graph, Okta, Key Vault,<br/>Google IAM, GitHub, LangSmith"]
-        NAMED["hosts the estate names<br/>MCP servers,<br/>self-hosted LangSmith"]
+        NAMED["hosts the estate names<br/>MCP servers,<br/>self-hosted LangSmith,<br/>OpenShell gateways"]
         TEN["a tenant's ingest<br/>(optional, off by default)"]
     end
 
@@ -84,7 +84,7 @@ arrives and is not a run-time flow.
 |---|---|---|---|
 | 1 | Operator to scanner | The configuration (identifiers and the names of credential variables, never values), an optional inventory, credentials through the environment or files, the signing key | In |
 | 2 | Scanner to a provider API | A GET with a read credential; for Microsoft and Google first a token exchange (the one POST a source causes). JSON comes back | Out, then in |
-| 3 | Scanner to a host the estate names | The MCP listing: `initialize`, the initialized notification, `tools/list`. Or the LangSmith reads against a self-hosted address | Out, then in |
+| 3 | Scanner to a host the estate names | The MCP listing: `initialize`, the initialized notification, `tools/list`. Or the LangSmith reads against a self-hosted address. Or the OpenShell gateway's five read calls, gRPC over mutual TLS | Out, then in |
 | 4 | Scanner to a code root | Directory listings and file contents, read as text | In |
 | 5 | Scanner to the egress proxy | CONNECT requests; the proxy opens the tunnel or refuses | Out |
 | 6 | Scanner to the output directory | Six files per run and a pointer to the newest run | Out |

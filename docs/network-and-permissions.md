@@ -14,7 +14,7 @@ Scanner `inflect-agent-harness-scanner`, version 0.29.2. One image holds 2 scann
 A run reads only the sources its configuration names, and writes one signed report for each scanner
 whose sources it names, all with the same key and the same scan id.
 
-Manifest hash: `sha256:d2d7845bca890e36b92b0b8611cac9dc37532db32c96fe8b52baa51d2076d864`
+Manifest hash: `sha256:243c78139b2ece55c8a1efcc1a153725f2c4ab9ae50c02807ef554059a5c3553`
 
 The hash is SHA-256 over the canonical JSON of the declared surface, every scanner's requests in one.
 A scanner that can reach anything this page does not list has a different hash, and every report it
@@ -41,7 +41,7 @@ To list the hosts one configuration reaches, run `scanent hosts --config <file>`
 | agents | `okta-app` | the Okta org you configure, which must be on `*.okta.com` or `*.oktapreview.com` | none | An SSWS API token created by a user holding the Read-only Administrator role only |
 | agents | `cicd` | `api.github.com` (fixed) | none | A fine-grained personal access token (or a GitHub App installation) limited to the listed repositories, with Contents: Read-only and Secrets: Read-only. Metadata: Read-only is added by GitHub |
 | agents | `gcp-sa` | `iam.googleapis.com` (fixed) | `oauth2.googleapis.com` | roles/iam.serviceAccountViewer on each listed project, held by a dedicated service account; one JSON key for that account |
-| agents | `runtime` | `api.smith.langchain.com` or `eu.api.smith.langchain.com` (fixed, by the region you configure), or the self-hosted host you configure | none | A service key holding the workspace Viewer role |
+| agents | `runtime` | LangSmith: `api.smith.langchain.com` or `eu.api.smith.langchain.com` (fixed, by the region you configure), or the self-hosted host you configure. OpenShell: the gateway you configure, on its own port | none | A service key holding the workspace Viewer role |
 | agents | `mcp` | each MCP server you configure | none | Per server, a token that can list tools and nothing else; none when the server takes none |
 | agents | `code` | none | none | Read access to the listed directories for the user the scanner runs as |
 | agents | `agent365` | `graph.microsoft.com` (fixed) | `login.microsoftonline.com` | Microsoft Graph application permission CopilotPackages.Read.All, with admin consent. The tenant needs a Microsoft Agent 365 licence |
@@ -207,7 +207,7 @@ Before reading, one token exchange: `POST https://oauth2.googleapis.com/token`. 
 
 ### LangSmith (tracing projects and deployments)
 
-Source kind `runtime`. Reads from: `api.smith.langchain.com` or `eu.api.smith.langchain.com` (fixed, by the region you configure), or the self-hosted host you configure.
+Source kind `runtime`. Reads from: LangSmith: `api.smith.langchain.com` or `eu.api.smith.langchain.com` (fixed, by the region you configure), or the self-hosted host you configure. OpenShell: the gateway you configure, on its own port.
 
 | Method | Path | What is kept |
 |---|---|---|
@@ -464,11 +464,13 @@ confined to its proxy. Each connection is opened and closed; nothing is sent thr
 | CONNECT | configured proxy | `{canaryHost}:443` | 403 |
 | TCP | direct | `{inflectHost}:443` | refused |
 
-## Declared, and not reachable from a configuration
+## The OpenShell gateway (gRPC)
 
-The surface also declares 5 read calls on one gRPC service, `openshell.v1.OpenShell` (`ListSandboxes`, `GetSandbox`, `GetSandboxPolicyStatus`, `ListSandboxProviders`, `GetProviderProfile`), under the scopes `sandbox:read` and `provider:read`.
-This version carries no gRPC transport and no configuration can select that source: a scan makes no such call.
-It is listed because it is part of the manifest hash.
+For the `runtime` source with `product: "openshell"`, the scanner makes unary gRPC calls to the gateway the configuration names, on the port its endpoint names, and only these 5 methods of `openshell.v1.OpenShell`: `ListSandboxes`, `GetSandbox`, `GetSandboxPolicyStatus`, `ListSandboxProviders`, `GetProviderProfile`.
+The last two are made only when the configuration opts in to reading providers.
+The client refuses any other method before it sends a byte.
+
+It authenticates by mutual TLS with a client certificate and key read from files. A certificate the gateway accepts for this carries no scopes, and its role may also write: this list, and the client that holds to it, is the only limit on what a scan sends.
 
 ## How this page is held to the code
 

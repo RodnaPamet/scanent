@@ -96,6 +96,7 @@ disclosure, **D**enial of service, **E**levation of privilege.
 |---|---|---|---|
 | S, E | A configured URL, or the name behind it, points at a loopback, link-local, private or cloud-metadata address (server-side request forgery) | Checked when the configuration is read and again before every request: every address the name resolves to must be reachable under the rules. The spellings covered are the ones in the test's tables, and no others are claimed: a URL host in decimal, octal, hex or short form, and with a trailing dot; an IPv4 address inside an IPv6 one as v4-mapped, v4-compatible, v4-translated, NAT64 (the well-known and the local-use prefix) and 6to4. Refused without an allowlist: the private, carrier-grade NAT and unique-local ranges, and the ranges that are not the public internet (192.0.0.0/24, benchmarking 198.18.0.0/15, multicast, 240.0.0.0/4, site-local, Teredo). Refused inside any allowlist: loopback, "this host", link-local (169.254.169.254 among it), and the metadata addresses that sit outside link-local: `fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`. Another provider's metadata address that is neither link-local nor on that list is the operator's to keep out of the allowlist. `packages/scanner/src/customer-host.ts` (`customerOriginProblem`, `assertResolvesReachable`, `isNeverAllowlistable`, `addressReachable`) | `packages/scanner/tests/ssrf.test.ts`, `packages/contract/tests/cidr.test.ts` |
 | S | The name resolves to a public address at the check and a private one at the connection (DNS rebinding) | The check runs before each request, so a rebind between two requests stops the read. Behind scanent's own proxy the proxy resolves once and dials the address it checked. On the direct path the gap between check and connection remains: see [Residual risks](#residual-risks) | `packages/scanner/tests/ssrf.test.ts`, `packages/scanner/tests/egress-proxy.test.ts` |
+| T | An OpenShell gateway is asked to do something. Its certificate may write, so the gateway would not refuse | One method per declared read call, and any other method refused before a connection is opened; the five reads are named in the surface whose hash is in every report. `packages/scanner/src/openshell-grpc.ts` (`callRead`, `isDeclaredRead`), `packages/scanner/src/scanner-surface.ts` (`readsGateway`). See [Residual risks](#residual-risks), 18 | `packages/scanner/tests/openshell-grpc.test.ts`, `deploy/openshell-gateway-test.sh` |
 | T | An MCP server is asked to do something | Three messages only: `initialize`, the initialized notification, `tools/list`. No tool is ever called. `packages/scanner/src/http.ts` (`MCP_MESSAGES`), `packages/scanner/src/scanner-surface.ts` (`isDeclaredMcpMessage`) | `packages/scanner/tests/mcp-source.test.ts`, `packages/scanner/tests/read-only-proof.test.ts`, step 11 of `deploy/smoke.sh` |
 | I | An MCP server's tool descriptions or instructions carry text meant for a model, or a secret | Tool names and hashes are kept; descriptions and instructions are not reported. A secret-shaped name refuses the report | `packages/scanner/tests/mcp-source.test.ts`, `packages/scanner/tests/source-secret-canary.test.ts` |
 
@@ -274,6 +275,17 @@ Stated plainly. None of these is closed by the code.
     short. The other controls of the line (read-only, no capability, no new
     privilege, the user, no network where none is needed) stay on
     (`packages/scanner/tests/launcher.test.ts`).
+18. **The OpenShell gateway's certificate can write.** A gateway admits a
+    client certificate with organisational unit `openshell-user`, and such a
+    certificate carries no scopes: the gateway lets it create, change and
+    delete sandboxes. Nothing at the gateway limits it to reads. The scanner's
+    wire has one method per declared read and refuses any other before it
+    connects (`packages/scanner/src/openshell-grpc.ts`, held by
+    `packages/scanner/tests/openshell-grpc.test.ts`), so a scan sends only
+    those five calls, but whoever holds the key file holds a writer. Make the
+    key on the scanner's machine, keep it readable by the scanning account
+    only (the scanner refuses it otherwise), and ask the gateway's
+    administrator to revoke the certificate when the engagement ends.
 
 ## What has not been done
 

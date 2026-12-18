@@ -22,9 +22,10 @@
  *
  * What this does not cover, and why. The egress proof (`provesEgress`) dials
  * through a probe of its own and makes no HTTP request; `egress-proxy.test.ts`
- * holds it. The OpenShell gateway (`readsGateway`) is declared and no
- * configuration reaches it: its wire answers UNREACHABLE without a request,
- * and this test fails if a gateway call is ever recorded.
+ * holds it. The OpenShell gateway (`readsGateway`) is read over gRPC on its own
+ * wire, not the HTTP wire recorded here; `openshell-grpc.test.ts` records every
+ * call a real gRPC server receives against the declared list, and this test
+ * fails if a gateway path ever reaches the HTTP wire.
  */
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { lstat, readdir, readFile } from 'fs/promises';
@@ -329,7 +330,10 @@ describe('the one post: a signed report to the tenant, and nothing else', () => 
 
 describe('exhaustiveness', () => {
     it('the rows are the source kinds of the configuration schema, each once', () => {
-        const schemaKinds = SourceConfigSchema.options.map((option) => option.shape.kind.value as string).sort();
+        // The runtime kind is one option per product; the kind appears once.
+        const schemaKinds = [
+            ...new Set(SourceConfigSchema.options.flatMap((option) => ('shape' in option ? [option.shape.kind.value as string] : option.options.map((o) => o.shape.kind.value as string)))),
+        ].sort();
         // The agent rows, and the integrations row of its own.
         expect([...new Set([...ROWS.map((r) => r.kind as string), ...INTEGRATION_ROWS.map((r) => r.kind)])].sort()).toEqual(schemaKinds);
         expect([...ESTATE_SOURCE_KINDS, ...Object.keys(INTEGRATIONS_ESTATE_SOURCES)].sort()).toEqual(schemaKinds);

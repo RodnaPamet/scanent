@@ -13,11 +13,11 @@
  *
  * ── READ-ONLY, HELD THREE WAYS ──────────────────────────────────────────
  *
- * `OpenShellReadWire` has three methods and no fourth; `scanner-surface.ts`
- * declares those three into the manifest hash; and every one of them requires
- * `sandbox:read` in the proto while every mutation requires `sandbox:write`.
- * The third holds even if this file is wrong, which is why the reader asks for
- * `OPENSHELL_READ_SCOPE` and never widens it. `http.ts` carries the argument.
+ * `OpenShellReadWire` has five methods, every one a read; the gRPC client
+ * refuses any other method before it sends a byte; and `scanner-surface.ts`
+ * declares the five into the manifest hash. The GATEWAY does not hold it: the
+ * scanner authenticates by mutual TLS, and an `openshell-user` certificate
+ * carries no scopes and may write. `http.ts` carries the argument.
  *
  * NEVER ProviderClient. That retrieves credential VALUES over mTLS with an
  * `OU=operator` certificate. This source names credentials by reference only,
@@ -76,7 +76,8 @@ import { createHash } from 'crypto';
 
 import type { CriterionVerdict } from '@rodnapamet/scanent-contract/harness-ladder';
 
-import { OPENSHELL_METHODS, OPENSHELL_PROFILE_SCOPE, OPENSHELL_READ_SCOPE, OPENSHELL_SERVICE, type OpenShellTarget } from '../http';
+import { OPENSHELL_METHODS, OPENSHELL_SERVICE, type OpenShellSandboxRef, type OpenShellTarget } from '../http';
+import { assertResolvesReachable, parsePrivateCidrAllowlist, resolveWithDns, type CustomerHostCheck, type PrivateCidrAllowlist, type ResolveHost } from '../customer-host';
 import {
     isPlainId,
     SourceReadError,
@@ -90,7 +91,7 @@ import {
     type SourceRead,
 } from '../source';
 
-export { OPENSHELL_METHODS, OPENSHELL_PROFILE_SCOPE, OPENSHELL_READ_SCOPE, OPENSHELL_SERVICE };
+export { OPENSHELL_METHODS, OPENSHELL_SERVICE };
 
 /** Most sandboxes one read follows. A listing longer than this is reported, not read forever. */
 export const MAX_SANDBOXES = 5_000;
@@ -270,19 +271,34 @@ export function verdictsFor(facts: PolicyFacts, opts: { readonly loaded?: boolea
 }
 
 /**
- * Whether the runtime has loaded the policy the sandbox declares.
+ * The policy IN FORCE, when the runtime has loaded the latest revision; null
+ * otherwise.
  *
- * `active_version` is the loaded revision. Equal to the declared version means
- * in force. Anything else — a mismatch, an absent field, a status that could
- * not be read, a declared version the policy did not carry — is not evidence
- * that it is, and returns false rather than null, because every caller would
- * have to treat null as false anyway.
+ * `GetSandboxPolicyStatus` for the latest revision answers the revision (its
+ * number, its load status, and the policy it carries) and `active_version`,
+ * the revision the runtime has actually loaded. In force means all three
+ * agree: the revision reports `POLICY_STATUS_LOADED`, and `active_version` is
+ * that revision's number. A revision that is pending, failed or superseded,
+ * an `active_version` that names another revision, and a status that could
+ * not be read are all "not in force", never a guess.
+ *
+ * The REVISION's number is compared, never the policy's own `version` field.
+ * That field versions the policy DOCUMENT (it is 1 for every policy today),
+ * and the first build of this source compared against it: a real v0.1.10
+ * gateway answered `active_version: 2` for a revision 2 whose policy said
+ * `version: 1`, so every loaded policy would have read as not in force.
  */
-export function policyIsLoaded(status: unknown, declaredVersion: number | null): boolean {
-    if (declaredVersion === null) return false;
-    if (status === null || typeof status !== 'object') return false;
-    const active = (status as Record<string, unknown>).active_version;
-    return typeof active === 'number' && Number.isInteger(active) && active === declaredVersion;
+export function policyInForce(status: unknown): { readonly policy: unknown } | null {
+    if (status === null || typeof status !== 'object') return null;
+    const s = status as Record<string, unknown>;
+    const rev = s.revision;
+    if (rev === null || typeof rev !== 'object') return null;
+    const r = rev as Record<string, unknown>;
+    const active = s.active_version;
+    if (r.status !== 'POLICY_STATUS_LOADED') return null;
+    if (typeof active !== 'number' || !Number.isInteger(active) || active <= 0) return null;
+    if (r.version !== active) return null;
+    return { policy: r.policy ?? null };
 }
 
 /**
@@ -322,7 +338,9 @@ export function profileBindsCredential(profile: unknown): boolean {
  */
 export function credentialOf(provider: unknown, sandboxId: string): ObservedCredential | null {
     if (provider === null || typeof provider !== 'object') return null;
-    const name = (provider as Record<string, unknown>).name;
+    // A provider is named in its `metadata`, as every gateway resource is.
+    const meta = (provider as Record<string, unknown>).metadata;
+    const name = meta !== null && typeof meta === 'object' ? (meta as Record<string, unknown>).name : undefined;
     if (!isPlainId(name)) return null;
     return {
         ref: `openshell://sandbox/${sandboxId}/provider/${name}`,
@@ -345,10 +363,16 @@ export interface OpenShellOptions {
      *
      * With it off: sandboxes are reported with no credentials, and
      * `H2.credential_bound` is unevidenced. With it on: credentials by
-     * reference, the criterion becomes answerable, and the token needs
-     * `OPENSHELL_PROFILE_SCOPE` as well.
+     * reference, and the criterion becomes answerable from each provider's
+     * profile.
      */
     readonly readProviders?: boolean;
+    /** Private ranges the gateway's name may resolve into. Absent, none. */
+    readonly egressPrivateCidrAllowlist?: readonly string[];
+    /** How the gateway's name is resolved before the read. Absent, DNS. */
+    readonly resolveHost?: ResolveHost;
+    /** How the resolved addresses are checked. Absent, `assertResolvesReachable`. */
+    readonly checkHost?: CustomerHostCheck;
 }
 
 /**
@@ -356,6 +380,25 @@ export interface OpenShellOptions {
  * INCOMPLETE with the wire's reason, never COMPLETE-and-empty.
  */
 export function openShellSource(opts: OpenShellOptions): HarnessSource {
+    const resolve = opts.resolveHost ?? resolveWithDns;
+    const check: CustomerHostCheck = opts.checkHost ?? assertResolvesReachable;
+    // An entry that does not parse admits nothing: the configuration refuses one.
+    const allowlist: PrivateCidrAllowlist = parsePrivateCidrAllowlist(opts.egressPrivateCidrAllowlist ?? []) ?? [];
+    /**
+     * The gateway is a host the estate names, so the address it resolves to
+     * is checked before the read, as every customer-named host is
+     * (`customer-host.ts`): public, or private inside the allowlist, and never
+     * loopback, link-local or metadata.
+     */
+    const checkGateway = async (): Promise<void> => {
+        let host: string;
+        try {
+            host = new URL(opts.target.endpoint).hostname;
+        } catch {
+            throw new SourceReadError('UNREACHABLE', 'the OpenShell endpoint is not a URL');
+        }
+        await check(host, resolve, allowlist);
+    };
     return {
         kind: 'runtime',
         product: 'openshell',
@@ -363,8 +406,10 @@ export function openShellSource(opts: OpenShellOptions): HarnessSource {
             const observations: Observation[] = [];
             let rows = 0;
             try {
+                await checkGateway();
                 let cursor: string | null = null;
                 const seen = new Set<string>();
+                const cursors = new Set<string>();
                 do {
                     const page = await ctx.openshell.listSandboxes(opts.target, cursor);
                     for (const raw of page.sandboxes) {
@@ -372,14 +417,18 @@ export function openShellSource(opts: OpenShellOptions): HarnessSource {
                         if (rows > MAX_SANDBOXES) {
                             throw new SourceReadError('BYTE_CAP', 'the sandbox listing ran past the cap');
                         }
-                        const id = sandboxIdOf(raw);
-                        if (id === null) continue;
-                        if (seen.has(id)) {
+                        const ref = sandboxRefOf(raw);
+                        if (ref === null) continue;
+                        if (seen.has(ref.id)) {
                             throw new SourceReadError('PAGINATION_TORN', 'the listing served one sandbox twice');
                         }
-                        seen.add(id);
-                        observations.push(await observe(ctx, opts.target, id, opts.readProviders === true));
+                        seen.add(ref.id);
+                        observations.push(await observe(ctx, opts.target, ref, opts.readProviders === true));
                     }
+                    if (page.nextCursor !== null && cursors.has(page.nextCursor)) {
+                        throw new SourceReadError('PAGINATION_TORN', 'the listing handed back a page token it had already given');
+                    }
+                    if (page.nextCursor !== null) cursors.add(page.nextCursor);
                     cursor = page.nextCursor;
                 } while (cursor !== null);
                 return sourceResult('runtime', rows, observations, null);
@@ -392,56 +441,78 @@ export function openShellSource(opts: OpenShellOptions): HarnessSource {
             await ProbeLog.run(async () => {
                 let host = '';
                 try {
-                    host = new URL(opts.target.url).hostname;
+                    host = new URL(opts.target.endpoint).hostname;
                 } catch {
                     // The read below fails on the same URL and says so.
                 }
-                await log.read('sandboxes', host, () => ctx.openshell.listSandboxes(opts.target, null));
-                log.write({ state: 'NOT_OBSERVABLE', verify: 'confirm at the gateway that the token holds sandbox:read and no write scope' });
+                await log.read('sandboxes', host, async () => {
+                    await checkGateway();
+                    return ctx.openshell.listSandboxes(opts.target, null);
+                });
+                log.write({
+                    state: 'NOT_OBSERVABLE',
+                    verify: 'an mTLS user certificate carries no scopes and may write; only scanent\'s declared request list keeps the scan to reads',
+                });
             });
             return log.steps;
         },
     };
 }
 
-/** A sandbox's id, when the listing row carries a plain one. */
-export function sandboxIdOf(raw: unknown): string | null {
+/**
+ * A listing row's identity: the id it is reported by, and the workspace and
+ * name the gateway addresses it by. Null when any of the three is not a plain
+ * value, so a row the reader cannot address is skipped rather than guessed at.
+ */
+export function sandboxRefOf(raw: unknown): (OpenShellSandboxRef & { readonly id: string }) | null {
     if (raw === null || typeof raw !== 'object') return null;
-    const id = (raw as Record<string, unknown>).id ?? (raw as Record<string, unknown>).sandbox_id;
-    return isPlainId(id) ? id : null;
+    const meta = (raw as Record<string, unknown>).metadata;
+    if (meta === null || typeof meta !== 'object') return null;
+    const m = meta as Record<string, unknown>;
+    if (!isPlainId(m.id) || !isPlainId(m.name) || !isPlainId(m.workspace)) return null;
+    return { id: m.id, name: m.name, workspace: m.workspace };
 }
 
 async function observe(
     ctx: SourceContext,
     target: OpenShellTarget,
-    id: string,
+    ref: OpenShellSandboxRef & { readonly id: string },
     readProviders: boolean,
 ): Promise<Observation> {
-    const sandbox = await ctx.openshell.getSandbox(target, id);
+    const id = ref.id;
+    const sandbox = await ctx.openshell.getSandbox(target, ref);
     const spec = sandbox !== null && typeof sandbox === 'object' ? (sandbox as Record<string, unknown>).spec : null;
-    const policy = spec !== null && typeof spec === 'object' ? (spec as Record<string, unknown>).policy : null;
-    const facts = policyFacts(policy);
+    const declared = spec !== null && typeof spec === 'object' ? (spec as Record<string, unknown>).policy : null;
 
-    const status = await ctx.openshell.getSandboxPolicyStatus(target, id);
-    const loaded = policyIsLoaded(status, facts.declaredVersion);
+    // The facts come from the policy IN FORCE when there is one; otherwise
+    // from the declared policy, and no policy-derived verdict is met.
+    const inForce = policyInForce(await ctx.openshell.getSandboxPolicyStatus(target, ref));
+    const facts = policyFacts(inForce?.policy ?? declared);
+    const loaded = inForce !== null;
 
     // Both provider calls sit behind the one opt-in: the listing because it is
-    // secret-bearing in shape, the profile because it needs a second scope.
+    // secret-bearing in shape, the profile because it reads another definition.
     let credentials: ObservedCredential[] = [];
     let credentialBound = false;
     if (readProviders) {
-        const { providers } = await ctx.openshell.listSandboxProviders(target, id);
+        const { providers } = await ctx.openshell.listSandboxProviders(target, ref);
         credentials = providers.map((p) => credentialOf(p, id)).filter((c): c is ObservedCredential => c !== null);
-        const types = providers
-            .map((p) => (p !== null && typeof p === 'object' ? (p as Record<string, unknown>).type : null))
-            .filter((v): v is string => isPlainId(v));
+        // Each provider's profile: its `type` is the profile's id, and its
+        // `profile_workspace` the workspace the profile is kept in (empty for a
+        // platform profile). A provider whose type is not a plain id is not
+        // looked up, and leaves the sandbox unbound.
+        const profiles = providers.map((p) => {
+            const r = p !== null && typeof p === 'object' ? (p as Record<string, unknown>) : {};
+            const pw = r.profile_workspace;
+            const workspace = pw === undefined || pw === '' ? null : isPlainId(pw) ? pw : undefined;
+            return isPlainId(r.type) && workspace !== undefined ? { id: r.type, workspace } : null;
+        });
         // Bound only when EVERY attached provider's profile scopes it. One
         // unscoped credential is one the agent can point anywhere.
-        credentialBound = types.length > 0 && types.length === providers.length;
-        for (const type of types) {
-            if (!profileBindsCredential(await ctx.openshell.getProviderProfile(target, type))) {
-                credentialBound = false;
-            }
+        credentialBound = providers.length > 0 && profiles.every((p) => p !== null);
+        for (const profile of profiles) {
+            if (profile === null) continue;
+            if (!profileBindsCredential(await ctx.openshell.getProviderProfile(target, profile))) credentialBound = false;
         }
     }
 

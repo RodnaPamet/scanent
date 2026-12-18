@@ -396,6 +396,14 @@ who made it, when and the comment; this list keeps the reasoning with the code.
   tenant with a Microsoft Agent 365 licence, and no live directory holding an
   agent identity, has been read; the identity listing is on Graph's beta
   endpoint, which Microsoft may change.
+- The OpenShell gateway source has run against an in-process gRPC server
+  (`packages/scanner/tests/openshell-grpc.test.ts`), and against upstream's
+  own gateway binary, release v0.1.10, on the maker's machine and on
+  GitHub's `ubuntu-latest` runner (`deploy/openshell-gateway-test.sh`, the
+  `openshell-gateway` job in `.github/workflows/ci.yml`, not a required
+  check): one sandbox, its policy in force, the scanner's certificate making
+  declared reads only, and a certificate from another CA refused. No
+  client's gateway, and no gateway of another release, has been read.
 - CodeQL and Scorecard have each run and finished. CodeQL's findings have
   been reviewed only where
   [Static analysis findings dismissed](#static-analysis-findings-dismissed)
@@ -433,8 +441,9 @@ and the [threat model](../threat-model.md).
 - **Read-only proof.** Every source and every preflight is run against a
   recorder; a request that is not declared, or a declared request that
   nothing makes, fails. Two parts of the declaration are outside that check:
-  the five OpenShell gateway calls, which are declared and cannot be reached,
-  and the egress proof's probes, which have a test of their own.
+  the five OpenShell gateway calls, which go over gRPC and are held by a test
+  that runs a gRPC server of its own, and the egress proof's probes, which
+  have a test of their own.
 - **Secret canaries.** Secret-shaped values are planted in provider responses
   and in outputs; the tests fail if one reaches a report, a file or the
   process's output.

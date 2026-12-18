@@ -50,6 +50,7 @@
  * credential; neither belongs in a log line, so the callers log kinds and
  * counts and nothing else.
  */
+import { createOpenShellWire } from './openshell-grpc';
 import { SourceReadError, type IncompleteReason } from './source';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -199,91 +200,116 @@ export const MCP_PROTOCOL_VERSION = '2025-06-18';
 export const MCP_MESSAGES = ['initialize', 'notifications/initialized', 'tools/list'] as const;
 
 /**
- * The OpenShell gateway, as the reader reaches it: the gRPC endpoint and the
- * bearer token every call carries.
+ * The OpenShell gateway, as the reader reaches it: its gRPC endpoint, and the
+ * mutual-TLS material every connection presents.
+ *
+ * The three files are PATHS, never values. The client's private key lives in
+ * a file only its owner can read, never in an environment variable, which
+ * anything that dumps the environment would see. The reader checks the file
+ * before it opens it (`openshell-grpc.ts`).
  */
 export interface OpenShellTarget {
-    /** The gateway's gRPC endpoint, https. */
-    readonly url: string;
-    /** The bearer header, and nothing else. */
-    readonly headers: Readonly<Record<string, string>>;
+    /** The gateway's endpoint, `https://host:port`. */
+    readonly endpoint: string;
+    /** The CA that signed the gateway's certificate. The system CA store is never used for this gateway. */
+    readonly caFile: string;
+    /** The client certificate, signed by the gateway's CA. */
+    readonly certFile: string;
+    /** The client's private key. A regular file, readable by its owner alone. */
+    readonly keyFile: string;
+    /** The name the gateway's certificate is checked against, when it is not the endpoint's host. */
+    readonly servername?: string;
+    /** One workspace to read. Absent, every workspace the certificate may read. */
+    readonly workspace?: string;
+}
+
+/** One sandbox, as the gateway addresses it: by workspace and name. */
+export interface OpenShellSandboxRef {
+    readonly workspace: string;
+    readonly name: string;
 }
 
 /**
  * THE OPENSHELL GATEWAY READ — a wire of its own, not a widened `ReadOnlyHttp`.
  *
  * The gateway speaks gRPC and nothing else: `proto/openshell.proto` at the
- * pinned release declares 84 RPCs on `openshell.v1.OpenShell` and carries ZERO
- * `google.api.http` annotations, so there is no REST transcoding for `getJson`
- * to reach. Widening `ReadOnlyHttp` with a second verb was considered and
- * refused: its one-method shape is what makes a
- * source unable to write BY CONSTRUCTION, and a second method would turn that
- * into a property maintained by review. `McpListingWire` and `RegisterReadWire`
- * are the precedent — a narrow wire per protocol, each with its own declared
+ * vendored release declares well over eighty RPCs on `openshell.v1.OpenShell`
+ * and carries ZERO `google.api.http` annotations, so there is no REST
+ * transcoding for `getJson` to reach. Widening `ReadOnlyHttp` with a second
+ * verb was considered and refused: its one-method shape is what makes a source
+ * unable to write BY CONSTRUCTION. `McpListingWire` and `RegisterReadWire` are
+ * the precedent — a narrow wire per protocol, each with its own declared
  * surface.
  *
- * READ-ONLY IS HELD THREE INDEPENDENT WAYS, which is why it is worth stating:
+ * READ-ONLY IS HELD BY THE SCANNER, AND ONLY BY IT. That is measured, not
+ * assumed:
  *
- *   1. THIS INTERFACE. Three methods. There is no create, exec, delete or
- *      set-policy to call, and no method parameter to smuggle one through.
- *   2. THE DECLARED SURFACE. `scanner-surface.ts` names these three and they
- *      are hashed into `scannerManifestHash()`, so a fourth cannot ship without
+ *   1. THIS INTERFACE. Five methods, every one a read. There is no create,
+ *      exec, delete or set-policy to call, and no method parameter to smuggle
+ *      one through.
+ *   2. THE ONE CALL PATH. `openshell-grpc.ts` refuses, before a byte is sent,
+ *      any method that is not in `OPENSHELL_METHODS`.
+ *   3. THE DECLARED SURFACE. `scanner-surface.ts` names these five and they
+ *      are hashed into `scannerManifestHash()`, so a sixth cannot ship without
  *      changing the hash every tenant sees on every scan.
- *   3. THE TOKEN'S SCOPE. All three RPCs declare `scope: "sandbox:read"` with
- *      `workspace_role: "user"` in the proto. Every mutation the reader must
- *      never make — `CreateSandbox`, `DeleteSandbox`, `ExecSandbox`,
- *      `AttachSandboxProvider` — declares `sandbox:write`. So a correctly
- *      scoped credential is refused by the GATEWAY before the method runs,
- *      independently of anything in this repository.
  *
- * The third is the only one that still holds if this file is wrong, which is
- * the reason the reader asks for `sandbox:read` and refuses to widen it.
+ * The gateway does NOT hold it. The proto marks these reads `sandbox:read`
+ * and every mutation `sandbox:write`, but those scopes apply on the bearer
+ * path only. A client authenticated by mutual TLS holds the role its
+ * certificate's OU names (`openshell-user`) and no scopes at all, and that
+ * role may write. Measured against a running gateway by Inflect (2026-10-30)
+ * and again here against v0.1.10: a certificate with `OU=openshell-user`
+ * created a sandbox. So the certificate the scanner is given CAN write, and
+ * the three points above are what keep a scan to reads.
  */
 export interface OpenShellReadWire {
-    /** One page of `ListSandboxes`. Throws `SourceReadError`. */
+    /**
+     * One page of `ListSandboxes`, across every workspace the certificate may
+     * read, or the target's one workspace. Throws `SourceReadError`.
+     */
     listSandboxes(
         target: OpenShellTarget,
         cursor: string | null,
     ): Promise<{ readonly sandboxes: readonly unknown[]; readonly nextCursor: string | null }>;
-    /** `GetSandbox` — one sandbox, including `spec.policy`. Throws `SourceReadError`. */
-    getSandbox(target: OpenShellTarget, sandboxId: string): Promise<unknown>;
+    /** `GetSandbox` — one sandbox, including `spec.policy`. Resolves the response's `sandbox`. Throws `SourceReadError`. */
+    getSandbox(target: OpenShellTarget, sandbox: OpenShellSandboxRef): Promise<unknown>;
     /**
-     * `GetSandboxPolicyStatus` — the revision the runtime has LOADED, which is
-     * what separates a policy in force from one merely stored. Same
-     * `sandbox:read` scope as the rest.
+     * `GetSandboxPolicyStatus` for the latest revision — the revision, its
+     * load status and the version the runtime has LOADED, which is what
+     * separates a policy in force from one merely stored.
      */
-    getSandboxPolicyStatus(target: OpenShellTarget, sandboxId: string): Promise<unknown>;
+    getSandboxPolicyStatus(target: OpenShellTarget, sandbox: OpenShellSandboxRef): Promise<unknown>;
     /**
-     * `ListSandboxProviders` — the providers attached to one sandbox.
+     * `ListSandboxProviders` — the providers attached to one sandbox, every
+     * page of them.
      *
      * SECRET-BEARING IN SHAPE, which is why reading it is opt-in. The
      * `Provider` message it returns carries
      * `map<string, string> credentials = 3 [(openshell.options.v1.secret) = true]`.
-     * Whether the gateway populates that under a `sandbox:read` token is NOT
-     * established here, so the reader is built for the worse case: the call is
-     * gated off by default and the member is never read.
+     * Whether the gateway populates that for this caller is not established
+     * here, so the reader is built for the worse case: the call is gated off
+     * by default and the member is never read.
      */
-    listSandboxProviders(target: OpenShellTarget, sandboxId: string): Promise<{ readonly providers: readonly unknown[] }>;
+    listSandboxProviders(target: OpenShellTarget, sandbox: OpenShellSandboxRef): Promise<{ readonly providers: readonly unknown[] }>;
     /**
      * `GetProviderProfile` — the profile a provider was created from, which
-     * declares the endpoints a credential is scoped to.
-     *
-     * A DEFINITION, not an instance: `ProviderProfileCredential` carries
-     * `name`, `env_vars` and `auth_style` and NO value, unlike the `Provider`
-     * instance above. So this call is not secret-bearing — but it needs
-     * `provider:read`, a SECOND scope on the client's credential, which is why
-     * it is reached only through the same opt-in.
+     * declares the endpoints a credential is scoped to. A DEFINITION, not an
+     * instance: its credentials name `env_vars` and carry no value. Reached
+     * only through the same opt-in. `workspace` is the provider's
+     * `profile_workspace`; null asks for a platform profile, whose request
+     * names no workspace, as the protocol says.
      */
-    getProviderProfile(target: OpenShellTarget, profileId: string): Promise<unknown>;
+    getProviderProfile(target: OpenShellTarget, profile: { readonly workspace: string | null; readonly id: string }): Promise<unknown>;
 }
 
 /** The fully-qualified gRPC service the reader calls, and no other. */
 export const OPENSHELL_SERVICE = 'openshell.v1.OpenShell';
 
 /**
- * The three methods the reader may call on it, and no other. The siblings it
- * must not call sit on the SAME service — `ExecSandbox` and `DeleteSandbox`
- * among them — which is why this list is declared rather than assumed.
+ * The five methods the reader may call on it, and no other. The siblings it
+ * must not call sit on the SAME service — `CreateSandbox`, `ExecSandbox` and
+ * `DeleteSandbox` among them — which is why this list is declared rather than
+ * assumed, and why `openshell-grpc.ts` refuses anything else before sending.
  */
 export const OPENSHELL_METHODS = [
     'ListSandboxes',
@@ -293,20 +319,8 @@ export const OPENSHELL_METHODS = [
     'GetProviderProfile',
 ] as const;
 
-/**
- * The one OAuth scope the reader asks for. Named here so the request and the
- * declaration cannot drift: every method above requires exactly this, and every
- * mutation requires `sandbox:write`, which this token does not carry.
- */
-export const OPENSHELL_READ_SCOPE = 'sandbox:read';
-
-/**
- * The second scope, asked for ONLY when an estate opts in to reading providers.
- * `GetProviderProfile` requires it; nothing else the reader calls does. Kept
- * separate from `OPENSHELL_READ_SCOPE` so a default scan asks for one scope and
- * the widening is visible in configuration rather than implied.
- */
-export const OPENSHELL_PROFILE_SCOPE = 'provider:read';
+/** The vendored release of the gateway's protocol, `proto/openshell/<release>/`. */
+export const OPENSHELL_PROTO_RELEASE = 'v0.1.10';
 
 export interface TokenExchange {
     /**
@@ -707,48 +721,9 @@ export function createSourceWire(
         },
     };
 
-    /*
-        THE OPENSHELL WIRE IS DECLARED AND NOT YET CARRIED.
-
-        The gateway speaks gRPC: HTTP/2 framing and protobuf encoding, which
-        this `Transport` — fetch over JSON, shared by every other wire — does
-        not do. Reaching it needs either a gRPC client dependency, which lands
-        in the BLOCKING `npm audit --omit=dev --audit-level=moderate` gate and
-        in this scanner's own supply chain, or generated protobuf codecs from
-        NVIDIA's pinned protos. That is a dependency decision, and it is not
-        this change.
-
-        So the three methods answer UNREACHABLE with a reason that says which
-        step is missing. That is the contract's own rule rather than a
-        placeholder: "a source that could not be read is reported, never
-        omitted", and UNREACHABLE is the reason that claims least. A scan
-        configured for OpenShell therefore reports INCOMPLETE/UNREACHABLE and
-        signs a truthful report, instead of throwing or — far worse — returning
-        COMPLETE with no sandboxes, which would read as an estate that runs
-        none.
-
-        The source itself is complete and fully tested against a fake wire
-        (`tests/openshell-source.test.ts`): the
-        policy-to-verdict mapping is pure and needs no transport. Only the
-        bytes are missing.
-    */
-    const openshell: OpenShellReadWire = {
-        async listSandboxes() {
-            throw new SourceReadError('UNREACHABLE', 'the OpenShell gRPC transport is not built into this scanner');
-        },
-        async getSandbox() {
-            throw new SourceReadError('UNREACHABLE', 'the OpenShell gRPC transport is not built into this scanner');
-        },
-        async getSandboxPolicyStatus() {
-            throw new SourceReadError('UNREACHABLE', 'the OpenShell gRPC transport is not built into this scanner');
-        },
-        async listSandboxProviders() {
-            throw new SourceReadError('UNREACHABLE', 'the OpenShell gRPC transport is not built into this scanner');
-        },
-        async getProviderProfile() {
-            throw new SourceReadError('UNREACHABLE', 'the OpenShell gRPC transport is not built into this scanner');
-        },
-    };
+    // The OpenShell gateway speaks gRPC, which this transport's `fetch` does
+    // not; `openshell-grpc.ts` carries it, with the same deadline and cap.
+    const openshell = createOpenShellWire({ deadline: t.deadline, now: t.now, responseCap });
 
     /**
      * The key, exchanged for a token whose audience is the register tool alone

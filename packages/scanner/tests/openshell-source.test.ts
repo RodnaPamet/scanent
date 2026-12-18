@@ -25,15 +25,13 @@ import {
     enforcementWord,
     MAX_SANDBOXES,
     OPENSHELL_METHODS,
-    OPENSHELL_PROFILE_SCOPE,
-    OPENSHELL_READ_SCOPE,
     OPENSHELL_SERVICE,
     openShellSource,
     policyDigest,
     policyFacts,
-    policyIsLoaded,
+    policyInForce,
     profileBindsCredential,
-    sandboxIdOf,
+    sandboxRefOf,
     verdictsFor,
 } from '../src/sources/openshell';
 import { SourceReadError, type SourceContext, type SourceRead } from '../src/source';
@@ -46,7 +44,15 @@ import {
 import type { OpenShellReadWire, OpenShellTarget } from '../src/http';
 
 const ASOF = new Date('2026-10-24T09:00:00.000Z');
-const TARGET: OpenShellTarget = { url: 'https://gateway.acme.example', headers: { authorization: 'Bearer fake-read-token-3936' } };
+const TARGET: OpenShellTarget = {
+    endpoint: 'https://gateway.acme.example:17670',
+    caFile: '/etc/scanent/openshell/ca.crt',
+    certFile: '/etc/scanent/openshell/client.crt',
+    keyFile: '/etc/scanent/openshell/client.key',
+};
+
+/** A listing row as the gateway sends one: identity under `metadata`. */
+const row = (id: string, name = id, workspace = 'default'): unknown => ({ metadata: { id, name, workspace } });
 
 /** Strings the fake puts in members the source must never keep. */
 const MARKERS = {
@@ -96,12 +102,26 @@ function gateway(opts: {
     policyFor?: (id: string) => unknown;
     providers?: readonly unknown[];
     profileFor?: (type: string) => unknown;
-    /** What the runtime reports as loaded. Defaults to the policy's own version. */
+    /**
+     * The revision the runtime reports as loaded. Defaults to 2, the latest
+     * revision's own number; null answers a status with nothing in it.
+     */
     activeVersion?: number | null;
+    /** The latest revision's load status. Defaults to loaded. */
+    revisionStatus?: string;
     failListWith?: SourceReadError;
 }): FakeGateway {
     const calls: string[] = [];
-    const pages = opts.sandboxes ?? [[{ id: 's-101' }, { id: 's-102' }]];
+    const pages = opts.sandboxes ?? [[row('s-101', 'agent-a'), row('s-102', 'agent-b')]];
+    const policyOf = opts.policyFor ?? (() => policy());
+    /** The gateway addresses by name; the fake keeps the id each name was listed with. */
+    const idOf = new Map<string, string>();
+    for (const page of pages) {
+        for (const r of page) {
+            const m = (r as { metadata?: { id?: unknown; name?: unknown } } | null)?.metadata;
+            if (typeof m?.id === 'string' && typeof m.name === 'string') idOf.set(m.name, m.id);
+        }
+    }
     const wire: OpenShellReadWire = {
         async listSandboxes(_t, cursor) {
             calls.push('ListSandboxes');
@@ -109,23 +129,26 @@ function gateway(opts: {
             const i = cursor === null ? 0 : Number(cursor);
             return { sandboxes: pages[i] ?? [], nextCursor: i + 1 < pages.length ? String(i + 1) : null };
         },
-        async getSandbox(_t, id) {
+        async getSandbox(_t, ref) {
             calls.push('GetSandbox');
-            return { id, spec: { policy: (opts.policyFor ?? (() => policy()))(id) } };
+            const id = idOf.get(ref.name) ?? ref.name;
+            return { metadata: { id, name: ref.name, workspace: ref.workspace }, spec: { policy: policyOf(id) } };
         },
-        async getSandboxPolicyStatus() {
+        async getSandboxPolicyStatus(_t, ref) {
             calls.push('GetSandboxPolicyStatus');
-            const active = opts.activeVersion === undefined ? 1 : opts.activeVersion;
-            return active === null ? {} : { active_version: active, revision: { version: active } };
+            const active = opts.activeVersion === undefined ? 2 : opts.activeVersion;
+            if (active === null) return {};
+            // The revision's number is 2; the policy document's own `version` is 1, as on a real gateway.
+            return { active_version: active, revision: { version: 2, status: opts.revisionStatus ?? 'POLICY_STATUS_LOADED', policy: policyOf(idOf.get(ref.name) ?? ref.name) } };
         },
         async listSandboxProviders() {
             calls.push('ListSandboxProviders');
             return {
                 providers:
-                    opts.providers ?? [{ name: 'anthropic', type: 'claude-code', credentials: { [MARKERS.credKey]: MARKERS.credValue } }],
+                    opts.providers ?? [{ metadata: { name: 'anthropic' }, type: 'claude-code', credentials: { [MARKERS.credKey]: MARKERS.credValue } }],
             };
         },
-        async getProviderProfile(_t, type) {
+        async getProviderProfile(_t, { id: type }) {
             calls.push('GetProviderProfile');
             return (opts.profileFor ?? (() => ({ id: type, endpoints: [{ host: 'api.anthropic.com', port: 443 }] })))(type);
         },
@@ -150,10 +173,12 @@ function ctxFor(g: FakeGateway): SourceContext {
     };
 }
 
-const read = (g: FakeGateway): Promise<SourceRead> => openShellSource({ target: TARGET }).read(ctxFor(g));
+/** The gateway's name is checked before the read; here it resolves to nothing, so no DNS is asked. */
+const noDns = { resolveHost: async () => [], checkHost: async () => undefined };
+const read = (g: FakeGateway): Promise<SourceRead> => openShellSource({ target: TARGET, ...noDns }).read(ctxFor(g));
 /** The same source with the estate opted in to reading providers. */
 const readWithProviders = (g: FakeGateway): Promise<SourceRead> =>
-    openShellSource({ target: TARGET, readProviders: true }).read(ctxFor(g));
+    openShellSource({ target: TARGET, readProviders: true, ...noDns }).read(ctxFor(g));
 
 describe('1. one agent per sandbox, pointers not content', () => {
     it('reports each sandbox as one agent, and by default reads NO providers', async () => {
@@ -213,7 +238,7 @@ describe('1. one agent per sandbox, pointers not content', () => {
         */
         const served = JSON.stringify({
             policy: policy({ enforcement: 'NETWORK_ENFORCEMENT_MODE_ENFORCE' }),
-            providers: [{ name: 'anthropic', type: 'claude-code', credentials: { [MARKERS.credKey]: MARKERS.credValue } }],
+            providers: [{ metadata: { name: 'anthropic' }, type: 'claude-code', credentials: { [MARKERS.credKey]: MARKERS.credValue } }],
         });
         expect(Object.keys(MARKERS).length).toBeGreaterThanOrEqual(7);
         for (const marker of Object.values(MARKERS)) {
@@ -336,7 +361,7 @@ describe('4. read-only, by the call log', () => {
         await expect(read(gateway({}))).resolves.toMatchObject({ status: 'COMPLETE' });
     });
 
-    it('declares one service, five read-shaped methods, and two scopes kept apart', () => {
+    it('declares one service and five read-shaped methods', () => {
         expect(OPENSHELL_SERVICE).toBe('openshell.v1.OpenShell');
         expect([...OPENSHELL_METHODS]).toEqual([
             'ListSandboxes',
@@ -347,11 +372,6 @@ describe('4. read-only, by the call log', () => {
         ]);
         // Every method reads. There is no verb here that could change anything.
         for (const m of OPENSHELL_METHODS) expect(m).toMatch(/^(List|Get)/);
-        expect(OPENSHELL_READ_SCOPE).toBe('sandbox:read');
-        expect(OPENSHELL_PROFILE_SCOPE).toBe('provider:read');
-        // Kept apart so a default scan asks for one, and the widening shows in
-        // configuration rather than being implied by the method list.
-        expect(OPENSHELL_READ_SCOPE).not.toBe(OPENSHELL_PROFILE_SCOPE);
     });
 });
 
@@ -361,7 +381,11 @@ describe('4b. the declared surface, and what it refuses', () => {
         expect(entry).toBeDefined();
         expect(entry?.service).toBe('openshell.v1.OpenShell');
         expect([...(entry?.rpcs ?? [])]).toEqual([...OPENSHELL_METHODS]);
-        expect([...(entry?.scopes ?? [])]).toEqual(['sandbox:read', 'provider:read']);
+        // Mutual TLS: the certificate carries no scopes, and an `openshell-user`
+        // certificate can write. The declared list is the only limit, so the
+        // surface says how the scanner authenticates rather than naming a scope.
+        expect(entry?.auth).toBe('mtls');
+        expect(entry).not.toHaveProperty('scopes');
         // The kind on the wire is the existing `runtime`, not a new one (D1).
         expect(entry?.source).toBe('runtime');
     });
@@ -432,14 +456,31 @@ describe('5. a read that stopped is INCOMPLETE with a reason, never complete-and
     });
 
     it('a listing that serves one sandbox twice is PAGINATION_TORN, and keeps what it read', async () => {
-        const result = await read(gateway({ sandboxes: [[{ id: 's-1' }], [{ id: 's-1' }]] }));
+        const result = await read(gateway({ sandboxes: [[row('s-1')], [row('s-1')]] }));
         expect(result).toMatchObject({ status: 'INCOMPLETE', reason: 'PAGINATION_TORN' });
         expect(result.observations.map((o) => o.discoveredId)).toEqual(['openshell:sandbox:s-1']);
     });
 
-    it('a row without a plain id is counted and reported as nothing', async () => {
-        const result = await read(gateway({ sandboxes: [[{ id: 's-1' }, { id: 'not a plain id!' }, {}, null]] }));
-        expect(result).toMatchObject({ status: 'COMPLETE', rows: 4 });
+    it('a page token handed back twice is PAGINATION_TORN, not a loop', async () => {
+        const g = gateway({});
+        const looping: FakeGateway = {
+            calls: g.calls,
+            wire: {
+                ...g.wire,
+                async listSandboxes(_t, cursor) {
+                    g.calls.push('ListSandboxes');
+                    return { sandboxes: cursor === null ? [row('s-1')] : [row(`s-${cursor}x`)], nextCursor: 'same' };
+                },
+            },
+        };
+        expect(await read(looping)).toMatchObject({ status: 'INCOMPLETE', reason: 'PAGINATION_TORN' });
+    });
+
+    it('a row without a plain id, name and workspace is counted and reported as nothing', async () => {
+        const result = await read(
+            gateway({ sandboxes: [[row('s-1'), row('not a plain id!'), { metadata: { id: 's-3', name: 's-3' } }, { id: 's-4' }, {}, null]] }),
+        );
+        expect(result).toMatchObject({ status: 'COMPLETE', rows: 6 });
         expect(result.observations).toHaveLength(1);
     });
 
@@ -451,33 +492,48 @@ describe('5. a read that stopped is INCOMPLETE with a reason, never complete-and
 
 describe('7. a policy in a drawer is not a policy in force', () => {
     const met = (r: SourceRead, c: string) => r.observations[0].verdicts.find((v) => v.criterion === c)?.met;
+    const enforcing = () => policy({ enforcement: 'NETWORK_ENFORCEMENT_MODE_ENFORCE' });
 
-    it('a declared policy the runtime has NOT loaded evidences nothing', async () => {
-        const enforcing = () => policy({ enforcement: 'NETWORK_ENFORCEMENT_MODE_ENFORCE' });
+    it('a revision the runtime has loaded is in force, though the policy document says version 1', async () => {
+        // The real gateway's shape: revision 2 loaded, its policy's own `version` 1.
+        // The first build compared against the document's version and read this as not loaded.
+        expect(met(await read(gateway({ policyFor: enforcing })), 'H3.egress_enforced')).toBe(true);
+    });
+
+    it('a revision the runtime has NOT loaded evidences nothing', async () => {
         // Same policy, same enforcement, differing only in what is loaded.
-        const inForce = await read(gateway({ policyFor: enforcing, activeVersion: 1 }));
-        const drawer = await read(gateway({ policyFor: enforcing, activeVersion: 2 }));
-        expect(met(inForce, 'H3.egress_enforced')).toBe(true);
-        expect(met(drawer, 'H3.egress_enforced')).toBe(false);
+        const drawer = await read(gateway({ policyFor: enforcing, activeVersion: 1 }));
         expect(drawer.observations[0].verdicts.every((v) => v.met === false)).toBe(true);
     });
 
+    it.each(['POLICY_STATUS_PENDING', 'POLICY_STATUS_FAILED', 'POLICY_STATUS_SUPERSEDED', 'POLICY_STATUS_UNSPECIFIED'])(
+        'a revision whose status is %s evidences nothing',
+        async (status) => {
+            const result = await read(gateway({ policyFor: enforcing, revisionStatus: status }));
+            expect(result.observations[0].verdicts.every((v) => v.met === false)).toBe(true);
+        },
+    );
+
     it('a status that could not be read is not evidence that it is loaded', async () => {
-        const result = await read(gateway({ policyFor: () => policy({ enforcement: 'NETWORK_ENFORCEMENT_MODE_ENFORCE' }), activeVersion: null }));
+        const result = await read(gateway({ policyFor: enforcing, activeVersion: null }));
         expect(result.observations[0].verdicts.every((v) => v.met === false)).toBe(true);
     });
 
-    it('policyIsLoaded requires a matching integer on both sides', () => {
-        expect(policyIsLoaded({ active_version: 3 }, 3)).toBe(true);
-        for (const [status, declared] of [
-            [{ active_version: 2 }, 3],
-            [{}, 3],
-            [{ active_version: '3' }, 3],
-            [{ active_version: 3.5 }, 3],
-            [null, 3],
-            [{ active_version: 3 }, null],
-        ] as const) {
-            expect(policyIsLoaded(status, declared as number | null)).toBe(false);
+    it('policyInForce needs a loaded revision whose number is the active version', () => {
+        const p = { version: 1 };
+        expect(policyInForce({ active_version: 3, revision: { version: 3, status: 'POLICY_STATUS_LOADED', policy: p } })).toEqual({ policy: p });
+        for (const status of [
+            { active_version: 2, revision: { version: 3, status: 'POLICY_STATUS_LOADED', policy: p } },
+            { active_version: 3, revision: { version: 3, status: 'POLICY_STATUS_PENDING', policy: p } },
+            { active_version: 3, revision: { version: 3, policy: p } },
+            { active_version: '3', revision: { version: 3, status: 'POLICY_STATUS_LOADED', policy: p } },
+            { active_version: 3.5, revision: { version: 3.5, status: 'POLICY_STATUS_LOADED', policy: p } },
+            { active_version: 0, revision: { version: 0, status: 'POLICY_STATUS_LOADED', policy: p } },
+            { active_version: 3 },
+            {},
+            null,
+        ]) {
+            expect(policyInForce(status)).toBeNull();
         }
     });
 });
@@ -537,14 +593,32 @@ describe('9. credential_bound comes from the profile, and only with the opt-in',
 
     it('one unscoped provider among scoped ones fails the sandbox', async () => {
         const g = gateway({
-            providers: [{ name: 'a', type: 'scoped' }, { name: 'b', type: 'unscoped' }],
+            providers: [{ metadata: { name: 'a' }, type: 'scoped' }, { metadata: { name: 'b' }, type: 'unscoped' }],
             profileFor: (type) => (type === 'scoped' ? { endpoints: [{ host: 'h' }] } : { endpoints: [] }),
         });
         expect(bound(await readWithProviders(g))).toBe(false);
     });
 
+    it('asks for a platform profile with no workspace, and a workspace profile in its own workspace', async () => {
+        const asked: unknown[] = [];
+        const g = gateway({
+            providers: [
+                { metadata: { name: 'a' }, type: 'claude-code' },
+                { metadata: { name: 'b' }, type: 'team-tool', profile_workspace: 'team-a' },
+            ],
+        });
+        const wire = { ...g.wire, getProviderProfile: async (_t: OpenShellTarget, p: unknown) => (asked.push(p), { endpoints: [{ host: 'h' }] }) };
+        await readWithProviders({ calls: g.calls, wire });
+        // Two sandboxes, each with the same two providers: the first sandbox's two asks.
+        expect(asked).toHaveLength(4);
+        expect(asked.slice(0, 2)).toEqual([
+            { id: 'claude-code', workspace: null },
+            { id: 'team-tool', workspace: 'team-a' },
+        ]);
+    });
+
     it('a provider without a plain type is not silently treated as bound', async () => {
-        const g = gateway({ providers: [{ name: 'a' }] });
+        const g = gateway({ providers: [{ metadata: { name: 'a' } }] });
         expect(bound(await readWithProviders(g))).toBe(false);
     });
 
@@ -557,16 +631,27 @@ describe('9. credential_bound comes from the profile, and only with the opt-in',
 });
 
 describe('6. the small readers, driven directly', () => {
-    it('sandboxIdOf takes a plain id from either member and refuses anything else', () => {
-        expect(sandboxIdOf({ id: 's-1' })).toBe('s-1');
-        expect(sandboxIdOf({ sandbox_id: 's-2' })).toBe('s-2');
-        for (const bad of [null, {}, { id: '' }, { id: 'has space' }, { id: 'a'.repeat(129) }, 'str']) {
-            expect(sandboxIdOf(bad)).toBeNull();
+    it('sandboxRefOf takes a plain id, name and workspace from the metadata and refuses anything else', () => {
+        expect(sandboxRefOf(row('s-1', 'agent', 'team-a'))).toEqual({ id: 's-1', name: 'agent', workspace: 'team-a' });
+        for (const bad of [
+            null,
+            {},
+            { id: 's-1' },
+            { metadata: { id: 's-1', name: 'n' } },
+            { metadata: { id: '', name: 'n', workspace: 'w' } },
+            { metadata: { id: 's-1', name: 'has space', workspace: 'w' } },
+            { metadata: { id: 'a'.repeat(129), name: 'n', workspace: 'w' } },
+            'str',
+        ]) {
+            expect(sandboxRefOf(bad)).toBeNull();
         }
     });
 
     it('credentialOf names a provider by reference and refuses a nameless one', () => {
-        expect(credentialOf({ name: 'anthropic' }, 's-1')?.ref).toBe('openshell://sandbox/s-1/provider/anthropic');
-        for (const bad of [null, {}, { name: '' }, { name: 'not plain!' }]) expect(credentialOf(bad, 's-1')).toBeNull();
+        expect(credentialOf({ metadata: { name: 'anthropic' } }, 's-1')?.ref).toBe('openshell://sandbox/s-1/provider/anthropic');
+        // The name lives in `metadata`; a top-level `name` is not the gateway's shape and names nothing.
+        for (const bad of [null, {}, { name: 'anthropic' }, { metadata: { name: '' } }, { metadata: { name: 'not plain!' } }]) {
+            expect(credentialOf(bad, 's-1')).toBeNull();
+        }
     });
 });

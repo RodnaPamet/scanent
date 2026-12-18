@@ -2223,6 +2223,7 @@ describe('the CI gates', () => {
             'windows-zip-run',
             'portable-zip-run',
             'portable-zip-vs-image',
+            'openshell-gateway',
         ]);
         const on = (ci.on ?? ci.true) as Json;
         expect(Object.keys(on).sort()).toEqual(['pull_request', 'push', 'schedule']);

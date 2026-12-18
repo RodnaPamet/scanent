@@ -88,7 +88,8 @@ export function hostsFor(config: ScannerConfig): HostEntry[] {
                 add(GCP_RESOURCE_MANAGER_ORIGIN, s.kind, 'preflight', 'fixed');
                 break;
             case 'runtime':
-                if ('cloud' in s.endpoint) add(LANGSMITH_CLOUD_ORIGINS[s.endpoint.cloud], s.kind, 'read', 'fixed');
+                if (s.product === 'openshell') add(s.endpoint, s.kind, 'read', 'configured');
+                else if ('cloud' in s.endpoint) add(LANGSMITH_CLOUD_ORIGINS[s.endpoint.cloud], s.kind, 'read', 'fixed');
                 else add(s.endpoint.selfHosted, s.kind, 'read', 'configured');
                 break;
             case 'mcp':

@@ -18,3 +18,4 @@
 !packages/report/package.json
 !packages/report/tsconfig.json
 !packages/report/src
+!packages/scanner/proto

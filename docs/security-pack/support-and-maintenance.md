@@ -83,8 +83,9 @@ export interface HarnessSource {
   GET-only HTTP client, the token exchange, the MCP listing wire, the
   register read and the OpenShell gateway wire. The last four each have one
   fixed purpose. The token exchange, the MCP listing and the register read
-  are POSTs with a fixed body; the OpenShell wire refuses every call, because
-  no transport for it is built in. There is no way to pass an HTTP method.
+  are POSTs with a fixed body; the OpenShell wire has one method per declared
+  read call, and refuses any other gRPC method before it connects. There is
+  no way to pass an HTTP method.
 
 What a source cannot do, by construction: issue a request of its own
 choosing that is not a GET (the MCP and register sources read their
@@ -101,7 +102,7 @@ or by a test, so a half-added source does not build.
 | # | Step | File | What holds it |
 |---|---|---|---|
 | 1 | Write the reader: `read` and `preflight`, the fixed origin and the read paths as exported constants | A new file under `packages/scanner/src/sources` | The `HarnessSource` type |
-| 2 | Declare every request it makes | `packages/scanner/src/scanner-surface.ts` (`SCANNER_SURFACE`) | `packages/scanner/tests/read-only-proof.test.ts` fails on an undeclared request and on a declared request that nothing makes (the OpenShell gateway calls and the egress proof's probes are the two declared exceptions it does not exercise) |
+| 2 | Declare every request it makes | `packages/scanner/src/scanner-surface.ts` (`SCANNER_SURFACE`) | `packages/scanner/tests/read-only-proof.test.ts` fails on an undeclared request and on a declared request that nothing makes (the OpenShell gateway calls, which go over gRPC and are held by `packages/scanner/tests/openshell-grpc.test.ts`, and the egress proof's probes are the two declared exceptions it does not exercise) |
 | 3 | Raise the scanner's version: the declared surface changed, so the manifest hash in every report changes | `packages/scanner/src/scanner-surface.ts` (`SCANNER_VERSION`) | The comment on the constant records each change; the release workflow refuses a tag that does not name it |
 | 4 | Add its configuration schema, strict, with credentials by variable name only | `packages/scanner/src/config.ts` (`parseScannerConfig`) | `packages/scanner/tests/scanner-config-and-schedule.test.ts`, `packages/scanner/tests/fuzz-inputs.test.ts` |
 | 5 | Build it from the configuration | `packages/scanner/src/scan.ts` (`buildSources`) | `packages/scanner/tests/read-only-proof.test.ts` requires a row for every kind of the configuration schema |

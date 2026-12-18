@@ -46,6 +46,7 @@ RUN --mount=type=secret,id=ca,required=false \
 COPY packages/contract/src ./packages/contract/src
 COPY packages/report/src ./packages/report/src
 COPY packages/scanner/src ./packages/scanner/src
+COPY packages/scanner/proto ./packages/scanner/proto
 RUN npm run build
 
 # The licence travels with every copy of the work.
@@ -72,6 +73,7 @@ RUN --mount=type=secret,id=ca,required=false \
     && test -f node_modules/@scanent/report/dist/results/score.js \
     && (cd packages/scanner && node -e "for (const m of ['@rodnapamet/scanent-contract/harness-contract', 'js-yaml', 'pdfkit', 'typescript', 'zod']) require(m)") \
     && (cd packages/scanner && node -e "require('@scanent/report/results/score')") \
+    && (cd packages/scanner && node -e "require('./dist/openshell-grpc.js').openShellRoot()") \
     && (cd packages/report && node -e "for (const m of ['@rodnapamet/scanent-contract/harness-ladder', 'zod']) require(m)") \
     && (cd packages/contract && node -e "require('zod')")
 
@@ -113,6 +115,7 @@ COPY --from=build /src/packages/report/dist ./packages/report/dist
 COPY --from=build /src/packages/report/node_modules ./packages/report/node_modules
 COPY --from=build /src/packages/scanner/package.json ./packages/scanner/package.json
 COPY --from=build /src/packages/scanner/dist ./packages/scanner/dist
+COPY --from=build /src/packages/scanner/proto ./packages/scanner/proto
 COPY --from=build /src/packages/scanner/node_modules ./packages/scanner/node_modules
 
 # Uid and gid 1000, by number: never root, and the uid the Compose file and the

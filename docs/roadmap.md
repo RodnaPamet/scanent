@@ -8,23 +8,6 @@ and none should be offered to a client as coming.
 
 ## Sources that are not usable
 
-### NVIDIA OpenShell gateway
-
-A reader for the OpenShell gateway is in the source tree
-(`packages/scanner/src/sources/openshell.ts`) and is tested against an
-imitation of the gateway. **It cannot be used.** The gateway speaks gRPC, and
-this version carries no gRPC transport: the wire in
-`packages/scanner/src/http.ts` answers "not built into this scanner". The
-configuration schema has no entry that selects the source, so no scan can
-make such a call.
-
-Its five read calls are still part of the declared request surface, and so of
-the manifest hash in every report, which is why
-[Network and permissions](network-and-permissions.md#declared-and-not-reachable-from-a-configuration)
-lists them. Making it usable needs a decision on a gRPC dependency in the
-image, then the transport, a configuration entry and an end-to-end test
-(issue 8).
-
 ### Cloud agent platforms
 
 No source reads any of these:
@@ -56,7 +39,7 @@ Each kind is read from one product today:
 |---|---|---|
 | `cicd` | GitHub Actions | Any other CI system |
 | `vault` | Azure Key Vault | Any other secret store |
-| `runtime` | LangSmith | Any other tracing or agent runtime (OpenShell: see above) |
+| `runtime` | LangSmith, and the NVIDIA OpenShell gateway (gRPC over mutual TLS, gateway release v0.1.10; tested against a gateway its maker runs, not yet a client's) | Any other tracing or agent runtime, and any other OpenShell gateway release |
 | `code` | LangChain, LangGraph and the Claude Agent SDK, and agents built directly on the Anthropic, OpenAI and Azure OpenAI, Google Gemini or AWS Bedrock SDK, in Python, JavaScript and TypeScript | Any other agent framework, any other provider's SDK, any other language. An agent written with one of those is not found. On a provider's SDK an agent is a model call that is given tools: one that is given none is not reported, and one built in a way the reader cannot follow (a request assembled in another file) is reported with what it could read, or named as a place it could not |
 
 ## Levels the scanner cannot evidence
