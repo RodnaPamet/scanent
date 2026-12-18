@@ -39,7 +39,7 @@
  * AUTH_FAILED; an answer larger than the cap is BYTE_CAP. The gateway's own
  * message is never repeated: only the gRPC code's name.
  */
-import { lstatSync, readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { connect as http2Connect, type ClientHttp2Session, type ClientHttp2Stream } from 'node:http2';
 import { isIP, connect as netConnect, type Socket } from 'node:net';
 import { join } from 'node:path';
@@ -177,18 +177,31 @@ export function statusError(code: number, method: string): SourceReadError {
  * its owner. A refusal names the file's path and the rule, never its content.
  */
 export function readKeyFile(path: string, platform: NodeJS.Platform = process.platform): Buffer {
-    let st;
+    // Opened once, without following a link, and judged and read through that
+    // one descriptor: a check by path and then a read by path would read
+    // whatever stood at the path by then.
+    let fd: number;
     try {
-        st = lstatSync(path);
-    } catch {
+        fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ELOOP') {
+            throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is a symbolic link');
+        }
         throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file could not be read');
     }
-    if (st.isSymbolicLink()) throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is a symbolic link');
-    if (!st.isFile()) throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is not a regular file');
-    if (platform !== 'win32' && (st.mode & 0o077) !== 0) {
-        throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is readable by others than its owner (make it 0600 or 0400)');
+    try {
+        const st = fstatSync(fd);
+        if (!st.isFile()) throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is not a regular file');
+        if (platform !== 'win32' && (st.mode & 0o077) !== 0) {
+            throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file is readable by others than its owner (make it 0600 or 0400)');
+        }
+        return readFileSync(fd);
+    } catch (err) {
+        if (err instanceof SourceReadError) throw err;
+        throw new SourceReadError('AUTH_FAILED', 'the OpenShell client key file could not be read');
+    } finally {
+        closeSync(fd);
     }
-    return readFileSync(path);
 }
 
 function readMaterial(path: string, what: string): Buffer {

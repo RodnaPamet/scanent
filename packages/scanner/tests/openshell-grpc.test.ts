@@ -336,6 +336,7 @@ describe('3. each failure has its own reason', () => {
         execFileSync('ln', ['-sf', join(dir, 'client.key'), link]);
         expect(() => readKeyFile(link, 'linux')).toThrow('symbolic link');
         expect(() => readKeyFile(join(dir, 'absent.key'), 'linux')).toThrow('could not be read');
+        expect(() => readKeyFile(dir, 'linux')).toThrow('not a regular file');
         expect(readKeyFile(join(dir, 'client.key'), 'linux').toString()).toContain('PRIVATE KEY');
     });
 
