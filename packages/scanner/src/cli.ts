@@ -196,7 +196,7 @@ export const HELP = `scanent, the Agent Estate Scanner (alias: aes)
                --source <kind> check only this source (may repeat)
                Exit 0 ready, 3 warnings or blocked checks, 4 configuration,
                5 a credential, 6 the network.
-  hosts        Print the hosts the configuration reaches, each on port 443.
+  hosts        Print the hosts the configuration reaches, each with its port.
                Offline. --format egress-allow prints the EGRESS_ALLOW value.
   mounts       Print the paths the configuration needs on the computer that
                runs the container: its own folder, each code root, the

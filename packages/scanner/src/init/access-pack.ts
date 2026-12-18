@@ -21,7 +21,7 @@
  * Pure: the configuration in, the files' names and contents out.
  */
 import type { ScannerConfig } from '../config';
-import { hostNames, hostsFor, renderHosts } from '../hosts';
+import { hostPorts, hostsFor, renderHosts } from '../hosts';
 import { AZURE_KEY_VAULT_HOST_SUFFIX } from '../sources/azure-key-vault';
 import { ACCESS_GUIDE, INFLECT_AGENT_RULES_ACCESS, INFLECT_INTEGRATIONS_ACCESS, credentialVariable, type AccessEntry } from './access-guide';
 import {
@@ -453,8 +453,8 @@ export function renderAccessPack(config: ScannerConfig, pending: readonly Pendin
     readme.push('## When the scan ends', '', 'Each request says how to remove its access. Run each `*-remove.sh` (or `.ps1`) beside the record its grant wrote.', '');
 
     const firewall = [
-        `# The hosts scanent reaches for the estate ${estate}, all on port 443 (HTTPS). One per line:`,
-        ...hostNames(entries).map((h) => `${h}:443`),
+        `# The hosts scanent reaches for the estate ${estate}, each on the port shown (HTTPS). One per line:`,
+        ...hostPorts(entries),
         '#',
         '# The same, as one comma-separated line (for an allowlist such as EGRESS_ALLOW):',
         `# ${renderHosts(entries, 'egress-allow').trim()}`,

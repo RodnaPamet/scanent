@@ -108,8 +108,9 @@ rotating one, restart the service.
 [deploy/compose.egress.yaml](../deploy/compose.egress.yaml) puts the scanner
 on a network with no route out and adds one more container: the CONNECT-only
 proxy that ships in the same image. It forwards a tunnel to a host in
-`EGRESS_ALLOW`, on port 443, and refuses any other host, any other port and
-any plain HTTP request. An empty list refuses everything.
+`EGRESS_ALLOW`, on port 443, or on the port an entry `host:port` names for
+that host alone, and refuses any other host, any other port and any plain HTTP
+request. An empty list refuses everything.
 
 ```bash
 export EGRESS_ALLOW="$(docker run --rm -v "$PWD/scanent:/etc/scanent:ro" --user "$(id -u):$(id -g)" \
