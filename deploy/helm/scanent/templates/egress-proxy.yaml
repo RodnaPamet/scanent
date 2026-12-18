@@ -1,6 +1,7 @@
 {{- if .Values.egressProxy.enabled }}
 # The CONNECT-only proxy that ships in the scanner's image. It forwards a
-# tunnel to a host in EGRESS_ALLOW on port 443 and refuses everything else.
+# tunnel to a host in EGRESS_ALLOW on port 443 (or on the port an entry
+# `host:port` names for that host) and refuses everything else.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

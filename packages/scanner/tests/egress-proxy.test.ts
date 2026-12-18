@@ -1,8 +1,10 @@
 /**
  * The scanner's egress proxy and the proof each scan takes of it (#5004 part C).
  *
- *   1. THE ALLOWLIST is exact hostnames; anything else refuses to start.
- *   2. THE DECISION: a CONNECT to an allowlisted host on 443 and nothing else.
+ *   1. THE ALLOWLIST is exact hostnames, each on 443 or on a port named beside
+ *      it; anything else refuses to start.
+ *   2. THE DECISION: a CONNECT to an allowlisted host on 443, or on the port
+ *      the list names for that host, and nothing else.
  *   3. A REAL PROXY, over a loopback socket: the tunnel carries bytes for an
  *      allowed host; every other request is refused before any byte leaves.
  *   4. THE PROOF: met only when the scanner's fetch is pointed at the proxy,
@@ -36,12 +38,29 @@ describe('1. the allowlist', () => {
         expect(parseEgressAllowlist('').size).toBe(0);
     });
 
-    it.each(['*.example.com', 'https://inflect.example.com', 'inflect.example.com:443', '10.0.0.1', 'localhost', 'a b.example'])(
-        'refuses to start on %s',
-        (entry) => {
-            expect(() => parseEgressAllowlist(entry)).toThrow('not a hostname');
-        },
-    );
+    it.each([
+        '*.example.com',
+        'https://inflect.example.com',
+        '10.0.0.1',
+        '10.0.0.1:17670',
+        'localhost',
+        'a b.example',
+        'gw.example.com:0',
+        'gw.example.com:65536',
+        'gw.example.com:017670',
+        'gw.example.com:',
+        'gw.example.com:17670:1',
+        'gw.example.com:abc',
+    ])('refuses to start on %s', (entry) => {
+        expect(() => parseEgressAllowlist(entry)).toThrow('not a hostname');
+    });
+
+    it('names a port beside its host, and `host:443` is the same entry as `host`', () => {
+        expect([...parseEgressAllowlist('GW.example.com:17670,inflect.example.com:443,inflect.example.com')].sort()).toEqual([
+            'gw.example.com:17670',
+            'inflect.example.com',
+        ]);
+    });
 });
 
 describe('2. the decision', () => {
@@ -59,6 +78,28 @@ describe('2. the decision', () => {
         ['nothing', undefined, 400, 'MALFORMED_TARGET'],
     ])('refuses %s', (_label, target, status, reason) => {
         expect(decideConnect(target, ALLOW)).toMatchObject({ allowed: false, status, reason });
+    });
+
+    describe('a port named beside one host', () => {
+        const WITH_GATEWAY = parseEgressAllowlist('inflect.example.com,gw.example.com:17670');
+
+        it('admits that host on that port', () => {
+            expect(decideConnect('GW.example.com:17670', WITH_GATEWAY)).toEqual({ allowed: true, host: 'gw.example.com', port: 17670 });
+        });
+
+        it.each([
+            ['the same host on 443, which its entry does not name', 'gw.example.com:443', 'HOST_NOT_ALLOWED'],
+            ['the same host on a neighbouring port', 'gw.example.com:17671', 'PORT_NOT_ALLOWED'],
+            ['another listed host on the named port', 'inflect.example.com:17670', 'HOST_NOT_ALLOWED'],
+            ['an unlisted host on the named port', 'example.com:17670', 'HOST_NOT_ALLOWED'],
+            ['an IP literal on the named port', '10.132.0.28:17670', 'IP_LITERAL'],
+        ])('refuses %s', (_label, target, reason) => {
+            expect(decideConnect(target, WITH_GATEWAY)).toMatchObject({ allowed: false, status: 403, reason });
+        });
+
+        it('leaves every bare entry on 443 alone', () => {
+            expect(decideConnect('inflect.example.com:443', WITH_GATEWAY)).toMatchObject({ allowed: true, port: 443 });
+        });
     });
 });
 
@@ -121,6 +162,20 @@ describe('3. a real proxy', () => {
         );
         expect(got).toBe('HTTP/1.1 200 Connection Established\r\n\r\nping');
         expect(h.dialled).toEqual(['inflect.example.com:443']);
+    });
+
+    it('opens a tunnel on a port the allowlist names beside its host, and to that host only', async () => {
+        const g = await harness(parseEgressAllowlist('inflect.example.com,gw.example.com:17670'));
+        try {
+            const got = await exchange(g.proxyPort, 'CONNECT gw.example.com:17670 HTTP/1.1\r\nHost: gw.example.com:17670\r\n\r\nping', /ping$/);
+            expect(got).toBe('HTTP/1.1 200 Connection Established\r\n\r\nping');
+            for (const target of ['gw.example.com:443', 'inflect.example.com:17670']) {
+                expect(await exchange(g.proxyPort, `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`)).toMatch(/^HTTP\/1\.1 403 /);
+            }
+            expect(g.dialled).toEqual(['gw.example.com:17670']);
+        } finally {
+            await g.close();
+        }
     });
 
     it('refuses another host with 403, and dials nothing', async () => {

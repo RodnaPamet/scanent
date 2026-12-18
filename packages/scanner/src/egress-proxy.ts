@@ -4,7 +4,8 @@
  * In the VM overlay the scanner sits on an INTERNAL Docker network with no
  * route out. This proxy is the one container on both that network and one that
  * reaches the internet, and it forwards exactly one thing: a CONNECT tunnel to
- * a host on its allowlist, on port 443. Everything else is refused:
+ * a host on its allowlist, on port 443 or on the one other port the allowlist
+ * names for that host. Everything else is refused:
  *
  *   • a CONNECT to any other host, any other port, or an IP literal — 403;
  *   • any plain HTTP request, absolute-form or not — 405: the scanner speaks
@@ -17,6 +18,12 @@
  * admit any host somebody can create under it. An empty or missing allowlist
  * refuses everything, so a proxy started without its configuration fails
  * CLOSED.
+ *
+ * A bare entry means port 443. An entry `host:port` admits that host on that
+ * port, and only that host: a port is opened per host, never for every host
+ * on the list. It exists for a gateway a source reaches on a port of its own
+ * (OpenShell's gRPC gateway listens on 17670), and `scanent hosts --format
+ * egress-allow` prints it whenever a configuration needs one.
  *
  * It decides on the CONNECT line, before any byte of the tunnel, and never sees
  * inside it: TLS runs end to end between the scanner and the host. So it logs
@@ -46,7 +53,7 @@ import type { Duplex } from 'node:stream';
 import { addressReachable, parsePrivateCidrAllowlist, resolveWithDns, type PrivateCidrAllowlist, type ResolveHost } from './customer-host';
 import { jsonLineLog, type ScannerLog } from './log';
 
-/** The one port a tunnel may name: the scanner speaks https and nothing else. */
+/** The port a bare allowlist entry means. Another port is opened only by naming it beside its host. */
 export const EGRESS_PORT = 443;
 /** Where the proxy listens inside its container. */
 export const EGRESS_PROXY_LISTEN_PORT = 3128;
@@ -54,18 +61,34 @@ export const EGRESS_PROXY_LISTEN_PORT = 3128;
 /** A hostname as DNS allows it, lower-case: labels of letters, digits and hyphens. */
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
-/** `EGRESS_ALLOW` to the set of exact hostnames it names. Anything not a plain hostname is refused. */
+/**
+ * The allowlist key for a host on a port: the bare host for 443, `host:port`
+ * otherwise. One spelling for each pair, so a set lookup is the whole check.
+ */
+export function egressAllowKey(host: string, port: number): string {
+    return port === EGRESS_PORT ? host : `${host}:${port}`;
+}
+
+/**
+ * `EGRESS_ALLOW` to the set of entries it names: a bare hostname (port 443) or
+ * `hostname:port`. Anything else is refused, and the proxy does not start: a
+ * hostname that is not one, an IP literal, a port that is not a whole number
+ * from 1 to 65535. `host:443` is the same entry as `host`.
+ */
 export function parseEgressAllowlist(value: string | undefined): ReadonlySet<string> {
-    const hosts = new Set<string>();
+    const entries = new Set<string>();
     for (const raw of (value ?? '').split(',')) {
-        const host = raw.trim().toLowerCase();
-        if (host === '') continue;
-        if (!HOSTNAME.test(host) || isIP(host) !== 0) {
-            throw new Error(`EGRESS_ALLOW names something that is not a hostname: ${JSON.stringify(raw.trim())}`);
+        const entry = raw.trim().toLowerCase();
+        if (entry === '') continue;
+        const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(entry);
+        const host = m?.[1] ?? '';
+        const port = m?.[2] === undefined ? EGRESS_PORT : Number(m[2]);
+        if (m === null || !HOSTNAME.test(host) || isIP(host) !== 0 || !Number.isInteger(port) || port < 1 || port > 65_535 || (m[2] !== undefined && /^0/.test(m[2]))) {
+            throw new Error(`EGRESS_ALLOW names something that is not a hostname or hostname:port: ${JSON.stringify(raw.trim())}`);
         }
-        hosts.add(host);
+        entries.add(egressAllowKey(host, port));
     }
-    return hosts;
+    return entries;
 }
 
 export type EgressDecision =
@@ -79,9 +102,12 @@ export function decideConnect(target: string | undefined, allow: ReadonlySet<str
     const host = m[1].toLowerCase();
     const port = Number(m[2]);
     if (isIP(host) !== 0) return { allowed: false, status: 403, reason: 'IP_LITERAL', host };
-    if (port !== EGRESS_PORT) return { allowed: false, status: 403, reason: 'PORT_NOT_ALLOWED', host };
-    if (!allow.has(host)) return { allowed: false, status: 403, reason: 'HOST_NOT_ALLOWED', host };
-    return { allowed: true, host, port };
+    if (allow.has(egressAllowKey(host, port))) return { allowed: true, host, port };
+    // Which refusal: a port nothing on the list names is the port's fault, as
+    // it always was; a port the list names for some other host is the host's.
+    const portListed = port === EGRESS_PORT || [...allow].some((e) => e.endsWith(`:${port}`));
+    if (!portListed) return { allowed: false, status: 403, reason: 'PORT_NOT_ALLOWED', host };
+    return { allowed: false, status: 403, reason: 'HOST_NOT_ALLOWED', host };
 }
 
 export interface EgressProxyOptions {

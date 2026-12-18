@@ -1707,8 +1707,8 @@ into a pass. It is always shown and always counted as not checked.
 scanent hosts --config <file> [--format lines|json|egress-allow]
 ```
 
-Prints the hosts the configuration makes the scanner reach, each on port 443,
-grouped by scanner.
+Prints the hosts the configuration makes the scanner reach, each with its port
+(443 unless a configured URL names another), grouped by scanner.
 It is offline: it needs no credential and makes no request. The list is
 derived from the same constants the declared surface is built from, and a test
 holds it equal to the hosts a full scan contacts, plus the hosts of the write
@@ -1731,12 +1731,13 @@ checks `doctor` makes (purpose `preflight`), which a scan never contacts.
 | `github-integrations` (the integrations scanner) | `api.github.com` |
 
 `lines` (the default) prints, for each scanner that reaches a host, a heading
-line (`# agent scanner`, `# integrations scanner`) and then `host:443`,
+line (`# agent scanner`, `# integrations scanner`) and then `host:port`,
 sorted, one per line; a host both scanners reach is listed under each, and a
 configuration that reaches no host prints nothing. The `inflect` output is the
 agent scanner's, since it posts the agent report. `egress-allow` prints the
 comma-separated value the bundled proxy's `EGRESS_ALLOW` takes: one list for
-one proxy, each host once. `json` prints each entry with its scanner, source
+one proxy, each host once, as `host` on 443 and `host:port` on any other port.
+`json` prints each entry with its scanner, source
 and purpose, the agent scanner's first.
 
 ### `mounts`
@@ -2470,7 +2471,8 @@ or a file that could not be read.
 
 The scanner carries its own egress proxy, `packages/scanner/src/egress-proxy.ts`
 (compiled to `dist/egress-proxy.js`): CONNECT tunnels to exact allowlisted
-hostnames on 443 (`EGRESS_ALLOW`), and 403 or 405 for everything else, an empty
+hostnames on 443, or on a port an entry names beside its host (`EGRESS_ALLOW`,
+`host` or `host:port`), and 403 or 405 for everything else, an empty
 allowlist refusing all. Put the scanner on a network whose only exit is that
 proxy, and point the scanner at it with `HTTPS_PROXY` and
 `NODE_USE_ENV_PROXY=1`. Name the proxy and a canary host in the configuration's

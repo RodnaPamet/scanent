@@ -142,6 +142,18 @@ describe('the three formats', () => {
         expect([...parseEgressAllowlist(value)].sort()).toEqual(hostNames(hostsFor(full())));
     });
 
+    it('a configured host on a port of its own carries that port, and EGRESS_ALLOW names it beside the host', () => {
+        const config = parseScannerConfig({
+            ...fullEstateConfig('/out'),
+            sources: [{ kind: 'mcp', servers: [{ label: 'gw', url: 'https://mcp.example.com:8443/mcp' }, { label: 'plain', url: 'https://other.example.com/mcp' }] }],
+        });
+        const entries = hostsFor(config).filter((e) => e.source === 'mcp');
+        expect(entries.map((e) => `${e.host}:${e.port}`)).toEqual(['mcp.example.com:8443', 'other.example.com:443']);
+        expect(renderHosts(entries, 'lines')).toBe('# agent scanner\nmcp.example.com:8443\nother.example.com:443\n');
+        const allow = parseEgressAllowlist(renderHosts(entries, 'egress-allow').trim());
+        expect([...allow].sort()).toEqual(['mcp.example.com:8443', 'other.example.com']);
+    });
+
     it('json: the entries', () => {
         expect(JSON.parse(renderHosts(hostsFor(full()), 'json'))).toEqual(hostsFor(full()));
     });

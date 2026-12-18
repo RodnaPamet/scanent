@@ -8,7 +8,9 @@
  * each configured host from the configuration, and a test holds the result
  * equal to the hosts a full scan actually contacted.
  *
- * Every port is 443: the scanner makes no request that is not https.
+ * Every request is https, and every host is on port 443 unless a source
+ * reaches a gateway on a port of its own; such an entry carries its port, and
+ * `egress-allow` prints it as `host:port`.
  *
  * GROUPED BY SCANNER. Each entry names the scanner its source belongs to (the
  * `inflect` output is each report's scanner's: the agent scanner's when it
@@ -19,6 +21,7 @@
  * `egress-allow` is one value for one proxy, so it stays one flat list.
  */
 import { inflectPosts, type ScannerConfig } from './config';
+import { egressAllowKey } from './egress-proxy';
 import { SCANNER_OF_SOURCE, SCANNERS, type ScannerId } from './scanners';
 import { GCP_RESOURCE_MANAGER_ORIGIN } from './http';
 import { AZURE_LOGIN_ORIGIN, AZURE_RESOURCE_MANAGER_ORIGIN } from './sources/azure-key-vault';
@@ -31,7 +34,8 @@ export interface HostEntry {
     /** The scanner whose source (or, for `inflect`, whose report) reaches the host. */
     readonly scanner: ScannerId;
     readonly host: string;
-    readonly port: 443;
+    /** 443 for every https host; another port only where a source's gateway listens on one. */
+    readonly port: number;
     /** The source kind, or `inflect` for the ingest output. */
     readonly source: string;
     /** `preflight`: only `doctor` reaches it, for a write check; a scan never does. */
@@ -39,8 +43,6 @@ export interface HostEntry {
     /** `fixed`: the host is the product's own. `configured`: the configuration names it. */
     readonly named: 'fixed' | 'configured';
 }
-
-const hostOf = (origin: string): string => new URL(origin).hostname;
 
 /** Whether the `inflect` output is in effect for a configuration with no flags: `outputs.ts`, rule 1. */
 function postsToInflect(config: ScannerConfig): boolean {
@@ -52,9 +54,11 @@ function postsToInflect(config: ScannerConfig): boolean {
 export function hostsFor(config: ScannerConfig): HostEntry[] {
     const out: HostEntry[] = [];
     const add = (origin: string, source: keyof typeof SCANNER_OF_SOURCE | 'inflect', purpose: HostEntry['purpose'], named: HostEntry['named'], ingestOf: ScannerId = 'agents') => {
-        const host = hostOf(origin);
+        const url = new URL(origin);
+        const host = url.hostname;
+        const port = url.port === '' ? 443 : Number(url.port);
         const scanner: ScannerId = source === 'inflect' ? ingestOf : SCANNER_OF_SOURCE[source];
-        if (!out.some((e) => e.scanner === scanner && e.host === host && e.source === source && e.purpose === purpose)) out.push({ scanner, host, port: 443, source, purpose, named });
+        if (!out.some((e) => e.scanner === scanner && e.host === host && e.port === port && e.source === source && e.purpose === purpose)) out.push({ scanner, host, port, source, purpose, named });
     };
     for (const s of config.sources) {
         switch (s.kind) {
@@ -132,6 +136,16 @@ export function hostNames(entries: readonly HostEntry[]): string[] {
     return [...new Set(entries.map((e) => e.host))].sort();
 }
 
+/** The distinct `EGRESS_ALLOW` entries, sorted: the bare host for 443, `host:port` for any other port. */
+export function egressAllowEntries(entries: readonly HostEntry[]): string[] {
+    return [...new Set(entries.map((e) => egressAllowKey(e.host, e.port)))].sort();
+}
+
+/** The distinct `host:port` pairs, sorted. */
+export function hostPorts(entries: readonly HostEntry[]): string[] {
+    return [...new Set(entries.map((e) => `${e.host}:${e.port}`))].sort();
+}
+
 export type HostsFormat = 'lines' | 'json' | 'egress-allow';
 export const HOSTS_FORMATS: readonly HostsFormat[] = ['lines', 'json', 'egress-allow'];
 
@@ -143,18 +157,18 @@ export const HOSTS_GROUP_HEADING: Readonly<Record<ScannerId, string>> = Object.f
 
 /**
  * What `scanent hosts` prints. `lines`: per scanner that reaches a host, a
- * `# <scanner>` line and then `host:443` per line, sorted; nothing at all
+ * `# <scanner>` line and then `host:port` per line, sorted; nothing at all
  * when no host is reached. `json`: every entry, with its scanner, the agent
  * scanner's first. `egress-allow`: the value `EGRESS_ALLOW` takes, one list.
  */
 export function renderHosts(entries: readonly HostEntry[], format: HostsFormat): string {
     if (format === 'json') return `${JSON.stringify(entries, null, 2)}\n`;
     if (format === 'egress-allow') {
-        const names = hostNames(entries);
-        return names.length === 0 ? '' : `${names.join(',')}\n`;
+        const allow = egressAllowEntries(entries);
+        return allow.length === 0 ? '' : `${allow.join(',')}\n`;
     }
     return SCANNERS.flatMap((scanner) => {
-        const names = hostNames(entries.filter((e) => e.scanner === scanner));
-        return names.length === 0 ? [] : [`${HOSTS_GROUP_HEADING[scanner]}\n`, ...names.map((h) => `${h}:443\n`)];
+        const pairs = hostPorts(entries.filter((e) => e.scanner === scanner));
+        return pairs.length === 0 ? [] : [`${HOSTS_GROUP_HEADING[scanner]}\n`, ...pairs.map((p) => `${p}\n`)];
     }).join('');
 }

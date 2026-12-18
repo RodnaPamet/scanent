@@ -9,8 +9,9 @@
 # `scanent` is moved to a network with no route out (`internal: true`). The
 # proxy is on that network and on one that reaches the internet. It is the same
 # image as the scanner, runs the CONNECT-only proxy that ships in it, and
-# refuses any host that is not in EGRESS_ALLOW, any port but 443 and any plain
-# HTTP request. An empty EGRESS_ALLOW refuses everything.
+# refuses any host that is not in EGRESS_ALLOW, any port but 443 or the one an
+# entry `host:port` names for that host, and any plain HTTP request. An empty
+# EGRESS_ALLOW refuses everything.
 #
 # A host your configuration names (an MCP server, a self-hosted LangSmith) goes
 # in EGRESS_ALLOW like any other; `scanent hosts --format egress-allow` prints

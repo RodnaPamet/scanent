@@ -11,7 +11,7 @@
  * handed one.
  */
 import { inflectPosts, type ScannerConfig } from '../config';
-import { hostNames, hostsFor } from '../hosts';
+import { egressAllowEntries, hostsFor } from '../hosts';
 import { SCANNER_OF_SOURCE, SCANNER_TITLE, SCANNERS, type ScannerSourceKind } from '../scanners';
 import { ENTRA_INTEGRATIONS_REQUIRED_ROLES, ENTRA_SIGN_IN_ROLE } from '../sources/entra-integrations';
 
@@ -41,6 +41,7 @@ export interface AccessEntry {
 
 /** One source's table for one configuration: the entry, and the hosts that configuration reaches for it. */
 export interface AccessTable extends AccessEntry {
+    /** Each host as `EGRESS_ALLOW` names it: bare on 443, `host:port` on any other port. */
     readonly hosts: readonly string[];
 }
 
@@ -371,15 +372,15 @@ export function accessTablesFor(config: ScannerConfig): AccessTable[] {
     if (config.inflect?.apiKeyEnv !== undefined) kinds.add('inflect-register');
     const tables: AccessTable[] = GUIDE_ORDER.filter((k) => kinds.has(k)).map((kind) => ({
         ...ACCESS_GUIDE[kind],
-        hosts: hostNames(entries.filter((e) => e.source === kind || (kind === 'inflect-register' && e.source === 'inflect' && e.scanner === 'agents'))),
+        hosts: egressAllowEntries(entries.filter((e) => e.source === kind || (kind === 'inflect-register' && e.source === 'inflect' && e.scanner === 'agents'))),
     }));
     // The agent-rules report's own key, after the agent scanner's sources, when this configuration posts that report.
     if (inflectPosts(config).agentRules) {
-        tables.push({ ...INFLECT_AGENT_RULES_ACCESS, credential: config.inflect?.agentRulesApiKeyEnv ?? INFLECT_AGENT_RULES_ACCESS.credential, hosts: hostNames(entries.filter((e) => e.source === 'inflect' && e.scanner === 'agents')) });
+        tables.push({ ...INFLECT_AGENT_RULES_ACCESS, credential: config.inflect?.agentRulesApiKeyEnv ?? INFLECT_AGENT_RULES_ACCESS.credential, hosts: egressAllowEntries(entries.filter((e) => e.source === 'inflect' && e.scanner === 'agents')) });
     }
     // The integrations report's own key, last, when this configuration posts that report.
     if (inflectPosts(config).integrations) {
-        tables.push({ ...INFLECT_INTEGRATIONS_ACCESS, credential: config.inflect?.integrationsApiKeyEnv ?? INFLECT_INTEGRATIONS_ACCESS.credential, hosts: hostNames(entries.filter((e) => e.source === 'inflect' && e.scanner === 'integrations')) });
+        tables.push({ ...INFLECT_INTEGRATIONS_ACCESS, credential: config.inflect?.integrationsApiKeyEnv ?? INFLECT_INTEGRATIONS_ACCESS.credential, hosts: egressAllowEntries(entries.filter((e) => e.source === 'inflect' && e.scanner === 'integrations')) });
     }
     return tables;
 }
@@ -395,7 +396,7 @@ export function renderAccessText(table: AccessTable): string {
         `    Do not grant:\n${list(table.notNeeded)}` +
         (table.limits === undefined ? '' : `    Limits:\n${list(table.limits)}`) +
         `    Credential:  ${table.credential}${table.asFile === true ? ` (${FILE_NOTE(table)})` : ''}\n` +
-        `    Hosts:       ${table.hosts.length === 0 ? 'none' : table.hosts.map((h) => `${h}:443`).join(', ')}\n`
+        `    Hosts:       ${table.hosts.length === 0 ? 'none' : table.hosts.map((h) => (h.includes(':') ? h : `${h}:443`)).join(', ')}\n`
     );
 }
 
