@@ -27,7 +27,7 @@
   },
   "sideEffects": false,
   "dependencies": {
-    "@rodnapamet/scanent-contract": "0.29.2",
+    "@rodnapamet/scanent-contract": "0.30.0",
     "zod": "4.6.7"
   }
 }
