@@ -180,5 +180,12 @@ gateway source, read over gRPC with mutual TLS, and lets the egress proxy
 admit a declared `host:port`; the example names neither. Its doctor report is
 0.29.2's, with the version, the manifest hash and the key moved.
 
+`0.31.0` was made from the commit that raises the version to 0.31.0, with an
+Ed25519 key alone, as 0.30.0's was. Nothing the scanner reads or writes
+changed from 0.30.0: its run has the same ten files, and only the version and
+the manifest hash in them moved. The release publishes the prober's image,
+which is no scanner. Its doctor report is 0.30.0's, with the version, the
+manifest hash and the key moved.
+
 A release adds a directory. None is removed while that version is supported
 (`docs/release-checklist.md`).

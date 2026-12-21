@@ -2,10 +2,9 @@
 
 > **scanent-probe, step 5 of the [active flavour](design/active-flavour.md).**
 > The runner sends the [catalogue](probe-catalogue.md)'s probes to a scope's
-> targets and judges each reply. In this build it sends only through the
-> transport it is handed, and every transport is a fake agent. The real MCP,
-> A2A and HTTP transports, with their declared request surface, arrive with
-> the prober's image (step 7). Until then nothing here can reach a real target.
+> targets and judges each reply, over the MCP, A2A and HTTP chat transports
+> its image carries ([the declared surface](#the-declared-surface)). The tests
+> send to fake agents only.
 
 ## What a run needs
 

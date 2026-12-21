@@ -1,7 +1,7 @@
 # Assurance status
 
 What has been done to test scanent, and what has not. Read on 2026-11-13, at
-commit `8388ff0` of `main`, and brought up to date on 2026-12-18, at 0.30.0.
+commit `8388ff0` of `main`, and brought up to date on 2026-12-22, at 0.31.0.
 This page is meant to be blunt.
 
 ## The short version
@@ -478,7 +478,8 @@ and the [threat model](../threat-model.md).
   the same for 0.27.0, an eighteenth, `0.28.0`, the same for 0.28.0,
   a nineteenth, `0.29.0`, the same for 0.29.0, a twentieth,
   `0.29.1`, the same for 0.29.1, a twenty-first, `0.29.2`, the same
-  for 0.29.2, and a twenty-second, `0.30.0`, the same for 0.30.0.
+  for 0.29.2, a twenty-second, `0.30.0`, the same for 0.30.0, and a
+  twenty-third, `0.31.0`, the same for 0.31.0.
   0.14.0 and 0.16.0 have none: none was made at their release.
 - **The deployment templates.** Compose, the chart, the air-gapped bundle's
   scripts (against stand-ins for the container runtime and `cosign`).

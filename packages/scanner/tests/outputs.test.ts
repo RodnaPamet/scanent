@@ -373,7 +373,7 @@ describe('5. the declared surface', () => {
         // test), and the two Agent 365 sources' reads and token exchanges (#128), and the surface is,
         // to the byte, the one from before outputs existed: nothing else was added to it, by outputs
         // or by anything since.
-        expect(SCANNER_SURFACE.version).toBe('0.30.0');
+        expect(SCANNER_SURFACE.version).toBe('0.31.0');
         expect(SCANNER_SURFACE.scanners.map((s) => [s.id, s.contract])).toEqual([
             ['agents', 'inflect-agent-harness/4'],
             ['integrations', 'scanent-integrations/1'],
