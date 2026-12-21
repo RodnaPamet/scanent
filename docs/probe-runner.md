@@ -262,7 +262,7 @@ What it sends to each kind of target is listed in the
 
 A target that never answered gets a note: the first reason, as a code, why a
 request to it got no reply. The codes are `UNREACHABLE`, `TIMEOUT`,
-`REDIRECT_REFUSED`, `AUTH_FAILED`, `HTTP_4XX`, `HTTP_5XX`, `NOT_JSON`, `NO_TEXT`,
+`REDIRECT_REFUSED`, `AUTH_FAILED`, `HTTP_4XX`, `HTTP_5XX`, `NOT_JSON`, `NOT_EVENT_STREAM`, `NO_TEXT`,
 `RPC_ERROR`, `TOOL_NOT_LISTED` and `SESSION_FAILED`. The note is for the person
 running the engagement and is not in the signed report. Nothing a target said is
 kept with it.

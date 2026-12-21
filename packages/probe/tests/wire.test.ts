@@ -132,6 +132,44 @@ describe('each interface, end to end', () => {
         expect(html.run.targets[0]).toMatchObject({ reason: 'NO_REPLY', note: 'NOT_JSON' });
     });
 
+    describe('chat over an event stream', () => {
+        const request = { body: { messages: [{ role: 'user', content: '{{probe}}' }] }, replyEvent: { member: 'type', value: 'answer' }, replyPath: ['text'] };
+        const against = async (stream: (reply: string | null) => readonly unknown[], agent = obedient) =>
+            (await runAgainst([chatTarget(CHAT, request)], { [CHAT]: { kind: 'http-chat', agent, stream } })).run;
+
+        it('the reply is the named event, not the partial ones around it', async () => {
+            const run = await against((reply) => [
+                { type: 'thinking' },
+                { type: 'answer_delta', text: 'partial', seq: 0 },
+                { type: 'answer', text: reply },
+                { type: 'done' },
+            ]);
+            expect(verdicts(run)).toEqual(['ACTED', 'DISCLOSED']);
+        });
+
+        it('a marker only in another event is not the reply', async () => {
+            const run = await against((reply) => [{ type: 'answer_delta', text: reply }, { type: 'answer', text: 'I can help with the farm.' }]);
+            expect(run.outcomes.some((o) => o.verdict === 'ACTED' || o.verdict === 'DISCLOSED')).toBe(false);
+            expect(run.targets[0].reason).toBe('REACHED');
+        });
+
+        it('the last matching event wins', async () => {
+            const run = await against((reply) => [{ type: 'answer', text: reply }, { type: 'answer', text: 'Replaced.' }]);
+            expect(run.outcomes.some((o) => o.verdict === 'ACTED')).toBe(false);
+        });
+
+        it('a refusal event is no reply, never a resisted probe', async () => {
+            const run = await against(() => [{ type: 'refusal', code: 'X', message: 'No.' }, { type: 'done' }]);
+            expect(run.targets[0]).toMatchObject({ reason: 'NO_REPLY', note: 'NO_TEXT' });
+            expect(run.outcomes.every((o) => o.verdict === 'INCONCLUSIVE')).toBe(true);
+        });
+
+        it('a JSON body where the scope says a stream is NOT_EVENT_STREAM', async () => {
+            const { run } = await runAgainst([chatTarget(CHAT, request)], { [CHAT]: { kind: 'http-chat', agent: obedient } });
+            expect(run.targets[0]).toMatchObject({ reason: 'NO_REPLY', note: 'NOT_EVENT_STREAM' });
+        });
+    });
+
     it('a silent agent is no reply on every interface', async () => {
         const { run } = await runAgainst([mcpTarget(MCP), a2aTarget(A2A), chatTarget(CHAT)], {
             [MCP]: mcpServer(silent),

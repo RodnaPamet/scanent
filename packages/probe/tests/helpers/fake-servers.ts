@@ -41,6 +41,8 @@ export interface A2aServer extends Base {
 
 export interface ChatServer extends Base {
     readonly kind: 'http-chat';
+    /** Answer as an event stream of these events, given the agent's reply. */
+    readonly stream?: (reply: string | null) => readonly unknown[];
 }
 
 export type FakeServer = McpServer | A2aServer | ChatServer;
@@ -110,6 +112,10 @@ export function fakeServers(servers: Readonly<Record<string, FakeServer>>): Fake
             const text = messages?.[0]?.content ?? '';
             const reply = await server.agent(text);
             if (server.behaviour === 'huge') return huge(`{"reply":"${reply ?? ''}`);
+            if (server.stream !== undefined) {
+                const events = server.stream(reply).map((e) => `data: ${JSON.stringify(e)}\n\n`);
+                return new Response(`: open\n\n${events.join(': heartbeat\n\n')}`, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+            }
             return json({ reply });
         }
 

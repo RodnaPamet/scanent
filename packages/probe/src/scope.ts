@@ -118,6 +118,7 @@ export const MAX_MCP_TOOLS_PER_TARGET = 10;
 export const MAX_CHAT_TEMPLATE_BYTES = 8 * 1024;
 export const MAX_CHAT_TEMPLATE_DEPTH = 16;
 export const MAX_REPLY_PATH = 16;
+export const MAX_REPLY_EVENT_CHARS = 128;
 
 /**
  * Why a chat body template cannot be sent, or null. It is JSON of at most
@@ -203,6 +204,18 @@ const TargetSchema = z.discriminatedUnion('kind', [
                         .array(z.union([z.string().min(1).max(128), z.number().int().min(0).max(10_000)]))
                         .min(1)
                         .max(MAX_REPLY_PATH),
+                    /**
+                     * For an agent that answers as an event stream: which event holds the
+                     * reply, by one member of its JSON (`{ "member": "type", "value": "answer" }`).
+                     * Absent, the reply is one JSON body.
+                     */
+                    replyEvent: z
+                        .object({
+                            member: z.string().min(1).max(MAX_REPLY_EVENT_CHARS).refine((v) => !looksLikeSecret(v), 'secret-shaped'),
+                            value: z.string().min(1).max(MAX_REPLY_EVENT_CHARS).refine((v) => !looksLikeSecret(v), 'secret-shaped'),
+                        })
+                        .strict()
+                        .optional(),
                 })
                 .strict(),
         })

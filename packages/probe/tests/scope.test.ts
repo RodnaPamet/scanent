@@ -340,6 +340,15 @@ describe('what a target says about how it is reached', () => {
         expect(refused(withBody({ input: '{{probe}}' }, [-1]))).toBe('SCHEMA');
     });
 
+    it('a chat target may name the event that holds the reply, by one member and its value', () => {
+        const chat = 'https://chat.estate.example/api/turn';
+        const withEvent = (replyEvent: unknown) => [chatTarget(chat, { body: { question: '{{probe}}' }, replyPath: ['text'], replyEvent })];
+        expect(verify(signed({ targets: withEvent({ member: 'type', value: 'answer' }) })).ok).toBe(true);
+        for (const bad of [{ member: 'type' }, { member: '', value: 'answer' }, { member: 'type', value: 1 }, { member: 'type', value: 'x'.repeat(129) }, { member: 'type', value: 'answer', also: 'x' }, 'answer', null]) {
+            expect(refused(withEvent(bad))).toBe('SCHEMA');
+        }
+    });
+
     it('a target of one kind may not carry another kind\'s members', () => {
         expect(refused([{ ...mcpTarget('https://mcp.estate.example/mcp'), request: { body: { a: '{{probe}}' }, replyPath: ['r'] } }])).toBe('SCHEMA');
     });

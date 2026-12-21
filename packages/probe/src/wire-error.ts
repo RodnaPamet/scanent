@@ -14,6 +14,8 @@ export const WIRE_ERROR_CODES = [
     'HTTP_4XX',
     'HTTP_5XX',
     'NOT_JSON',
+    /** The scope says the reply is an event of a stream, and the answer is not a stream. */
+    'NOT_EVENT_STREAM',
     'NO_TEXT',
     'RPC_ERROR',
     'TOOL_NOT_LISTED',

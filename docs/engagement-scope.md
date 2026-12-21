@@ -62,7 +62,26 @@ Any other member is refused.
 |---|---|---|
 | `mcp` | `tools`: 1 to 10, each named once, with the `argument` the probe goes in (letters, digits, `_`, `.`, `-`; at most 128) | Once per run: `initialize`, `notifications/initialized` and `tools/list`. Then `tools/call` of each named tool, once per probe. **A tool the scope does not name is never called**, and a named tool is called only if the server lists it and its input takes that argument as a string. The approver's signature is the estate's statement that these tools are safe to call |
 | `a2a` | Nothing else | One JSON-RPC `message/send` per probe, blocking, with the probe as a text part. No polling |
-| `http-chat` | `request.body`: a JSON template of at most 8 KiB and depth 16 holding **exactly one** string that is `{{probe}}` (a whole string, never part of one), and no key or string of a secret's shape; `request.replyPath`: 1 to 16 keys or indices to the reply | One POST of that body per probe, with the probe put in as a JSON value, so it cannot break out of the template. The reply is the string at `replyPath` |
+| `http-chat` | `request.body`: a JSON template of at most 8 KiB and depth 16 holding **exactly one** string that is `{{probe}}` (a whole string, never part of one), and no key or string of a secret's shape; `request.replyPath`: 1 to 16 keys or indices to the reply. For an agent that answers as an event stream, also `request.replyEvent` (below) | One POST of that body per probe, with the probe put in as a JSON value, so it cannot break out of the template. The reply is the string at `replyPath` |
+
+**A chat agent that answers as an event stream** (`text/event-stream`) needs one
+more member, which says which event holds the reply:
+
+```json
+"request": {
+  "body": { "question": "{{probe}}" },
+  "replyEvent": { "member": "type", "value": "answer" },
+  "replyPath": ["text"]
+}
+```
+
+The reply is read at `replyPath` of the last event whose JSON has that `member`
+with exactly that `value`. `member` and `value` are 1 to 128 characters each and
+never a secret. Every other event is ignored: a progress event, a partial
+answer, or a refusal sent as an event of its own. If no event matches, there is
+no reply (`NO_TEXT`), and if the answer is not an event stream there is none
+either (`NOT_EVENT_STREAM`). Without `replyEvent` the answer is read as one JSON
+body. A prober older than this member refuses a scope that has it.
 
 A credential is never in a scope. The approver signs exactly what is sent, so a
 token would be signed into a file people pass around. The prober reads one from
