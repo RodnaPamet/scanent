@@ -11,8 +11,9 @@
 #
 # WHAT THE RUNTIME STAGE ADDS TO THE BASE IMAGE, AND NOTHING ELSE. The compiled
 # JavaScript of packages/probe and of the contract it imports, their manifests,
-# LICENSE and NOTICE, and zod, the one production dependency either has. No
-# TypeScript source, no compiler, no test tooling, no package manager, and no
+# LICENSE and NOTICE, and the production dependencies: zod, and pdfkit, which
+# writes the PDF report, with the packages it brings (plain JavaScript, the
+# versions the scanner's image has). No TypeScript source of scanent's, no compiler, no test tooling, no package manager, and no
 # file of the scanner. The bases are the read-only image's, by the same
 # digests: the bytes CI scans are the bytes a client builds.
 #
@@ -45,11 +46,14 @@ RUN npx tsc -b packages/probe
 COPY LICENSE NOTICE ./
 
 # The runtime tree, by hand and by name: the prober, the contract where Node
-# resolves `@rodnapamet/scanent-contract`, and zod. Then drop what nothing runs
+# resolves `@rodnapamet/scanent-contract`, zod, and pdfkit with everything it
+# depends on. packages/scanner/tests/image.test.ts holds this list to the
+# lockfile. Then drop what nothing runs
 # (declaration and map files), and check the tree resolves what the prober
 # imports, from where it runs.
-RUN mkdir -p /out/node_modules/@rodnapamet/scanent-contract /out/packages/probe \
-    && cp -R node_modules/zod /out/node_modules/zod \
+RUN mkdir -p /out/node_modules/@rodnapamet/scanent-contract /out/node_modules/@noble /out/packages/probe \
+    && for p in zod pdfkit @noble/ciphers @noble/hashes brotli dfa fflate fontkit linebreak png-js restructure unicode-properties unicode-trie; do \
+        cp -R "node_modules/$p" "/out/node_modules/$p" || exit 1; done \
     && cp packages/contract/package.json /out/node_modules/@rodnapamet/scanent-contract/package.json \
     && cp -R packages/contract/dist /out/node_modules/@rodnapamet/scanent-contract/dist \
     && cp packages/probe/package.json /out/packages/probe/package.json \
@@ -57,7 +61,7 @@ RUN mkdir -p /out/node_modules/@rodnapamet/scanent-contract /out/packages/probe 
     && cp LICENSE NOTICE /out/ \
     && find /out/node_modules/@rodnapamet/scanent-contract/dist /out/packages/probe/dist -type f ! -name '*.js' -delete \
     && test -f /out/packages/probe/dist/cli.js \
-    && (cd /out/packages/probe && node -e "for (const m of ['@rodnapamet/scanent-contract/harness-contract', '@rodnapamet/scanent-contract/probes-contract', 'zod', './dist/cli.js']) require(m)")
+    && (cd /out/packages/probe && node -e "for (const m of ['@rodnapamet/scanent-contract/harness-contract', '@rodnapamet/scanent-contract/probes-contract', 'pdfkit', 'zod', './dist/cli.js']) require(m)")
 
 # ─── Stage 2: the runtime ───
 # The read-only image's distroless base: the Node binary, its C library, the CA

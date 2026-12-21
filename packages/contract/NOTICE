@@ -85,7 +85,7 @@ the image with its own licence file, under `/app/node_modules/<name>/` or
                                     third-party notices are in the package's
                                     ThirdPartyNoticeText.txt
 
-`report.pdf` is written by pdfkit and the packages it depends on, each
+`report.pdf`, and the PDF scanent-probe writes, are made by pdfkit and the packages it depends on, each
 installed unmodified at the version the lockfile pins:
 
   pdfkit, fontkit, png-js, linebreak, restructure, tiny-inflate,
