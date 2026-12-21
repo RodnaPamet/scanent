@@ -1,5 +1,5 @@
-# The release of scanent's image, air-gapped bundle, portable zips and contract
-# package.
+# The release of scanent's image, the prober's image, the air-gapped bundle, the
+# portable zips and the contract package.
 #
 #   gates        what ci.yml's `checks` job holds a commit to, run again on the
 #                commit being released: the dependency gates (npm audit, the
@@ -11,6 +11,8 @@
 #   build        one image per architecture, each built and smoke-tested on a
 #                runner of that architecture, scanned (the Trivy and Grype
 #                gates), and described by a CycloneDX SBOM made from that image
+#   build-probe  the same for the prober's image, the active flavour, from its
+#                own Dockerfile and with its own smoke test
 #   bundle       the air-gapped bundle from the two images and their SBOMs,
 #                unsigned, checked by loading it. It cannot ask for the signing
 #                identity
@@ -22,6 +24,10 @@
 #                three by digest, attach each SBOM as an attestation, and
 #                attest the build's provenance for the manifest and for each
 #                image. A version already in the registry is never pushed again
+#   publish-probe
+#                a release tag only, and after `publish`: the same steps for the
+#                prober's image, in a package of its own. Nothing else that is
+#                released holds any of it
 #   portable-zip one zip per platform (Windows x64, Linux x64 and arm64, macOS
 #                on Apple silicon): Node.js for it, the scanner and a launcher,
 #                built twice and compared, with its SBOM. It cannot ask for the
@@ -80,8 +86,9 @@
 # THE IMAGE IS MEANT TO BE PUBLIC, and GitHub creates a package private. After
 # the first release a person sets the visibility of the image's package to
 # Public, once (docs/release-checklist.md); until then a pull needs a login.
-# `publish` says which it found. The contract package's visibility is a
-# separate choice: installing it needs a token either way (docs/contract.md).
+# The prober's image is a package of its own, so it needs the same, once.
+# `publish` and `publish-probe` each say which they found. The contract
+# package's visibility is a separate choice: installing it needs a token either way (docs/contract.md).
 #
 # Every action is pinned to a full commit SHA, as in ci.yml. Registry login and
 # the manifest use the Docker CLI on the runner, not a third-party action.
@@ -96,9 +103,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-# Read the repository, and nothing else. `publish` and `publish-contract`
-# alone may write packages; they and `sign-bundle` alone may ask for the signing
-# identity and write attestations, and all three run for a release tag only;
+# Read the repository, and nothing else. `publish`, `publish-probe` and
+# `publish-contract` alone may write packages; they and the `sign-` jobs alone
+# may ask for the signing identity and write attestations, and all of them run
+# for a release tag only;
 # `release` alone may write a release.
 permissions:
   contents: read
@@ -356,6 +364,128 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The active flavour's image (docs/design/active-flavour.md), a separate image
+  # by decision 1: its own Dockerfile, its own smoke test and its own package.
+  # Built, smoked, scanned and described as `build` does the read-only image,
+  # on every run. The bundle, the zips and the launcher hold nothing of it.
+  build-probe:
+    name: Prober image (linux/${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE_REPOSITORY: ghcr.io/rodnapamet/scanent-probe
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the prober's image (no push)
+        env:
+          DOCKER_BUILDKIT: "1"
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker build --provenance=false --sbom=false -f deploy/probe.Dockerfile -t "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}" .
+          found="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}")"
+          [ "$found" = "linux/${ARCH}" ] || { echo "built $found, not linux/${ARCH}" >&2; exit 1; }
+
+      - name: Smoke-test the prober's image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: deploy/probe-smoke.sh "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}"
+
+      # Blocking: CRITICAL and HIGH, fixed vulnerabilities only. Exemptions only in
+      # .trivyignore.yaml, each with a reason and an expiry (deploy-templates.test.ts).
+      - name: "Gate: Trivy scan of the image (critical+high)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_REPOSITORY }}:${{ env.VERSION }}-${{ matrix.arch }}
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          timeout: "15m"
+          trivyignores: ".trivyignore.yaml"
+
+      # A second scanner with its own database. Blocking, as in ci.yml.
+      - name: "Gate: Grype scan of the image (high and above)"
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ env.IMAGE_REPOSITORY }}:${{ env.VERSION }}-${{ matrix.arch }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+          grype-version: v0.121.3
+          config: ".grype.yaml"
+
+      - name: A directory for the SBOM
+        run: mkdir -p sbom
+
+      - name: SBOM of the image (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE_REPOSITORY }}:${{ env.VERSION }}-${{ matrix.arch }}
+          format: cyclonedx-json
+          output-file: sbom/${{ matrix.arch }}.cdx.json
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      # An SBOM that names no component is not one.
+      - name: The SBOM is a CycloneDX document that lists the prober's dependencies
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          jq -e '.bomFormat == "CycloneDX" and ((.components // []) | length) > 0' "sbom/${ARCH}.cdx.json" > /dev/null
+          for name in zod; do
+            jq -e --arg n "$name" '[.components[] | select(.name == $n)] | length > 0' "sbom/${ARCH}.cdx.json" > /dev/null \
+              || { echo "the SBOM does not list $name" >&2; exit 1; }
+          done
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prober-sbom-${{ matrix.arch }}
+          path: sbom/${{ matrix.arch }}.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Save the image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: docker save -o "scanent-probe-${VERSION}-linux-${ARCH}.tar" "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}"
+
+      - name: skopeo reads the archive publish-probe will push
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          skopeo --version
+          arch="$(skopeo inspect --config "docker-archive:scanent-probe-${VERSION}-linux-${ARCH}.tar" | jq -r '.architecture')"
+          [ "$arch" = "$ARCH" ] || { echo "the archive's architecture is $arch, not $ARCH" >&2; exit 1; }
+
+      - name: Upload the image archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prober-image-${{ matrix.arch }}
+          path: scanent-probe-*-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Push the images and the manifest
     # A RELEASE tag: pushed, or dispatched by auto-release.yml (actor
@@ -363,7 +493,7 @@ jobs:
     # bundles, and pushes nothing.
     if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
     # `sign-bundle` verifies, loads and scans with what a site would receive; a version whose bundle fails is not published.
-    needs: [build, bundle, sign-bundle, portable-zip, sign-portable-zip]
+    needs: [build, build-probe, bundle, sign-bundle, portable-zip, sign-portable-zip]
     runs-on: ubuntu-24.04
     # 15 minutes of work, and up to 20 more waiting for the registry to answer
     # for what it accepted (see "Create the manifest").
@@ -602,6 +732,215 @@ jobs:
       # "After the tag"). Asked after the logout, so with no credential: a
       # public image answers and a private one does not. Either answer is
       # reported; neither stops the release.
+      - name: Say whether the image can be pulled with no login
+        run: |
+          if docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${VERSION}" > /dev/null 2>&1; then
+            echo "public: ${IMAGE_REPOSITORY}:${VERSION} answers with no login"
+          else
+            echo "::warning title=The image is not public yet::${IMAGE_REPOSITORY}:${VERSION} does not answer without a login. Set the package's visibility to Public: docs/release-checklist.md, After the tag."
+          fi
+
+  # The prober's image, published by the same steps as `publish`, word for word
+  # (a test holds the two to each other), under its own name and its own
+  # package: `IMAGE_REPOSITORY` is this job's own. `publish` says why each step
+  # is as it is. After `publish`, so a failure here never holds back the
+  # read-only image. Published since owner decision 9 (2026-12-22).
+  publish-probe:
+    name: Push the prober's images and their manifest
+    # A RELEASE tag, as `publish`.
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
+    needs: [build, build-probe, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE_REPOSITORY: ghcr.io/rodnapamet/scanent-probe
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: prober-image-*
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: prober-sbom-*
+          merge-multiple: true
+          path: sboms
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Log in to the registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Refuse a version that is already published
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${VERSION}" > /dev/null 2>&1; then
+            echo "${IMAGE_REPOSITORY}:${VERSION} is already published; a version is never pushed twice" >&2
+            exit 1
+          fi
+
+      - name: Push each architecture's image
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            skopeo copy --retry-times 3 --dest-authfile "$HOME/.docker/config.json" \
+              --digestfile "pushed-${arch}.digest" \
+              "docker-archive:scanent-probe-${VERSION}-linux-${arch}.tar" \
+              "docker://${IMAGE_REPOSITORY}:${VERSION}-${arch}"
+          done
+
+      - name: Create the manifest
+        run: |
+          set -euo pipefail
+          is_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
+          refs=()
+          for arch in amd64 arm64; do
+            digest="$(cat "pushed-${arch}.digest")"
+            is_digest "$digest" || { echo "skopeo wrote no digest for the $arch image" >&2; exit 1; }
+            for attempt in $(seq 1 60); do
+              if docker buildx imagetools inspect "${IMAGE_REPOSITORY}@${digest}" > /dev/null 2>&1; then break; fi
+              [ "$attempt" -lt 60 ] || { echo "the $arch image ($digest) was not readable ten minutes after its push" >&2; exit 1; }
+              sleep 10
+            done
+            refs+=("${IMAGE_REPOSITORY}@${digest}")
+          done
+          docker buildx imagetools create \
+            -t "${IMAGE_REPOSITORY}:${VERSION}" \
+            -t "${IMAGE_REPOSITORY}:${VERSION%.*}" \
+            "${refs[@]}"
+          for tag in "${VERSION}" "${VERSION%.*}"; do
+            for attempt in $(seq 1 60); do
+              if docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${tag}" > /dev/null 2>&1; then break; fi
+              [ "$attempt" -lt 60 ] || { echo "${IMAGE_REPOSITORY}:${tag} was not readable ten minutes after the manifest was pushed" >&2; exit 1; }
+              sleep 10
+            done
+          done
+
+      - name: The manifest lists exactly linux/amd64 and linux/arm64
+        run: |
+          set -euo pipefail
+          platforms="$(docker buildx imagetools inspect --raw "${IMAGE_REPOSITORY}:${VERSION}" \
+            | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')"
+          echo "platforms: $platforms"
+          [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "the manifest is not exactly the two architectures" >&2; exit 1; }
+
+      - name: Read the digests
+        id: digests
+        run: |
+          set -euo pipefail
+          is_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
+          docker buildx imagetools inspect --raw "${IMAGE_REPOSITORY}:${VERSION}" > index.json
+          index="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+          named="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "${IMAGE_REPOSITORY}:${VERSION}" | jq -r '.digest')"
+          is_digest "$index" || { echo "the manifest's digest could not be read" >&2; exit 1; }
+          [ "$index" = "$named" ] || { echo "the manifest's digest read two ways differs: $index, $named" >&2; exit 1; }
+          echo "index=$index" >> "$GITHUB_OUTPUT"
+          for arch in amd64 arm64; do
+            digest="$(jq -r --arg a "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest' index.json)"
+            is_digest "$digest" || { echo "the $arch image's digest could not be read" >&2; exit 1; }
+            echo "$arch=$digest" >> "$GITHUB_OUTPUT"
+          done
+          cat "$GITHUB_OUTPUT"
+
+      - name: Sign the manifest and both images
+        env:
+          INDEX: ${{ steps.digests.outputs.index }}
+          AMD64: ${{ steps.digests.outputs.amd64 }}
+          ARM64: ${{ steps.digests.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          for digest in "$INDEX" "$AMD64" "$ARM64"; do
+            cosign sign --yes "${IMAGE_REPOSITORY}@${digest}"
+          done
+
+      - name: Attest each image's SBOM
+        env:
+          AMD64: ${{ steps.digests.outputs.amd64 }}
+          ARM64: ${{ steps.digests.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          test -s sboms/amd64.cdx.json
+          test -s sboms/arm64.cdx.json
+          cosign attest --yes --type cyclonedx --predicate sboms/amd64.cdx.json "${IMAGE_REPOSITORY}@${AMD64}"
+          cosign attest --yes --type cyclonedx --predicate sboms/arm64.cdx.json "${IMAGE_REPOSITORY}@${ARM64}"
+
+      - name: Attest the build's provenance
+        id: provenance-index
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.digests.outputs.index }}
+          push-to-registry: true
+
+      - name: Attest the amd64 image's provenance
+        id: provenance-amd64
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.digests.outputs.amd64 }}
+          push-to-registry: true
+
+      - name: Attest the arm64 image's provenance
+        id: provenance-arm64
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.digests.outputs.arm64 }}
+          push-to-registry: true
+
+      - name: Keep the provenance attestations
+        env:
+          INDEX_BUNDLE: ${{ steps.provenance-index.outputs.bundle-path }}
+          AMD64_BUNDLE: ${{ steps.provenance-amd64.outputs.bundle-path }}
+          ARM64_BUNDLE: ${{ steps.provenance-arm64.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          mkdir provenance
+          test -s "$INDEX_BUNDLE" && cp "$INDEX_BUNDLE" "provenance/scanent-probe-${VERSION}-image.provenance.jsonl"
+          test -s "$AMD64_BUNDLE" && cp "$AMD64_BUNDLE" "provenance/scanent-probe-${VERSION}-linux-amd64.provenance.jsonl"
+          test -s "$ARM64_BUNDLE" && cp "$ARM64_BUNDLE" "provenance/scanent-probe-${VERSION}-linux-arm64.provenance.jsonl"
+          [ "$(find provenance -type f -size +0 | wc -l)" -eq 3 ]
+
+      - name: Upload the provenance attestations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance-prober
+          path: provenance/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Verify the signatures the way a client does
+        env:
+          INDEX: ${{ steps.digests.outputs.index }}
+          AMD64: ${{ steps.digests.outputs.amd64 }}
+          ARM64: ${{ steps.digests.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v${VERSION}"
+          issuer="https://token.actions.githubusercontent.com"
+          for digest in "$INDEX" "$AMD64" "$ARM64"; do
+            cosign verify "${IMAGE_REPOSITORY}@${digest}" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          done
+          for digest in "$AMD64" "$ARM64"; do
+            cosign verify-attestation --type cyclonedx "${IMAGE_REPOSITORY}@${digest}" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          done
+          echo "verified: the manifest, both images and both SBOM attestations, for $identity"
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
       - name: Say whether the image can be pulled with no login
         run: |
           if docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${VERSION}" > /dev/null 2>&1; then
@@ -1296,7 +1635,7 @@ jobs:
     # A RELEASE tag, as `publish`.
     if: github.ref_type == 'tag' && (github.event_name == 'push' || github.actor == 'github-actions[bot]')
     # After both publishing jobs: a release names what was published.
-    needs: [build, bundle, sign-bundle, portable-zip, sign-portable-zip, publish, publish-contract, launcher-zip, sign-launcher-zip]
+    needs: [build, build-probe, bundle, sign-bundle, portable-zip, sign-portable-zip, publish, publish-probe, publish-contract, launcher-zip, sign-launcher-zip]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1319,8 +1658,16 @@ jobs:
           merge-multiple: true
           path: sboms
 
-      # The ten provenance attestations: the manifest, each image, the
-      # bundle, each portable zip, the launcher zip, the contract package.
+      # The prober's, in a directory of their own: the files have the same names.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: prober-sbom-*
+          merge-multiple: true
+          path: prober-sboms
+
+      # The thirteen provenance attestations: the manifest, each image, the
+      # prober's manifest and each of its images, the bundle, each portable
+      # zip, the launcher zip, the contract package.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: provenance-*
@@ -1332,6 +1679,9 @@ jobs:
           set -euo pipefail
           for name in image linux-amd64 linux-arm64 airgap; do
             test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"
+          done
+          for name in image linux-amd64 linux-arm64; do
+            test -s "provenance/scanent-probe-${VERSION}-${name}.provenance.jsonl"
           done
           for platform in windows-x64 linux-x64 linux-arm64 darwin-arm64; do
             test -s "provenance/scanent-${VERSION}-${platform}.zip.provenance.jsonl"
@@ -1346,6 +1696,8 @@ jobs:
           for arch in amd64 arm64; do
             test -s "sboms/${arch}.cdx.json"
             cp "sboms/${arch}.cdx.json" "scanent-${VERSION}-linux-${arch}.cdx.json"
+            test -s "prober-sboms/${arch}.cdx.json"
+            cp "prober-sboms/${arch}.cdx.json" "scanent-probe-${VERSION}-linux-${arch}.cdx.json"
           done
           sums="$(find signature -type f -name SHA256SUMS)"
           sig="$(find signature -type f -name SHA256SUMS.sigstore.json)"
@@ -1446,9 +1798,12 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$REF_NAME" --verify-tag --title "scanent ${VERSION}" \
-            --notes "Image: ${IMAGE_REPOSITORY}:${VERSION} (linux/amd64, linux/arm64), signed by this repository's release workflow, with an SBOM and build provenance attached. The air-gapped bundle, its SHA-256, the SBOM of each image, the signed list of the bundle's checksums, and the build provenance of the manifest, of each image and of the bundle are attached. The portable zips (Node for the platform, the scanner and a launcher, for running with no container: Windows x64, Linux x64 and arm64, macOS on Apple silicon) are attached, each with its SHA-256, its signature, its SBOM and its build provenance. The launcher zip (scanent.sh and scanent.ps1, which run the image above by its digest with the hardened container line) is attached with its SHA-256, its signature and its build provenance. The report contract is published to GitHub Packages as @rodnapamet/scanent-contract@${VERSION}, with build provenance, and its tarball, SHA-256 and provenance attestation are attached so that it can be installed and checked with no registry token or GitHub login. docs/verify-a-release.md has the commands that check each of them. What changed in this version, what was run before the tag and what has not been tested are in docs/releases/${VERSION}.md." \
+            --notes "Image: ${IMAGE_REPOSITORY}:${VERSION} (linux/amd64, linux/arm64), signed by this repository's release workflow, with an SBOM and build provenance attached. The air-gapped bundle, its SHA-256, the SBOM of each image, the signed list of the bundle's checksums, and the build provenance of the manifest, of each image and of the bundle are attached. The portable zips (Node for the platform, the scanner and a launcher, for running with no container: Windows x64, Linux x64 and arm64, macOS on Apple silicon) are attached, each with its SHA-256, its signature, its SBOM and its build provenance. The launcher zip (scanent.sh and scanent.ps1, which run the image above by its digest with the hardened container line) is attached with its SHA-256, its signature and its build provenance. The prober, the active flavour, which sends attacks to agents in an engagement somebody has authorised and signed, is a separate image: ${IMAGE_REPOSITORY}-probe:${VERSION} (linux/amd64, linux/arm64), signed the same way, with the SBOM of each of its images and its build provenance attached; nothing else here holds any of it, and docs/probe-runner.md says how to run it. The report contract is published to GitHub Packages as @rodnapamet/scanent-contract@${VERSION}, with build provenance, and its tarball, SHA-256 and provenance attestation are attached so that it can be installed and checked with no registry token or GitHub login. docs/verify-a-release.md has the commands that check each of them. What changed in this version, what was run before the tag and what has not been tested are in docs/releases/${VERSION}.md." \
             "scanent-${VERSION}-airgap.tar" "scanent-${VERSION}-airgap.tar.sha256" \
             "scanent-${VERSION}-linux-amd64.cdx.json" "scanent-${VERSION}-linux-arm64.cdx.json" \
+            "scanent-probe-${VERSION}-linux-amd64.cdx.json" "scanent-probe-${VERSION}-linux-arm64.cdx.json" \
+            "provenance/scanent-probe-${VERSION}-image.provenance.jsonl" \
+            "provenance/scanent-probe-${VERSION}-linux-amd64.provenance.jsonl" "provenance/scanent-probe-${VERSION}-linux-arm64.provenance.jsonl" \
             "scanent-${VERSION}-airgap.SHA256SUMS" "scanent-${VERSION}-airgap.SHA256SUMS.sigstore.json" \
             "provenance/scanent-${VERSION}-image.provenance.jsonl" \
             "provenance/scanent-${VERSION}-linux-amd64.provenance.jsonl" "provenance/scanent-${VERSION}-linux-arm64.provenance.jsonl" \

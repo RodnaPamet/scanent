@@ -200,8 +200,20 @@ cover the receiver:
 CI's `image-probe` job runs it and the same Trivy and Grype gates as the
 scanner's image.
 
-**The image is not published** (owner decision, 2026-11-24). No release builds
-or pushes it. Whether and where it is published is a decision for later.
+**Every release from 0.31.0 publishes the image** (owner decision,
+2026-12-22), for `linux/amd64` and `linux/arm64`, as a package of its own:
+
+```bash
+docker pull ghcr.io/rodnapamet/scanent-probe:<version>
+```
+
+It carries the version of the release, is signed by the same workflow as the
+scanner's image, and never has a `latest` tag. Check it before you run it, and
+run it by its digest:
+[Verify a release](verify-a-release.md#the-probers-image). The air-gapped
+bundle, the portable zips and the launcher zip hold nothing of it. Having the
+image gives nobody permission to use it: it sends nothing without a scope that
+the estate's approver has signed ([engagement scope](engagement-scope.md)).
 
 ### The wire
 

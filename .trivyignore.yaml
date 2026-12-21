@@ -1,6 +1,6 @@
 # Exemptions from the Trivy image gate (ci.yml `image` and `image-probe`,
-# release.yml `build`). Each entry names one vulnerability, says why, and
-# expires: after `expired_at` Trivy reports it again and the gate refuses.
+# release.yml `build` and `build-probe`). Each entry names one vulnerability,
+# says why, and expires: after `expired_at` Trivy reports it again and the gate refuses.
 # `packages/scanner/tests/deploy-templates.test.ts` fails CI on an entry
 # without a statement or an expiry, on one past its date, and on one dated
 # more than 31 days ahead. `.grype.yaml` holds the same ids for the second

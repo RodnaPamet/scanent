@@ -1,6 +1,6 @@
 # Verify a release
 
-How to check that an image, a bundle, a portable zip, the launcher zip, an SBOM
+How to check that an image, the prober's image, a bundle, a portable zip, the launcher zip, an SBOM
 or the contract package of scanent is the one this repository's release
 workflow produced, and what each check does and does not prove.
 
@@ -36,6 +36,7 @@ needs no GitHub login when it is given the release's attestation files
 - [The image](#the-image)
 - [The SBOM](#the-sbom)
 - [The build's provenance](#the-builds-provenance)
+- [The prober's image](#the-probers-image)
 - [The air-gapped bundle](#the-air-gapped-bundle)
 - [The portable zips](#the-portable-zips)
 - [The launcher zip](#the-launcher-zip)
@@ -140,14 +141,15 @@ manifest says should be.
 ## The build's provenance
 
 The release attests provenance for each thing it ships: the manifest the tag
-points to, each architecture's image, the air-gapped bundle's archive, each
-portable zip and the contract package's tarball. Each attestation is attached to the GitHub release
+points to, each architecture's image, the same three of the prober's image
+(from 0.31.0), the air-gapped bundle's archive, each portable zip and the contract package's tarball. Each attestation is attached to the GitHub release
 as a file:
 
 | File | Attests |
 |---|---|
 | `scanent-<version>-image.provenance.jsonl` | The manifest the tag points to |
 | `scanent-<version>-linux-amd64.provenance.jsonl`, `…-linux-arm64.provenance.jsonl` | Each architecture's image |
+| `scanent-probe-<version>-image.provenance.jsonl`, `…-linux-amd64…`, `…-linux-arm64…` | The prober's manifest and each of its images (from 0.31.0) |
 | `scanent-<version>-airgap.provenance.jsonl` | The air-gapped bundle's archive |
 | `scanent-<version>-<platform>.zip.provenance.jsonl` | Each portable zip (Windows from 0.26.0 under this name; 0.25.0's was `scanent-0.25.0-windows-x64.provenance.jsonl`) |
 | `rodnapamet-scanent-contract-<version>.provenance.jsonl` | The contract package's tarball (from 0.21.0) |
@@ -176,6 +178,35 @@ bundle: the bundle's own attestation cannot be.
 
 **It proves** which repository, workflow, commit and run produced that digest
 or that file (a SLSA provenance statement, signed the same keyless way).
+
+## The prober's image
+
+From 0.31.0 a release also publishes `ghcr.io/rodnapamet/scanent-probe`, the
+[prober](probe-runner.md): a separate image that sends probes to an agent under
+an engagement scope the estate has signed. You need it only if you run one. No
+other file of the release holds any of it.
+
+It is signed by the same workflow, for the same identity, and every check above
+works on it with its own name:
+
+```bash
+cosign verify "ghcr.io/rodnapamet/scanent-probe:$VERSION" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+
+cosign verify-attestation --type cyclonedx \
+  "ghcr.io/rodnapamet/scanent-probe@sha256:<the amd64 or arm64 digest>" \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" > /dev/null
+
+gh attestation verify "oci://ghcr.io/rodnapamet/scanent-probe:$VERSION" --repo RodnaPamet/scanent \
+  --bundle "scanent-probe-$VERSION-image.provenance.jsonl"
+```
+
+Its SBOMs are attached to the release as
+`scanent-probe-<version>-linux-amd64.cdx.json` and `…-arm64.cdx.json`.
+
+**It proves** that these bytes were pushed by this repository's release
+workflow at that tag. It gives no permission to probe anything: that is the
+signed scope's work ([engagement scope](engagement-scope.md)).
 
 ## The air-gapped bundle
 
