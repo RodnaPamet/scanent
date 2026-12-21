@@ -276,6 +276,24 @@ describe('deploy/probe.Dockerfile: the prober, a separate image (decision 1 of d
         expect(runs.join('\n')).toContain("require(m)");
     });
 
+    it('carries exactly the prober\'s production dependencies and everything they depend on, from the lockfile', () => {
+        const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { dependencies?: Record<string, string> }> };
+        const names = Object.keys(JSON.parse(read('packages/probe/package.json')).dependencies).filter((n) => n !== '@rodnapamet/scanent-contract');
+        const needed = new Set<string>();
+        const add = (name: string): void => {
+            if (needed.has(name)) return;
+            needed.add(name);
+            // Hoisted to the root, where the image copies it from; one nested under another would not be copied.
+            const entry = lock.packages[`node_modules/${name}`];
+            expect(entry).toBeDefined();
+            expect(Object.keys(lock.packages).filter((k) => k.startsWith(`node_modules/${name}/node_modules/`))).toEqual([]);
+            Object.keys(entry.dependencies ?? {}).forEach(add);
+        };
+        names.forEach(add);
+        const copied = /for p in ([^;]+); do/.exec(probeBuild.lines.join('\n'))?.[1].trim().split(/\s+/) ?? [];
+        expect([...copied].sort()).toEqual([...needed].sort());
+    });
+
     it('takes one tree from the build stage, runs nothing, as a user other than root, with the prober as its entry point', () => {
         const copies = probeRuntime.lines.filter((line) => line.startsWith('COPY '));
         expect(copies).toEqual(['COPY --from=build /out /app']);

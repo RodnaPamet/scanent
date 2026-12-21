@@ -15,5 +15,7 @@
       "@scanent/report/*": ["packages/report/src/*"]
     }
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/tests/**/*.ts"]
+  "include": ["packages/*/src/**/*.ts", "packages/*/tests/**/*.ts"],
+  // The same `declare module 'pdfkit'` as the scanner's, which this check reads: declared twice, it does not compile.
+  "exclude": ["packages/probe/src/pdfkit.d.ts"]
 }

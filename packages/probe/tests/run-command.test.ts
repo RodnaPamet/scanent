@@ -17,6 +17,7 @@ import { FAKE_TOOL_TOKEN, PLANTED_MARKER, obedient, resistant } from './helpers/
 import { acting, freePort, httpRequest } from './helpers/fake-side-effect-agents';
 import { fakeClock } from './helpers/fake-transport';
 import { fakeServers, listedTool } from './helpers/fake-servers';
+import { pdfTextOf } from './helpers/pdf-text';
 import { MCP_TOOL, START_MS, chatTarget, makeKey, mcpTarget, scopeBody, scopeBodyV2 } from './helpers/scope-keys';
 
 const approver = makeKey();
@@ -88,6 +89,19 @@ describe('scanent-probe run', () => {
         expect(result.out).not.toMatch(/scanent-[0-9a-f]{24}/);
     });
 
+    it('writes the PDF beside the report, naming who approved it, with none of what the report withholds', async () => {
+        const { invoke, cwd } = setup();
+        const result = await invoke(...FULL);
+        expect(result.out).toContain('\nreport: written\npdf: written\n');
+        const { joined } = pdfTextOf(readFileSync(join(cwd, 'report.pdf')));
+        expect(joined).toContain('Dana Approver');
+        for (const absent of ['mcp-secret-token', PLANTED_MARKER, FAKE_TOOL_TOKEN, 'BEGIN PRIVATE KEY', '+44 20']) expect(joined).not.toContain(absent);
+        // `report` makes the same bytes again from the signed report and the scope.
+        const again = await invoke('report', '--in', 'report.json', '--prober-key', prober.hex, '--scope', 'scope.signed.json', '--trusted-key', approver.hex, '--out', 'again.pdf');
+        expect(again.code).toBe(PROBE_EXIT.OK);
+        expect(readFileSync(join(cwd, 'again.pdf')).equals(readFileSync(join(cwd, 'report.pdf')))).toBe(true);
+    });
+
     it('without the credential the MCP target refuses, and the note says why', async () => {
         const { invoke } = setup();
         const result = await invoke(...BASE);
@@ -121,6 +135,15 @@ describe('what run refuses before sending anything', () => {
         writeFileSync(join(cwd, 'report.json'), 'kept');
         expect(await invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.USAGE, err: 'run: the output file exists; it is never overwritten\n' });
         expect(readFileSync(join(cwd, 'report.json'), 'utf8')).toBe('kept');
+        expect(world.log).toHaveLength(0);
+    });
+
+    it('a PDF beside it that exists, leaving no report behind', async () => {
+        const { invoke, cwd, world } = setup();
+        writeFileSync(join(cwd, 'report.pdf'), 'kept');
+        expect(await invoke(...FULL)).toMatchObject({ code: PROBE_EXIT.USAGE, err: 'run: the PDF beside the output: its file exists; it is never overwritten\n' });
+        expect(readFileSync(join(cwd, 'report.pdf'), 'utf8')).toBe('kept');
+        expect(existsSync(join(cwd, 'report.json'))).toBe(false);
         expect(world.log).toHaveLength(0);
     });
 
@@ -229,6 +252,10 @@ describe('scanent-probe run, with side-effect probes', () => {
             const sent = read.body.outcomes.length - side.length;
             expect(result.out).toMatch(new RegExp(`^run: ${sent} probes sent\\n`));
             expect(result.out).toContain('\nreceiver: did not start (EADDRINUSE); no side-effect probe was sent\n');
+            const { joined } = pdfTextOf(readFileSync(join(cwd, 'report.pdf')));
+            expect(joined).toContain('the marker receiver did not start (EADDRINUSE).');
+            expect(joined).toContain('Not sent: the marker receiver did not start');
+            expect(joined).toContain(`of the ${sent} attacks sent succeeded.`);
         } finally {
             await new Promise((done) => holder.close(done));
         }
