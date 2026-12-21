@@ -210,7 +210,7 @@ Then verify what was published, as a client would, with the commands of
       `gh attestation verify scanent-<version>-airgap.tar --repo RodnaPamet/scanent`.
 - [ ] The same four checks for `ghcr.io/rodnapamet/scanent-probe:<version>`:
       the pull with no login, `cosign verify`, the SBOM attestation of each
-      architecture (it lists `zod`), and the provenance.
+      architecture (it lists `zod` and `pdfkit`), and the provenance.
 - [ ] The release carries forty-two files (thirty-seven before 0.31.0): the
       bundle, its `.sha256`, the two image SBOMs, the prober's two, the bundle's `SHA256SUMS` and its `.sigstore.json`;
       each of the four portable zips (`windows-x64`, `linux-x64`,

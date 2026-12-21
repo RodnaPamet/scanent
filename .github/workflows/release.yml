@@ -451,7 +451,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -e '.bomFormat == "CycloneDX" and ((.components // []) | length) > 0' "sbom/${ARCH}.cdx.json" > /dev/null
-          for name in zod; do
+          for name in zod pdfkit; do
             jq -e --arg n "$name" '[.components[] | select(.name == $n)] | length > 0' "sbom/${ARCH}.cdx.json" > /dev/null \
               || { echo "the SBOM does not list $name" >&2; exit 1; }
           done
