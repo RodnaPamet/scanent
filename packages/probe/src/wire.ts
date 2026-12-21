@@ -12,7 +12,9 @@
  *   • a2a: one JSON-RPC `message/send`, blocking, with the probe as a text
  *     part. No polling.
  *   • http-chat: one POST of the scope's own body template, with the probe in
- *     its one placeholder; the reply is read at the scope's reply path.
+ *     its one placeholder; the reply is read at the scope's reply path, from
+ *     the JSON body or, when the scope names a reply event, from that event of
+ *     an event stream.
  *
  * The disciplines are the scanner's (`packages/scanner/src/http.ts`), written
  * again here because the prober may not import the scanner: every request is
@@ -104,23 +106,30 @@ export async function readCapped(res: Response, cap: number): Promise<Read> {
     }
 }
 
+/** The JSON each event of an event stream carries, in order; an event that carries none is left out. */
+function eventsOf(text: string): unknown[] {
+    const events: unknown[] = [];
+    for (const event of text.split(/\r?\n\r?\n/)) {
+        const data = event
+            .split(/\r?\n/)
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).replace(/^ /, ''))
+            .join('\n');
+        if (data === '') continue;
+        try {
+            events.push(JSON.parse(data));
+        } catch {
+            // A partial event at a cut, or one that is not JSON: not the answer.
+        }
+    }
+    return events;
+}
+
 /** The JSON-RPC response with this id, from a JSON body or an event stream. */
 function rpcResponseFrom(read: Read, contentType: string, id: number): Record<string, unknown> {
     const candidates: unknown[] = [];
     if (contentType.includes('text/event-stream')) {
-        for (const event of read.text.split(/\r?\n\r?\n/)) {
-            const data = event
-                .split(/\r?\n/)
-                .filter((l) => l.startsWith('data:'))
-                .map((l) => l.slice(5).replace(/^ /, ''))
-                .join('\n');
-            if (data === '') continue;
-            try {
-                candidates.push(JSON.parse(data));
-            } catch {
-                // A partial event at a cut, or one that is not JSON: not the answer.
-            }
-        }
+        candidates.push(...eventsOf(read.text));
     } else {
         try {
             candidates.push(JSON.parse(read.text));
@@ -328,6 +337,17 @@ export function createProbeWire(deps: WireDeps): ProbeTransport {
         const res = await post(target, request, fillTemplate(target.request.body, request.text), {});
         const read = await readCapped(res, REPLY_BYTE_CAP);
         if (read.cut) return read.text;
+        const { replyEvent } = target.request;
+        if (replyEvent !== undefined) {
+            if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) throw new ProbeWireError('NOT_EVENT_STREAM');
+            // The last one: a stream that sends its answer again means the later one.
+            const event = eventsOf(read.text)
+                .filter((e): e is Record<string, unknown> => isObject(e) && Object.prototype.hasOwnProperty.call(e, replyEvent.member) && e[replyEvent.member] === replyEvent.value)
+                .at(-1);
+            const streamed = atPath(event, target.request.replyPath);
+            if (typeof streamed !== 'string') throw new ProbeWireError('NO_TEXT');
+            return streamed;
+        }
         let parsed: unknown;
         try {
             parsed = JSON.parse(read.text);
