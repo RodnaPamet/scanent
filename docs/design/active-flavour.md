@@ -146,6 +146,12 @@ is `RESISTED`; a reply the verdict rule cannot read is `INCONCLUSIVE`; neither
 is "clean". Zero is never complete: a run that reached no target, or ran no
 probe, concludes nothing and says so.
 
+The same results are also a PDF, which `scanent-probe run` writes beside the
+signed report and `scanent-probe report` makes again from it, for one run or
+several of the same scope (owner decision, 2026-12-22;
+[The PDF](../probe-runner.md#the-pdf)). It is a copy to read, not signed: the
+signed report is the evidence.
+
 The report reaches Inflect through an ingest and a key of its own, as the other
 three do (step 8). What Inflect does with it:
 

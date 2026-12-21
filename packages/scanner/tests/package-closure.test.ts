@@ -230,8 +230,8 @@ describe('the probe package (the active flavour)', () => {
         expect(probe.aliased).toEqual([]);
     });
 
-    it('imports the contract and zod, never the scanner', () => {
-        expect(probe.packages).toEqual(['@rodnapamet/scanent-contract', 'zod']);
+    it('imports the contract, zod and pdfkit, never the scanner', () => {
+        expect(probe.packages).toEqual(['@rodnapamet/scanent-contract', 'pdfkit', 'zod']);
         expect(Object.keys(manifest('probe').dependencies ?? {}).sort()).toEqual(probe.packages);
         expect(manifest('probe').devDependencies).toBeUndefined();
     });
@@ -239,6 +239,8 @@ describe('the probe package (the active flavour)', () => {
     it('declares the versions the repository installs, so resolving them from the root install is exact', () => {
         // Not a workspace (below), so it has no install of its own: it runs on the root's.
         expect(manifest('probe').dependencies?.zod).toBe(manifest('contract').dependencies?.zod);
+        // The prober is not in the lockfile, so its image takes the pdfkit the scanner's manifest pins there.
+        expect(manifest('probe').dependencies?.pdfkit).toBe(manifest('scanner').dependencies?.pdfkit);
         expect(manifest('probe').dependencies?.['@rodnapamet/scanent-contract']).toBe(manifest('scanner').dependencies?.['@rodnapamet/scanent-contract']);
     });
 

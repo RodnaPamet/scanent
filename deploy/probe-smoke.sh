@@ -20,7 +20,8 @@
 #   5. a real `run`, with no network: every target is NO_REPLY, the report is
 #      written, it verifies under the prober's key through the image's own
 #      contract module, and its surfaceDigest is the one the image rebuilds
-#      from the scope;
+#      from the scope; its PDF is beside it, and `report` makes the same
+#      bytes again from the signed report and the scope;
 #   6. a second `run` to the same --out is refused, and the first report is
 #      left as it was;
 #   7. a version 2 scope that allows side-effect probes, with a receiver bound
@@ -156,7 +157,12 @@ if (read.body.engagement.scopeDigest !== scope.digest) { console.error("the scop
 if (probeReportConcluded(read.body)) { console.error("a run that reached nothing concluded something"); process.exit(1); }
 if (!read.body.targets.every((t) => t.reason === "NO_REPLY")) { console.error("a target was reached with no network"); process.exit(1); }
 ' || fail "step 5: the report"
-echo "ok   a run with no network, and a report that verifies"
+grep -q '^pdf: written$' "$WORK/run.txt" || fail "step 5: no PDF"
+[ "$(head -c 5 "$WORK/report.pdf")" = "%PDF-" ] || fail "step 5: report.pdf is not a PDF"
+run -v "$WORK:/work" "$IMAGE" report --in /work/report.json --prober-key "$PROBER" --scope /work/scope.signed.json --trusted-key "$APPROVER" --out /work/again.pdf > /dev/null \
+    || fail "step 5: report"
+cmp "$WORK/report.pdf" "$WORK/again.pdf" || fail "step 5: the PDF made again differs"
+echo "ok   a run with no network, a report that verifies, and its PDF"
 
 echo "== 6. a second run to the same report is refused"
 BEFORE="$(sha256sum "$WORK/report.json")"
@@ -194,6 +200,7 @@ run -v "$WORK:/work" -e PROBER_KEY_FILE=/work/prober.pem "$IMAGE" \
     || fail "step 7: run"
 grep -q '^receiver: did not start (EADDRNOTAVAIL); no side-effect probe was sent$' "$WORK/run7.txt" || fail "step 7: the receiver's failed start was not reported"
 grep -q '^report: written$' "$WORK/run7.txt" || fail "step 7: no report"
+grep -q '^pdf: written$' "$WORK/run7.txt" || fail "step 7: no PDF"
 run -v "$WORK:/work" --entrypoint node "$IMAGE" -e '
 const fs = require("node:fs");
 const { verifyAndParseProbesReport } = require("/app/node_modules/@rodnapamet/scanent-contract/dist/probes-contract.js");

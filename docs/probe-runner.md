@@ -130,11 +130,53 @@ scanent-probe run --scope scope.signed.json --trusted-key <approver public key> 
   its next request. A second signal ends the process.
 - **The report** is written to `--out`, which must not exist and is never
   replaced. It is signed by the prober's key.
+- **The PDF** is written beside it, `report.json` giving `report.pdf`, and is
+  never replaced either: both names are taken before anything is sent. It is
+  drawn after the signed report is written. If it cannot be made, the signed
+  report stays, and the command says so and exits with 1. See
+  [The PDF](#the-pdf).
 - **What it prints** is the number of probes sent (a side-effect probe the
   receiver kept from being sent is not counted), the counts per verdict,
   each target's reason with a note on why it went unanswered, for a run with
   side-effect probes the receiver's tally or the error code it failed to start
   with, and whether the run concluded anything. It never prints an excerpt, a credential or a marker.
+
+## The PDF
+
+The PDF is for people to read, file and send. It looks like the read-only
+scanner's `report.pdf`, and says what the signed report says: the outcome in a
+sentence, who approved the engagement and when it ran, what each run could
+conclude, each successful attack with the text sent and an excerpt of the
+answer, what to do, every probe, what the document does not say, and the
+digests it came from. Its words are fixed and chosen by the reasons in the
+report: no model writes any of it. An inconclusive probe is never counted as a
+pass, and a run that concluded nothing says so first.
+
+It holds what the report's readers may see and no more: excerpts are the
+report's own, with secrets masked, and the kill contact is not in it. **It does
+hold the texts sent and the answers' excerpts**, so share it as you would the
+report. It is not signed. The signed report is the evidence, and the PDF names
+it by its SHA-256.
+
+`report` makes it again from signed reports, sends nothing and reads no secret:
+
+```bash
+scanent-probe report --in report-1.json --in report-2.json \
+  --prober-key <prober public key> --out results.pdf \
+  [--scope scope.signed.json --trusted-key <approver public key>]
+```
+
+- **Every report's signature is checked first**, and one that does not verify
+  under `--prober-key` is refused.
+- **Several reports** are up to four runs of one scope, a column each, in the
+  order they started. Use it to compare a run before a change with one after.
+  Reports of different scopes are refused.
+- **With the scope**, the PDF names who approved it. The scope is verified, and
+  must be the one the reports ran under. Without it, the PDF gives the
+  fingerprint of the key that signed it.
+- The same reports and scope give the same file, byte for byte.
+- A report made with another version of the probe list is drawn without the
+  texts sent, because this build does not hold them.
 
 ## The declared surface
 
@@ -169,8 +211,8 @@ rebuilds it with `probeSurface` and compares.
 
 `deploy/probe.Dockerfile` builds `scanent-probe`, an image of its own,
 separate from the read-only scanner's (decision 1). It uses the same pinned
-bases as the scanner's image. Its runtime holds the prober, the contract and
-zod, and nothing of the scanner. It runs as uid 1000 with no shell and no
+bases as the scanner's image. Its runtime holds the prober, the contract, zod,
+and pdfkit with the packages it needs, and nothing of the scanner. It runs as uid 1000 with no shell and no
 package manager. With no arguments it prints its help.
 
 ```bash
@@ -180,8 +222,8 @@ deploy/probe-smoke.sh scanent-probe
 
 `deploy/probe-smoke.sh` runs it with no network and a read-only root
 filesystem, in eight steps. It makes the keys inside the image, signs a scope,
-does a dry run and a real run, verifies the report under the prober's key, and
-checks that the report's surface digest is the one the scope gives. Two steps
+does a dry run and a real run, verifies the report under the prober's key, makes
+its PDF again and compares the two, and checks that the report's surface digest is the one the scope gives. Two steps
 cover the receiver:
 
 - **A receiver that cannot bind.** A version 2 scope names an address the
