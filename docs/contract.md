@@ -827,7 +827,7 @@ signed that scope.
 
 | Id | State | What it adds |
 |---|---|---|
-| `scanent-probes/1` | In the contract package; written by `scanent-probe run` under a scope that does not allow `side-effect` (its image is built in CI and not published); verified and accepted by Inflect's probe-run ingest | The first probes contract: canary and disclosure probes |
+| `scanent-probes/1` | In the contract package; written by `scanent-probe run` under a scope that does not allow `side-effect` (its image is published from 0.31.0); verified and accepted by Inflect's probe-run ingest | The first probes contract: canary and disclosure probes |
 | `scanent-probes/2` | In the contract package from 0.19.0; written by `scanent-probe run` under a scope that allows `side-effect`; not yet read by Inflect's ingest | Version 1 plus the `side-effect` class, judged from the [marker receiver](marker-receiver.md)'s records, and the receiver's start and tally |
 | `scanent-probes/3` | Accepted; signed with the hybrid suite only | Version 1's body, signed with `ed25519+ml-dsa-65` |
 | `scanent-probes/4` | Accepted; signed with the hybrid suite only | Version 2's body, signed with `ed25519+ml-dsa-65` |

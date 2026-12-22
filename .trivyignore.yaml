@@ -1,6 +1,6 @@
 # Exemptions from the Trivy image gate (ci.yml `image` and `image-probe`,
-# release.yml `build`). Each entry names one vulnerability, says why, and
-# expires: after `expired_at` Trivy reports it again and the gate refuses.
+# release.yml `build` and `build-probe`). Each entry names one vulnerability,
+# says why, and expires: after `expired_at` Trivy reports it again and the gate refuses.
 # `packages/scanner/tests/deploy-templates.test.ts` fails CI on an entry
 # without a statement or an expiry, on one past its date, and on one dated
 # more than 31 days ahead. `.grype.yaml` holds the same ids for the second
@@ -8,15 +8,16 @@
 vulnerabilities:
   # glibc's OUTPUT_CHARSET is not sanitized, in the distroless runtime base's
   # libc6 2.41-12+deb13u5. Debian fixed it in 2.41-12+deb13u6; no distroless
-  # nodejs24-debian13 build carried the fix on 2026-12-09. The image runs as a
+  # nodejs24-debian13 build carried the fix on 2026-12-09, or on 2026-12-21. The image runs as a
   # non-root user, holds no setuid or setgid program, and its environment is
   # set by its operator. Owner decision 2026-12-09: a dated exemption rather
-  # than a wait.
+  # than a wait. Owner decision 2026-12-22: extended from 2026-12-23 to
+  # 2027-01-20.
   - id: CVE-2026-136270
-    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; non-root, no setuid program. Owner decision 2026-12-09."
-    expired_at: 2026-12-23
+    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; non-root, no setuid program. Owner decisions 2026-12-09 and 2026-12-22."
+    expired_at: 2027-01-20
   # Same package and fix as above; Grype rates this one High (Trivy does not).
-  # Owner decision 2026-12-09: in the same dated exemption.
+  # Owner decisions 2026-12-09 and 2026-12-22: in the same dated exemption.
   - id: CVE-2026-84243
-    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; Grype rates it High. Owner decision 2026-12-09."
-    expired_at: 2026-12-23
+    statement: "libc6 2.41-12+deb13u5 in the distroless base; fixed in deb13u6, not yet in any distroless build; Grype rates it High. Owner decisions 2026-12-09 and 2026-12-22."
+    expired_at: 2027-01-20

@@ -7,8 +7,8 @@ and once CI is green on `main`, `.github/workflows/auto-release.yml` tags that
 commit `v<MAJOR>.<MINOR>.<PATCH>` and starts `.github/workflows/release.yml` on
 the tag, which does the rest. Nobody signs or pushes a tag by hand. The lines
 before the tag are what the session raising the version checks; the person's
-steps left are the repository settings below and, after the first release,
-making the image public.
+steps left are the repository settings below and, after the first release that
+publishes an image, making that image public.
 
 **0.13.2 is the first complete release** (2026-11-13). `v0.13.0` and
 `v0.13.1` were tagged and stopped part way; their notes in `docs/releases/`
@@ -29,7 +29,8 @@ repository's **Settings**.
       `chart`, `chart-install`, CodeQL), no force push, no deletion.
       `image-probe` ("Image (prober, not published)") is required by owner
       decision of 2026-11-24: a change that breaks the prober's image does
-      not merge, though no release publishes that image.
+      not merge. The job itself publishes nothing; from 0.31.0 a release
+      does. The name is the one the ruleset requires, so rename both together.
 - [ ] **Tag protection** (a ruleset on `v*`, made on 2026-11-27): it
       restricts updates and deletions, so a version tag cannot be moved or
       deleted. It does **not** restrict creation, and its bypass list is
@@ -50,6 +51,9 @@ repository's **Settings**.
       release: GitHub creates a package when it is first pushed, and creates
       it private. "After the tag" has the step that makes it public, once. At
       every later release, check that it still is.
+- [ ] **The prober's package** `ghcr.io/rodnapamet/scanent-probe` is
+      **public**, and is linked to this repository. It does not exist before
+      0.31.0, the first release that pushes it, and is created private too.
 - [ ] **The contract package** `@rodnapamet/scanent-contract` (GitHub
       Packages, npm) is linked to this repository, and each repository that
       installs it is listed in its settings under "Manage Actions access"
@@ -120,12 +124,12 @@ failing check.
 
 Nobody makes it by hand (owner decision, 2026-11-13).
 
-A release publishes the read-only scanner and the contract package, and
-nothing of the prober. CI's `image-probe` job builds the `scanent-probe`
-image, smoke-tests it and runs the same two vulnerability gates on it, but no
-release job builds or pushes it. Whether and where it is published is a
-decision the owner has not yet taken (2026-11-24). Whether `image-probe` is a
-required check on `main` is a branch-protection setting.
+A release publishes the read-only scanner, the contract package and, from
+0.31.0, the prober's image (owner decision, 2026-12-22). `build-probe` builds,
+smoke-tests and scans `scanent-probe` on both architectures on every run of
+the workflow, and nothing at all is published if it fails. `publish-probe`
+pushes and signs it on a release tag, after `publish`, in a package of its own.
+The bundle, the zips and the launcher hold nothing of it.
 
 - [ ] When CI passes on a push to `main`, `.github/workflows/auto-release.yml`
       runs `scripts/auto-release.sh` on that commit. It reads the version
@@ -152,9 +156,9 @@ required check on `main` is a branch-protection setting.
       workflow, the tag ruleset keeps a `v*` tag from being moved or
       deleted, and the `gates` job decides what a tag can release.
 - [ ] The **Release** workflow passes: `gates` (the tagged commit is on main
-      and passes what main is held to), `build` on both architectures,
-      `bundle`, `sign-bundle`, `publish`, `contract-package`,
-      `publish-contract`, `release`.
+      and passes what main is held to), `build` and `build-probe` on both
+      architectures, `bundle`, `sign-bundle`, `publish`, `publish-probe`,
+      `contract-package`, `publish-contract`, `release`.
 
 A version is never released twice. If the workflow fails after the images were
 pushed or the contract package was published, fix forward with a new patch
@@ -183,6 +187,10 @@ First, at the first release only:
       **Public**. It cannot be made private again. The `publish` job's last
       step says which it found: before this step it warns that the image did
       not answer without a login.
+- [ ] **Make the prober's image public**, once, after 0.31.0 creates the
+      package: the same steps on the package `scanent-probe`. It cannot be
+      made private again. The `publish-probe` job's last step says which it
+      found.
 - [ ] Under the contract package's settings, "Manage Actions access", add
       each repository that installs it, with the Read role
       (`docs/EXTRACTION.md` says which and why).
@@ -200,17 +208,21 @@ Then verify what was published, as a client would, with the commands of
 - [ ] `gh attestation verify oci://ghcr.io/rodnapamet/scanent:<version> --repo RodnaPamet/scanent`
       passes, and so does the same for each architecture's digest and
       `gh attestation verify scanent-<version>-airgap.tar --repo RodnaPamet/scanent`.
-- [ ] The release carries thirty-seven files: the bundle, its `.sha256`, the
-      two image SBOMs, the bundle's `SHA256SUMS` and its `.sigstore.json`;
+- [ ] The same four checks for `ghcr.io/rodnapamet/scanent-probe:<version>`:
+      the pull with no login, `cosign verify`, the SBOM attestation of each
+      architecture (it lists `zod` and `pdfkit`), and the provenance.
+- [ ] The release carries forty-two files (thirty-seven before 0.31.0): the
+      bundle, its `.sha256`, the two image SBOMs, the prober's two, the bundle's `SHA256SUMS` and its `.sigstore.json`;
       each of the four portable zips (`windows-x64`, `linux-x64`,
       `linux-arm64`, `darwin-arm64`) with its `.sha256`, `.sigstore.json` and
       `.cdx.json`; the launcher zip with its `.sha256` and `.sigstore.json`;
-      the contract tarball and its `.sha256`; and ten `.provenance.jsonl`
-      files (the manifest, each image, the bundle, each portable zip, the
+      the contract tarball and its `.sha256`; and thirteen `.provenance.jsonl`
+      files (the manifest, each image, the prober's manifest and each of its
+      images, the bundle, each portable zip, the
       launcher zip, the contract tarball). Each provenance file holds one attestation, for its own
       subject; if a file holds more than one, correct
       `docs/verify-a-release.md`.
-- [ ] `gh attestation verify --bundle <file>` passes for each of the ten
+- [ ] `gh attestation verify --bundle <file>` passes for each of the thirteen
       provenance files.
 - [ ] Each portable zip: `sha256sum -c` of its `.sha256` and `cosign
       verify-blob` of the zip with its `.sigstore.json` pass, as
@@ -231,7 +243,7 @@ Then verify what was published, as a client would, with the commands of
       `cosign` needed a trusted root supplied (`SCANENT_TRUSTED_ROOT`), and
       correct `docs/verify-a-release.md` if what it says did not hold.
 - [ ] The image runs by its digest: `docker run --rm ghcr.io/rodnapamet/scanent@sha256:<digest> help`.
-- [ ] No tag `latest` exists on the package.
+- [ ] No tag `latest` exists on either image's package.
 - [ ] The contract package is published. With a token that can read it
       (`docs/contract.md`):
       `npm view @rodnapamet/scanent-contract@<version> version` prints the
@@ -266,6 +278,8 @@ when it has happened once, and say in which release.
   0.13.1 at `publish-contract`.
 - ~~The provenance attestation of the contract package's tarball, and
   `npm publish` to GitHub Packages.~~ 0.13.2.
+- `publish-probe`, the job that pushes and signs the prober's image, and a
+  pull of that image. 0.31.0 is the first release to run it.
 - An install of the contract package from GitHub Packages, with a person's
   token or a workflow's.
 - ~~A pull of the image with no login, and the `publish` job's step that

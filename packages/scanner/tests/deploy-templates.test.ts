@@ -1590,15 +1590,15 @@ describe('the release workflow', () => {
         expect(admits({ event: 'push', refType: 'branch', actor: BOT })).toBe(false);
         // A login that only contains the bot's name is not it.
         expect(admits({ event: 'workflow_dispatch', refType: 'tag', actor: `x-${BOT}` })).toBe(false);
-        // Seven places, all the same condition: the two release-tag steps of `gates`, the four publishing jobs, and
-        // `sign-portable-zip` (#106, one matrix job for every platform since #105).
+        // Ten places, all the same condition: the two release-tag steps of `gates`, and the eight jobs that sign,
+        // publish or release (`publish-probe` joined them in 0.31.0).
         const text = read('.github/workflows/release.yml');
-        expect(text.split(`if: ${RELEASE_TAG}\n`).length - 1).toBe(9);
+        expect(text.split(`if: ${RELEASE_TAG}\n`).length - 1).toBe(10);
         // Decided on `github.actor`, which a re-run keeps; `github.triggering_actor` is whoever started the re-run.
         for (const line of text.split('\n').filter((l) => /^\s*if:/.test(l))) expect(line).not.toContain('triggering_actor');
     });
 
-    it('may read the repository everywhere and write packages in the two publishing jobs alone', () => {
+    it('may read the repository everywhere and write packages in the three publishing jobs alone', () => {
         expect(release.permissions).toEqual({ contents: 'read' });
         // Phase 4: keyless signing needs the job's identity token, and the provenance attestation its own permission.
         expect(release.jobs.publish.permissions).toEqual({ contents: 'read', packages: 'write', 'id-token': 'write', attestations: 'write' });
@@ -1616,15 +1616,16 @@ describe('the release workflow', () => {
                 // `publish-contract` joined with the contract package: it attests the tarball it publishes.
                 // `sign-portable-zip` joined with the Windows zip (#106): it signs and attests each portable zip.
                 // `sign-launcher-zip` joined with the launcher zip (#104), the same way.
-                expect(['publish', 'sign-bundle', 'sign-portable-zip', 'sign-launcher-zip', 'publish-contract']).toContain(name);
+                // `publish-probe` joined with the prober's image (owner decision, 2026-12-22): what `publish` does, for it.
+                expect(['publish', 'publish-probe', 'sign-bundle', 'sign-portable-zip', 'sign-launcher-zip', 'publish-contract']).toContain(name);
                 expect(job.if).toBe(RELEASE_TAG);
             }
         }
-        // No job but `publish` (the image) and `publish-contract` (the npm package) may write a package, and none
-        // may write the repository's contents but `release`.
+        // No job but `publish` and `publish-probe` (the images) and `publish-contract` (the npm package) may write a
+        // package, and none may write the repository's contents but `release`.
         for (const [name, job] of Object.entries(release.jobs as Record<string, Json>)) {
             const granted = (job.permissions ?? {}) as Record<string, string>;
-            if (name !== 'publish' && name !== 'publish-contract') expect(granted.packages).toBeUndefined();
+            if (!['publish', 'publish-probe', 'publish-contract'].includes(name)) expect(granted.packages).toBeUndefined();
             if (name !== 'release') expect(granted.contents ?? 'read').toBe('read');
             for (const scope of Object.keys(granted)) expect(['contents', 'packages', 'id-token', 'attestations']).toContain(scope);
         }
@@ -1635,11 +1636,14 @@ describe('the release workflow', () => {
         // The Windows zip (#106) added two more, split as the bundle is: `portable-zip` builds with a read of the
         // repository only, and `sign-portable-zip`, on a release tag only, signs and attests what it built. Each is
         // one matrix job over every platform's zip since #105 (Linux and macOS). The launcher zip (#104) added
-        // two on the same split, both after `publish`, whose manifest digest the launcher pins.
+        // two on the same split, both after `publish`, whose manifest digest the launcher pins. The prober's image
+        // added `build-probe` and `publish-probe`, the twins of `build` and `publish`.
         expect(Object.keys(release.jobs)).toEqual([
             'gates',
             'build',
+            'build-probe',
             'publish',
+            'publish-probe',
             'bundle',
             'sign-bundle',
             'portable-zip',
@@ -1717,7 +1721,7 @@ describe('the release workflow', () => {
     it('never pushes a version twice, and publishes only once the bundle check has passed', () => {
         // `sign-bundle` joined the list with the Phase 4 review: it is the job that checks the bundle a site receives.
         // And the portable zips' two (#106, #105): nothing is pushed unless every zip was built, checked and signed too.
-        expect(release.jobs.publish.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip']);
+        expect(release.jobs.publish.needs).toEqual(['build', 'build-probe', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip']);
         const names = steps(release.jobs.publish).map((s) => (s.name as string | undefined) ?? '');
         const at = (needle: string) => names.findIndex((n) => n.includes(needle));
         expect(at('already published')).toBeGreaterThan(at('Log in'));
@@ -1730,7 +1734,7 @@ describe('the release workflow', () => {
     it('releases the bundle and the checksum the documents tell a site to compare', () => {
         const job = release.jobs.release;
         // `publish-contract` joined the list with the contract package: a release names what was published, all of it.
-        expect(job.needs).toEqual(['build', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip', 'publish', 'publish-contract', 'launcher-zip', 'sign-launcher-zip']);
+        expect(job.needs).toEqual(['build', 'build-probe', 'bundle', 'sign-bundle', 'portable-zip', 'sign-portable-zip', 'publish', 'publish-probe', 'publish-contract', 'launcher-zip', 'sign-launcher-zip']);
         // The artifact it attaches is the one the signing job checked and uploaded: the signed bundle, never the unsigned one.
         const upload = steps(release.jobs['sign-bundle']).find((s) => String(s.name ?? '') === 'Upload the bundle');
         expect(upload?.with.name).toBe('scanent-${{ needs.build.outputs.version }}-airgap');
@@ -1741,10 +1745,10 @@ describe('the release workflow', () => {
         const text = scripts(job);
         expect(text).toContain('sha256sum "scanent-${VERSION}-airgap.tar" > "scanent-${VERSION}-airgap.tar.sha256"');
         expect(text).toMatch(/gh release create "\$REF_NAME" --verify-tag[\s\S]*"scanent-\$\{VERSION\}-airgap\.tar" "scanent-\$\{VERSION\}-airgap\.tar\.sha256"/);
-        // No third-party action, and the token is the job's own. (Ten downloads: the bundle, its signed checksums, the SBOMs,
-        // the provenance attestations, the contract package's tarball, the one `publish-contract` attested and published,
+        // No third-party action, and the token is the job's own. (Eleven downloads: the bundle, its signed checksums, the SBOMs,
+        // the prober's SBOMs, the provenance attestations, the contract package's tarball, the one `publish-contract` attested and published,
         // the portable zips with their SBOMs and their signatures, and the launcher zip with its signature.)
-        expect(steps(job).filter((s) => s.uses !== undefined).map((s) => String(s.uses).split('@')[0])).toEqual(Array(10).fill('actions/download-artifact'));
+        expect(steps(job).filter((s) => s.uses !== undefined).map((s) => String(s.uses).split('@')[0])).toEqual(Array(11).fill('actions/download-artifact'));
         const contract = steps(job).find((s) => String(s.uses ?? '').startsWith('actions/download-artifact') && s.with?.name === 'contract-package');
         const packUpload = steps(release.jobs['contract-package']).find((s) => String(s.name ?? '') === 'Upload the package');
         expect(contract?.with).toEqual({ name: packUpload?.with.name, path: 'contract-package' });
@@ -1760,6 +1764,12 @@ describe('the release workflow', () => {
             '"provenance/scanent-${VERSION}-linux-amd64.provenance.jsonl"',
             '"provenance/scanent-${VERSION}-linux-arm64.provenance.jsonl"',
             '"provenance/scanent-${VERSION}-airgap.provenance.jsonl"',
+            // The prober's image: its two SBOMs, and the provenance of its manifest and of each architecture's image.
+            '"scanent-probe-${VERSION}-linux-amd64.cdx.json"',
+            '"scanent-probe-${VERSION}-linux-arm64.cdx.json"',
+            '"provenance/scanent-probe-${VERSION}-image.provenance.jsonl"',
+            '"provenance/scanent-probe-${VERSION}-linux-amd64.provenance.jsonl"',
+            '"provenance/scanent-probe-${VERSION}-linux-arm64.provenance.jsonl"',
             // The contract package, installable from the release with no registry token, and its checksum.
             '"rodnapamet-scanent-contract-${VERSION}.tgz"',
             '"rodnapamet-scanent-contract-${VERSION}.tgz.sha256"',
@@ -1782,6 +1792,7 @@ describe('the release workflow', () => {
             expect(create).toContain(file);
         }
         expect(text).toContain('for name in image linux-amd64 linux-arm64 airgap; do\n  test -s "provenance/scanent-${VERSION}-${name}.provenance.jsonl"');
+        expect(text).toContain('for name in image linux-amd64 linux-arm64; do\n  test -s "provenance/scanent-probe-${VERSION}-${name}.provenance.jsonl"');
         expect(text).toContain(`for platform in ${PORTABLE_PLATFORMS.join(' ')}; do\n  test -s "provenance/scanent-\${VERSION}-\${platform}.zip.provenance.jsonl"`);
         expect(text).toContain('test -s "provenance/scanent-launcher-${VERSION}.zip.provenance.jsonl"');
         expect(create.split('"scanent-launcher-${VERSION}.zip"').length - 1).toBe(1);
@@ -1792,6 +1803,50 @@ describe('the release workflow', () => {
         // Both documents now say where that checksum is.
         expect(read('deploy/airgap/README.md')).toContain('scanent-<version>-airgap.tar.sha256');
         expect(read('docs/deployment.md')).toContain('scanent-<version>-airgap.tar.sha256');
+    });
+
+    it('builds, gates and publishes the prober\'s image as it does the read-only one, and puts it in nothing else', () => {
+        const PROBE = 'ghcr.io/rodnapamet/scanent-probe';
+        const build = release.jobs['build-probe'] as Json;
+        const publish = release.jobs['publish-probe'] as Json;
+        expect(release.env.IMAGE_REPOSITORY).toBe('ghcr.io/rodnapamet/scanent');
+        expect(build.env).toEqual({ IMAGE_REPOSITORY: PROBE, VERSION: '${{ needs.build.outputs.version }}' });
+        expect(publish.env.IMAGE_REPOSITORY).toBe(PROBE);
+
+        // Built on every run, a manual one included, with no permission of its own, on a runner of each architecture.
+        expect(build.if).toBeUndefined();
+        expect(build.permissions).toBeUndefined();
+        expect(build.strategy).toEqual(release.jobs.build.strategy);
+        expect(build['runs-on']).toBe(release.jobs.build['runs-on']);
+        const text = scripts(build);
+        expect(text).toContain('docker build --provenance=false --sbom=false -f deploy/probe.Dockerfile');
+        expect(text).toContain('deploy/probe-smoke.sh "${IMAGE_REPOSITORY}:${VERSION}-${ARCH}"');
+        // The same two gates and the same SBOM generator, configured the same way: only the image they read differs.
+        const tools = (j: Json) =>
+            steps(j)
+                .filter((s) => /^(aquasecurity\/trivy-action|anchore\/)/.test(String(s.uses ?? '')))
+                .map((s) => ({ uses: s.uses, with: { ...s.with, 'image-ref': undefined, image: undefined } }));
+        expect(tools(build)).toHaveLength(3);
+        expect(tools(build)).toEqual(tools(release.jobs.build));
+
+        // Published after the read-only image, by the same steps under the same permissions. Only the names,
+        // and the comments that explain a step where it was first written, differ.
+        expect(publish.if).toBe(RELEASE_TAG);
+        expect(publish.needs).toEqual(['build', 'build-probe', 'publish']);
+        expect(publish.permissions).toEqual(release.jobs.publish.permissions);
+        const uncommented = (j: Json) => steps(j).map((s) => (s.run === undefined ? s : { ...s, run: String(s.run).replace(/^[ \t]*#.*\n/gm, '') }));
+        const renamed = JSON.stringify(uncommented(publish))
+            .replace(/scanent-probe-\$\{VERSION\}/g, 'scanent-${VERSION}')
+            .replace(/"prober-(image|sbom)-\*"/g, '"$1-*"')
+            .replace('"provenance-prober"', '"provenance-images"');
+        expect(JSON.parse(renamed)).toEqual(uncommented(release.jobs.publish));
+
+        // Nothing else a site is given holds any of it: no other job but `release`, which attaches its files, names it.
+        // (`publish` names `build-probe` among its needs, so that a prober that fails its gates stops the release.)
+        for (const [name, job] of Object.entries(release.jobs as Record<string, Json>)) {
+            if (['build-probe', 'publish-probe', 'release'].includes(name)) continue;
+            expect([name, /probe/.test(JSON.stringify({ ...job, needs: undefined }))]).toEqual([name, false]);
+        }
     });
 
     it('builds the launcher zip on the manifest digest it published, runs it as a site would, and signs it in a job that runs nothing of the repository', () => {
@@ -2298,7 +2353,7 @@ describe('the CI gates', () => {
         expect([...new Set(twins)].sort()).toEqual([...ids].sort());
     });
 
-    it('builds, smokes and gates the prober\'s image exactly as the read-only one, from its own Dockerfile, and publishes it nowhere', () => {
+    it('builds, smokes and gates the prober\'s image exactly as the read-only one, from its own Dockerfile, and publishes nothing itself', () => {
         const job = ci.jobs['image-probe'] as Json;
         expect(job.env).toEqual({ IMAGE_REF: 'scanent-probe:ci-${{ github.sha }}' });
         const text = runOf(job);
@@ -2309,8 +2364,10 @@ describe('the CI gates', () => {
         const gates = (j: Json) => steps(j).filter((s) => /^(aquasecurity\/trivy-action|anchore\/scan-action)@/.test(String(s.uses ?? ''))).map((s) => ({ uses: s.uses, with: { ...s.with, 'image-ref': undefined, image: undefined } }));
         expect(gates(job)).toEqual(gates(ci.jobs.image));
         expect(gates(job)).toHaveLength(2);
-        // Not published (owner decision, 2026-11-24): no release workflow names the prober or its Dockerfile.
-        for (const file of ['release.yml', 'auto-release.yml']) expect(read(`.github/workflows/${file}`)).not.toMatch(/probe/);
+        // CI pushes nothing. release.yml's `publish-probe` does, on a release tag (owner decision, 2026-12-22).
+        expect(text).not.toMatch(/push|login|skopeo|cosign/);
+        expect(job.permissions).toBeUndefined();
+        expect(read('.github/workflows/auto-release.yml')).not.toMatch(/probe/);
     });
 
     it('no step of any workflow is allowed to fail quietly', () => {

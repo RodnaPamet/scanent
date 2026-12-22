@@ -5,9 +5,9 @@
 #
 # A SEPARATE IMAGE, never a mode of the read-only scanner's (decision 1): that
 # image's Dockerfile and build context name nothing of the prober, and this one
-# carries nothing of the scanner. It is built and tested in CI and NOT
-# published: whether and where it is published is a decision the owner has not
-# taken yet (2026-11-24).
+# carries nothing of the scanner. CI builds and tests it, and every release from
+# 0.31.0 publishes it as ghcr.io/rodnapamet/scanent-probe (owner decision,
+# 2026-12-22).
 #
 # WHAT THE RUNTIME STAGE ADDS TO THE BASE IMAGE, AND NOTHING ELSE. The compiled
 # JavaScript of packages/probe and of the contract it imports, their manifests,

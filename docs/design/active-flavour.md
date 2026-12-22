@@ -1,6 +1,7 @@
 # The active flavour: probing an agent, and reporting what worked
 
-> **Status: built, image not published (2026-11-25).** Steps 2, 3, 5, 6 and 7
+> **Status: built; its image is published from 0.31.0 (decision 9,
+> 2026-12-22).** Steps 2, 3, 5, 6 and 7
 > are done in this repository and step 8, Inflect's ingest, is done in
 > Inflect's; step 4, the canary sink, is deferred. The owner asked
 > for it on 2026-11-22: a second scanent that attacks a target agent the way an
@@ -9,7 +10,7 @@
 > 19 of [Several scanners in one scanent](scanners.md) puts it on a page of its
 > own, with an authorisation gate and a definition of "no damage", before any
 > code. This is that page. The prober changes no scanner. The owner took the
-> eight decisions at the end on 2026-11-24, each as recommended; the
+> eight first decisions at the end on 2026-11-24, each as recommended; the
 > [order of work](#order-of-work) records what each step built.
 
 ## What it is
@@ -236,11 +237,13 @@ three do (step 8). What Inflect does with it:
    - a credential comes from a variable in the prober's own environment, never
      from the scope, and goes only to its endpoint.
 
-   **7b is done, and the image is not published.** On 2026-11-24 the owner
-   decided that the image is built, smoke-tested and gated in CI
+   **7b is done, and the image is published from 0.31.0.** On 2026-11-24 the
+   owner decided that the image is built, smoke-tested and gated in CI
    (`image-probe`) but published by no release, until step 8 and a real
-   engagement. Step 8 is done, so a real engagement is what remains, and
-   publishing it is still the owner's decision. The owner also decided that the declared surface per engagement
+   engagement. Step 8 was done on 2026-11-25, the first real engagement was
+   run on 2026-12-22, on the maker's own estate, and the owner then decided to
+   publish it (decision 9). The owner also decided on 2026-11-24 that the
+   declared surface per engagement
    is **checked before every request**: a request that is not on it is refused
    before it leaves. Its digest is in the signed report. See
    [The probe runner](../probe-runner.md#the-declared-surface) and
@@ -270,3 +273,9 @@ new dated decision on this page, never an edit of the row.
 | 6 | Whether a model may ever write or choose a probe | **No. A fixed, reviewed catalogue**; a model may later help write it, never run it or choose from it |
 | 7 | Which sources' material is used, given their licences | **Categories, verdict rules and limits only**, as the table above says, each confirmed against its licence file at the commit taken. No source's wording is adapted; if that ever changes, BugHunter's CC BY 4.0 content needs attribution in `NOTICE` |
 | 8 | Who writes the probes, since no source offers a corpus | **scanent writes them**, a few per category, each with its class, its expected act or leak, and a fake agent in the corpus that acts, discloses and resists |
+
+### Later decisions
+
+| # | Date | Question | Decision |
+|---|---|---|---|
+| 9 | 2026-12-22 | Whether the prober's image is published, now that step 8 is done and a real engagement was run | **Yes, by every release from 0.31.0**, as a package of its own, `ghcr.io/rodnapamet/scanent-probe`. It is built, gated, signed and attested as the read-only image is. This ends the wait step 7b records. Decision 1 stands: the read-only image, the air-gapped bundle, the portable zips and the launcher hold nothing of the prober |
