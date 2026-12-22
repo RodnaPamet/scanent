@@ -52,8 +52,9 @@ repository's **Settings**.
       it private. "After the tag" has the step that makes it public, once. At
       every later release, check that it still is.
 - [ ] **The prober's package** `ghcr.io/rodnapamet/scanent-probe` is
-      **public**, and is linked to this repository. It does not exist before
-      0.31.0, the first release that pushes it, and is created private too.
+      **public**, and is linked to this repository. 0.31.0 created it, and it
+      answered with no login from that first push. At every later release,
+      check that it still does.
 - [ ] **The contract package** `@rodnapamet/scanent-contract` (GitHub
       Packages, npm) is linked to this repository, and each repository that
       installs it is listed in its settings under "Manage Actions access"
@@ -187,9 +188,9 @@ First, at the first release only:
       **Public**. It cannot be made private again. The `publish` job's last
       step says which it found: before this step it warns that the image did
       not answer without a login.
-- [ ] **Make the prober's image public**, once, after 0.31.0 creates the
-      package: the same steps on the package `scanent-probe`. It cannot be
-      made private again. The `publish-probe` job's last step says which it
+- [x] **Make the prober's image public** (nothing to do: on 2026-12-22 the
+      package 0.31.0 created was public from its first push, and it cannot be
+      made private again). The `publish-probe` job's last step says which it
       found.
 - [ ] Under the contract package's settings, "Manage Actions access", add
       each repository that installs it, with the Read role
