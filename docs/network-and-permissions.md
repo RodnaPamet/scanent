@@ -6,7 +6,7 @@ Every request scanent can make, and every permission it asks for. This page is r
 the surface the scanner declares in its own code, the same declaration whose hash is in every
 signed report, so it lists what the code can do and nothing else.
 
-Scanner `inflect-agent-harness-scanner`, version 0.30.0. One image holds 2 scanners, and this page lists the requests of all of them:
+Scanner `inflect-agent-harness-scanner`, version 0.31.0. One image holds 2 scanners, and this page lists the requests of all of them:
 
 - The agent scanner: report contract `inflect-agent-harness/4`, written as `report.signed.json`; source kinds `entra-sp`, `okta-app`, `vault`, `mcp`, `runtime`, `cicd`, `inflect-register`, `code`, `gcp-sa`, `agent365`, `entra-agent-id`.
 - The integrations scanner: report contract `scanent-integrations/1`, written as `report.integrations.signed.json`; source kinds `entra-integrations`, `okta-integrations`, `github-integrations`.
@@ -14,7 +14,7 @@ Scanner `inflect-agent-harness-scanner`, version 0.30.0. One image holds 2 scann
 A run reads only the sources its configuration names, and writes one signed report for each scanner
 whose sources it names, all with the same key and the same scan id.
 
-Manifest hash: `sha256:b52955398ff3681afdf41d7bf467d82c97092ba01423963eed68e664003c95d0`
+Manifest hash: `sha256:62306db5a804a2b9267cae3758b55d7f8b90e386bdaf36ca38161765239fc4da`
 
 The hash is SHA-256 over the canonical JSON of the declared surface, every scanner's requests in one.
 A scanner that can reach anything this page does not list has a different hash, and every report it

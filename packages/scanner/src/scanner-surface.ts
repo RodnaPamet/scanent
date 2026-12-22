@@ -132,6 +132,9 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * five declared gRPC methods over mutual TLS, and the egress proxy admits a
  * declared `host:port`. The gateway's surface says `auth: 'mtls'` where it
  * said `scopes`, since a client certificate carries none; the hash moved.
+ * 0.31.0: the release also publishes the prober's image, which is no scanner,
+ * and the prober writes its results as a PDF. Nothing a scan requests or
+ * reports changed; the version names the image, so the hash moved.
  * 0.24.0: `inventory-starter.csv` gains a `summary` column, a line built
  * from what each source already read saying what the agent presumably does,
  * and the inventory reads that column and ignores it. No request was added,
@@ -142,7 +145,7 @@ export const SCANNER_NAME = 'inflect-agent-harness-scanner';
  * grant and removal scripts for an administrator to run. No request was
  * added, but the version names the image, so the manifest hash moved with it.
  */
-export const SCANNER_VERSION = '0.30.0';
+export const SCANNER_VERSION = '0.31.0';
 
 /** The ingest route, as `docs/contract.md` (Transport) names it. */
 export const INGEST_PATH_TEMPLATE = '/api/t/{tenantSlug}/admin/agents/harness-scans';
