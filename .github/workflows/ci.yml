@@ -248,6 +248,52 @@ jobs:
           grype-version: v0.121.3
           config: ".grype.yaml"
 
+  # The pentest flavour's image (docs/pentest-tools.md): built, run end to end
+  # against a stand-in site, and held to the other images' vulnerability gates.
+  # The build itself fails when a tool is not the bytes the source names.
+  # Nothing publishes this image: that needs the owner's go-ahead.
+  image-pentest:
+    name: Image (pentest, not published)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE_REF: scanent-pentest:ci-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the pentest image (no push)
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: docker build -f deploy/pentest.Dockerfile -t "${IMAGE_REF}" .
+
+      - name: Smoke-test the pentest image
+        run: deploy/pentest-smoke.sh "${IMAGE_REF}"
+
+      - name: "Gate: Trivy scan of the image (critical+high)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_REF }}
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          timeout: "15m"
+          trivyignores: ".trivyignore.yaml"
+
+      - name: "Gate: Grype scan of the image (high and above)"
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ env.IMAGE_REF }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+          grype-version: v0.121.3
+          config: ".grype.yaml"
+
   # The quick start's Podman form: the scanner as the invoking user, through
   # `--userns=keep-id` with `--user`, into a directory only that user can enter. Docker's
   # `--user` form is step 7 of the `image` job. Step 11 is left out here, and
