@@ -71,6 +71,13 @@ const PROBE_IMPORT_PATTERNS = [
     ),
 ];
 
+const PENTEST_IMPORT_PATTERNS = [
+    onlyDeclaredImports(
+        declaredDependencies('./packages/pentest/package.json'),
+        'The pentest flavour is kept apart from the scanner and the prober: it imports @rodnapamet/scanent-contract, Node built-ins and the dependencies packages/pentest/package.json declares, and nothing else.',
+    ),
+];
+
 /**
  * A module loaded at run time is an import the rules above cannot see: a
  * computed specifier names nothing a pattern can match. Neither package's
@@ -191,6 +198,17 @@ export default tseslint.config(
         },
     },
     {
+        // ── What the pentest flavour may import ──
+        //
+        // A third flavour (docs/design/pentest-flavour.md): it imports neither
+        // the scanner nor the prober, and neither image carries it.
+        files: ['packages/pentest/src/**/*.ts'],
+        rules: {
+            'no-restricted-imports': ['error', { patterns: PENTEST_IMPORT_PATTERNS }],
+            'no-restricted-syntax': ['error', ...NO_RUNTIME_MODULE_LOADING],
+        },
+    },
+    {
         // ── The `code` source READS an estate's code and never runs it ──
         //
         // The LangChain, LangGraph and Agent SDK detector parses files it did
@@ -249,8 +267,8 @@ export default tseslint.config(
         // The same, for the process's streams. `packages/report` is left to
         // its own block, which refuses `process` altogether and whose
         // `no-restricted-properties` this would otherwise replace.
-        files: ['packages/scanner/src/**/*.ts', 'packages/contract/src/**/*.ts', 'packages/probe/src/**/*.ts'],
-        ignores: ['packages/scanner/src/cli.ts', 'packages/scanner/src/log.ts', 'packages/scanner/src/outputs.ts', 'packages/probe/src/cli.ts'],
+        files: ['packages/scanner/src/**/*.ts', 'packages/contract/src/**/*.ts', 'packages/probe/src/**/*.ts', 'packages/pentest/src/**/*.ts'],
+        ignores: ['packages/scanner/src/cli.ts', 'packages/scanner/src/log.ts', 'packages/scanner/src/outputs.ts', 'packages/probe/src/cli.ts', 'packages/pentest/src/cli.ts'],
         rules: {
             'no-restricted-properties': [
                 'error',
