@@ -257,3 +257,30 @@ describe('the probe package (the active flavour)', () => {
         expect(Object.keys(manifest('scanner').bin ?? {}).sort()).toEqual(['aes', 'scanent']);
     });
 });
+
+describe('the pentest package (the pentest flavour)', () => {
+    const pentest = closureOf('pentest');
+    const read = (file: string): string => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+
+    it('stays in its own source, and imports the contract and zod, never the scanner or the prober', () => {
+        expect(pentest.files).toEqual(expect.arrayContaining(['scope.ts', 'scope-sign.ts', 'site-path.ts', 'cli.ts']));
+        expect(pentest.escapes).toEqual([]);
+        expect(pentest.aliased).toEqual([]);
+        expect(pentest.packages).toEqual(['@rodnapamet/scanent-contract', 'zod']);
+        expect(Object.keys(manifest('pentest').dependencies ?? {}).sort()).toEqual(pentest.packages);
+        expect(manifest('pentest').devDependencies).toBeUndefined();
+        expect(manifest('pentest').bin).toEqual({ 'scanent-pentest': './bin/scanent-pentest.js' });
+    });
+
+    it('declares the versions the repository installs', () => {
+        expect(manifest('pentest').dependencies?.zod).toBe(manifest('contract').dependencies?.zod);
+        expect(manifest('pentest').dependencies?.['@rodnapamet/scanent-contract']).toBe(manifest('scanner').dependencies?.['@rodnapamet/scanent-contract']);
+    });
+
+    it('is in no other flavour: not a workspace, not in the lockfile, and named by neither image', () => {
+        expect(JSON.parse(read('package.json')).workspaces).not.toContain('packages/pentest');
+        for (const file of ['package-lock.json', 'deploy/Dockerfile', '.dockerignore', 'deploy/probe.Dockerfile', 'deploy/probe.Dockerfile.dockerignore']) {
+            expect(read(file)).not.toContain('pentest');
+        }
+    });
+});
