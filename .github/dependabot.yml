@@ -34,6 +34,16 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
 
+  # The pentest image's tools. An update changes their bytes, so its image job
+  # fails until packages/pentest/src/tools.ts has the new digests: by hand, in review.
+  - package-ecosystem: gomod
+    directory: /deploy/pentest-tools
+    schedule:
+      interval: weekly
+    groups:
+      pentest-tools:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

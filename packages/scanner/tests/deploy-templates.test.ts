@@ -150,6 +150,22 @@ describe('examples/', () => {
 describe('no deployment file holds anything shaped like a secret', () => {
     const files = [...filesUnder('deploy'), ...filesUnder('examples'), ...filesUnder('.github'), 'docs/quick-start.md', 'docs/deployment.md'];
 
+    /**
+     * Go's lock file is all hashes, some of which look like keys. A line of the
+     * exact form `module version` or `module version h1:<SHA-256>` in the two
+     * files of that kind is left out; any other line in them is read.
+     */
+    const GO_VERSION = String.raw`v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+incompatible)?`;
+    const GO_LOCK_LINE = new RegExp(String.raw`^\s*[a-z0-9][\w./~-]* ${GO_VERSION}(?:/go\.mod h1:[A-Za-z0-9+/]{43}=| h1:[A-Za-z0-9+/]{43}=|(?: // indirect)?)$`);
+    const isGoLockLine = (file: string, line: string): boolean => /^deploy\/pentest-tools\/go\.(?:mod|sum)$/.test(file) && GO_LOCK_LINE.test(line);
+
+    it('leaves out a line of Go\'s lock file, and only that', () => {
+        const line = `example.com/x v1.2.3 h1:${'a'.repeat(43)}=`;
+        expect(isGoLockLine('deploy/pentest-tools/go.sum', line)).toBe(true);
+        expect(isGoLockLine('deploy/compose.yaml', line)).toBe(false);
+        for (const other of [`${line} x`, `key h1:${'a'.repeat(43)}=`, `example.com/x v1.2.3 ${'a'.repeat(43)}=`, `// ${line}`]) expect(isGoLockLine('deploy/pentest-tools/go.sum', other)).toBe(false);
+    });
+
     it('reads a real population of files', () => {
         expect(files.length).toBeGreaterThan(30);
         expect(files).toEqual(expect.arrayContaining(['deploy/compose.yaml', `${CHART}/values.yaml`, 'deploy/airgap/load.sh', 'deploy/examples/everything.env']));
@@ -161,6 +177,7 @@ describe('no deployment file holds anything shaped like a secret', () => {
             read(file)
                 .split('\n')
                 .forEach((line, i) => {
+                    if (isGoLockLine(file, line)) return;
                     for (const piece of [line.trim(), ...line.split(/[\s"'`=,()[\]{}<>|]+/)]) {
                         if (piece !== '' && looksLikeSecret(piece)) hits.push(`${file}:${i + 1}`);
                     }
@@ -2271,6 +2288,7 @@ describe('the CI gates', () => {
             'checks',
             'image',
             'image-probe',
+            'image-pentest',
             'image-podman',
             'chart',
             'chart-install',
@@ -2368,6 +2386,18 @@ describe('the CI gates', () => {
         expect(text).not.toMatch(/push|login|skopeo|cosign/);
         expect(job.permissions).toBeUndefined();
         expect(read('.github/workflows/auto-release.yml')).not.toMatch(/probe/);
+    });
+
+    it('builds, runs and gates the pentest image the same way, and nothing publishes it', () => {
+        const job = ci.jobs['image-pentest'] as Json;
+        const text = runOf(job);
+        expect(text).toContain('docker build -f deploy/pentest.Dockerfile -t "${IMAGE_REF}" .');
+        expect(text).toContain('deploy/pentest-smoke.sh "${IMAGE_REF}"');
+        const gates = (j: Json) => steps(j).filter((s) => /^(aquasecurity\/trivy-action|anchore\/scan-action)@/.test(String(s.uses ?? ''))).map((s) => ({ uses: s.uses, with: { ...s.with, 'image-ref': undefined, image: undefined } }));
+        expect(gates(job)).toEqual(gates(ci.jobs.image));
+        expect(text).not.toMatch(/push|login|skopeo|cosign/);
+        expect(job.permissions).toBeUndefined();
+        for (const file of ['release.yml', 'auto-release.yml']) expect(read(`.github/workflows/${file}`)).not.toMatch(/pentest/);
     });
 
     it('no step of any workflow is allowed to fail quietly', () => {
