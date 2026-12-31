@@ -263,7 +263,7 @@ describe('the pentest package (the pentest flavour)', () => {
     const read = (file: string): string => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
 
     it('stays in its own source, and imports the contract and zod, never the scanner or the prober', () => {
-        expect(pentest.files).toEqual(expect.arrayContaining(['scope.ts', 'scope-sign.ts', 'site-path.ts', 'cli.ts']));
+        expect(pentest.files).toEqual(expect.arrayContaining(['scope.ts', 'scope-sign.ts', 'site-path.ts', 'cli.ts', 'gate.ts', 'guard.ts', 'certificate.ts']));
         expect(pentest.escapes).toEqual([]);
         expect(pentest.aliased).toEqual([]);
         expect(pentest.packages).toEqual(['@rodnapamet/scanent-contract', 'zod']);
