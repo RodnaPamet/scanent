@@ -262,11 +262,11 @@ describe('the pentest package (the pentest flavour)', () => {
     const pentest = closureOf('pentest');
     const read = (file: string): string => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
 
-    it('stays in its own source, and imports the contract and zod, never the scanner or the prober', () => {
+    it('stays in its own source, and imports the contract, zod and pdfkit, never the scanner or the prober', () => {
         expect(pentest.files).toEqual(expect.arrayContaining(['scope.ts', 'scope-sign.ts', 'site-path.ts', 'cli.ts', 'gate.ts', 'guard.ts', 'certificate.ts']));
         expect(pentest.escapes).toEqual([]);
         expect(pentest.aliased).toEqual([]);
-        expect(pentest.packages).toEqual(['@rodnapamet/scanent-contract', 'zod']);
+        expect(pentest.packages).toEqual(['@rodnapamet/scanent-contract', 'pdfkit', 'zod']);
         expect(Object.keys(manifest('pentest').dependencies ?? {}).sort()).toEqual(pentest.packages);
         expect(manifest('pentest').devDependencies).toBeUndefined();
         expect(manifest('pentest').bin).toEqual({ 'scanent-pentest': './bin/scanent-pentest.js' });
@@ -274,7 +274,13 @@ describe('the pentest package (the pentest flavour)', () => {
 
     it('declares the versions the repository installs', () => {
         expect(manifest('pentest').dependencies?.zod).toBe(manifest('contract').dependencies?.zod);
+        expect(manifest('pentest').dependencies?.pdfkit).toBe(manifest('scanner').dependencies?.pdfkit);
         expect(manifest('pentest').dependencies?.['@rodnapamet/scanent-contract']).toBe(manifest('scanner').dependencies?.['@rodnapamet/scanent-contract']);
+    });
+
+    it('lays its report out with the prober\'s page writer, a copy that stays one', () => {
+        const code = (flavour: string): string => read(`packages/${flavour}/src/pdf-writer.ts`).replace(/^\/\*\*[^]*?\*\/\n/, '').replace(/scanent, [a-z ]+ flavour/, '');
+        expect(code('pentest')).toBe(code('probe'));
     });
 
     it('is in no other flavour: not a workspace, not in the lockfile, and named by neither image', () => {
